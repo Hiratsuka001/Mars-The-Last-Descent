@@ -84,6 +84,14 @@ interface RateLimitEntry {
 }
 const ipRateLimitStore = new Map<string, RateLimitEntry>();
 
+/** Test-only helpers: inspect and clear the in-memory rate-limit store. */
+export function getRateLimitStoreSizeForTests(): number {
+  return ipRateLimitStore.size;
+}
+export function resetRateLimitStoreForTests(): void {
+  ipRateLimitStore.clear();
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
