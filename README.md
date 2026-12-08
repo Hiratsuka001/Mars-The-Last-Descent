@@ -138,6 +138,8 @@ node scripts/qa_nova_chat.mjs
 
 ## 🚀 Deployment Guide
 
+For a step-by-step checklist, including how to protect the Gemini key with a quota and budget, see [DEPLOYMENT.md](DEPLOYMENT.md).
+
 The application splits into two deploy targets: a static frontend on **GitHub Pages** and the Gemini AI companion proxy (`api/chat.ts`) on **Vercel**.
 
 ### 1. Vercel Proxy (`api/chat.ts`)
