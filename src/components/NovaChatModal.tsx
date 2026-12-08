@@ -12,6 +12,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { NovaAvatar, NovaMood } from './NovaAvatar';
 import { sound } from '../systems/audio';
 import { useModalA11y } from '../systems/useModalA11y';
+import { isDebugMode } from '../systems/debug';
 import {
   PRESET_QUICK_CHIPS,
   MOON_PRESET_QUICK_CHIPS,
@@ -333,6 +334,9 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {/* Developer settings are only offered in dev builds or with ?debug=1, so regular
+                players are never invited to paste an API key into a public page. */}
+            {isDebugMode && (
             <button
               onClick={() => {
                 sound.playClick();
@@ -350,6 +354,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
             >
               <KeyRound className="w-4 h-4" />
             </button>
+            )}
 
             <button
               onClick={() => {
@@ -367,7 +372,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
         </div>
 
         {/* Optional Developer / Static-Host Proxy & Browser API Key Drawer */}
-        {showKeyConfig && (
+        {isDebugMode && showKeyConfig && (
           <div className="shrink-0 px-4 py-2.5 bg-slate-900/95 border-b border-cyan-500/30 space-y-2 text-[11px] font-mono">
             <div className="text-[10px] text-amber-300 font-bold uppercase tracking-wider">
               Developer / Local Testing Settings
@@ -411,7 +416,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
               </button>
             </div>
             <p className="text-[10px] text-slate-400">
-              <strong className="text-amber-300">Developer Option:</strong> Public builds should use the server proxy (<code className="text-cyan-300">/api/chat</code> or <code className="text-cyan-300">VITE_CHAT_PROXY_URL</code>). Only paste a personal test key here on your own device ? it is saved in <code className="text-slate-300">localStorage</code> and sent directly from this browser.
+              <strong className="text-amber-300">Developer Option:</strong> Public builds should use the server proxy (<code className="text-cyan-300">/api/chat</code> or <code className="text-cyan-300">VITE_CHAT_PROXY_URL</code>). Only paste a personal test key here on your own device — it is saved in <code className="text-slate-300">localStorage</code> and sent directly from this browser.
             </p>
           </div>
         )}
