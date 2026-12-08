@@ -1,0 +1,736 @@
+import React from 'react';
+import {
+  CheckCircle2,
+  Compass,
+  Flame,
+  Microscope,
+  Moon,
+  Radio,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import { sound } from '../../systems/audio';
+import { isDebugMode } from '../../systems/debug';
+import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
+import type { PlacedEquipment, PlacedSample } from '../../world/placement';
+import { PartsHUD } from '../PartsHUD';
+import type { SolTimeDisplay, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
+
+export interface WorldHudProps {
+  isLaunching: boolean;
+  showEnding: boolean;
+  isShipTerminalOpen: boolean;
+  isMuted?: boolean;
+  onExitToMenu?: () => void;
+  onToggleSound?: () => void;
+  onOpenCodex: () => void;
+  solTimeDisplay: SolTimeDisplay;
+  collectedSampleIds: string[];
+  totalSamplesCount: number;
+  researchPoints: number;
+  collectedPartIds: string[];
+  completedEquipmentIds: string[];
+  logToast: { number: number; reaction: string; probeName: string } | null;
+  partToast: { partName: string; iconKey: string } | null;
+  sampleToast: { name: string; fact: string } | null;
+  landmarkToast: { name: string; fact: string } | null;
+  saveToast: string | null;
+  novaBubble: { text: string; mood?: string } | null;
+  novaDialogue: WorldNovaDialogue | null;
+  novaBubbleElementRef: React.RefObject<HTMLDivElement | null>;
+  showDebug: boolean;
+  debugInfo: WorldDebugInfo;
+  equipmentList: PlacedEquipment[];
+  playerPos: { x: number; y: number };
+  onTeleportToShip: () => void;
+  onTeleportToNearestUncompleted: () => void;
+  onTeleportToNearestSample: () => void;
+  onOpenTileDebug: () => void;
+  onManualSave: () => void;
+  onManualLoad: () => void;
+  onManualReset: () => void;
+  onGrantOnePart: () => void;
+  onGrantAllParts: () => void;
+  onTeleportToEquipment: (tileX: number, tileY: number) => void;
+  sprintEnergy: number;
+  sonarCooldown: number;
+  onTriggerSonarScan: () => void;
+  onTriggerPetNova: () => void;
+  onOpenNovaChat: () => void;
+  onToggleNovaChat: () => void;
+  nearbyEquipment: PlacedEquipment | null;
+  isNearShip: boolean;
+  isShipRepaired: boolean;
+  nearbySample: PlacedSample | null;
+  canProbeCanyon: boolean;
+  onTouchInteract: () => void;
+  onTouchDir: (dir: CardinalDirection, active: boolean) => void;
+  touchStateRef: React.MutableRefObject<TouchDirectionalState>;
+}
+
+export const WorldHud: React.FC<WorldHudProps> = ({
+  isLaunching,
+  showEnding,
+  isShipTerminalOpen,
+  isMuted,
+  onExitToMenu,
+  onToggleSound,
+  onOpenCodex,
+  solTimeDisplay,
+  collectedSampleIds,
+  totalSamplesCount,
+  researchPoints,
+  collectedPartIds,
+  completedEquipmentIds,
+  logToast,
+  partToast,
+  sampleToast,
+  landmarkToast,
+  saveToast,
+  novaBubble,
+  novaDialogue,
+  novaBubbleElementRef,
+  showDebug,
+  debugInfo,
+  equipmentList,
+  playerPos,
+  onTeleportToShip,
+  onTeleportToNearestUncompleted,
+  onTeleportToNearestSample,
+  onOpenTileDebug,
+  onManualSave,
+  onManualLoad,
+  onManualReset,
+  onGrantOnePart,
+  onGrantAllParts,
+  onTeleportToEquipment,
+  sprintEnergy,
+  sonarCooldown,
+  onTriggerSonarScan,
+  onTriggerPetNova,
+  onOpenNovaChat,
+  onToggleNovaChat,
+  nearbyEquipment,
+  isNearShip,
+  isShipRepaired,
+  nearbySample,
+  canProbeCanyon,
+  onTouchInteract,
+  onTouchDir,
+  touchStateRef,
+}) => {
+  return (
+    <>
+      {/* Top HUD Strip */}
+      {!isLaunching && !showEnding && (
+        <div className="absolute top-4 left-4 right-4 z-30 flex items-center justify-between pointer-events-none">
+          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 pointer-events-auto shadow-lg">
+            <button
+              onClick={onExitToMenu}
+              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer text-xs font-mono"
+              title="Main Menu"
+            >
+              ← Menu
+            </button>
+            <div className="text-xs font-mono hidden md:block">
+              <span className="text-orange-400 font-bold">CHAPTER 4: MARS EXPLORATION</span>
+              <span className="text-slate-500 mx-2">·</span>
+              <span className="text-cyan-300">Open-World Salvage</span>
+            </div>
+
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs font-mono">
+              {solTimeDisplay.isNight ? (
+                <Moon className="w-3.5 h-3.5 text-indigo-400" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-400 animate-spin-slow" />
+              )}
+              <span className="text-slate-200 font-bold">SOL {solTimeDisplay.sol}</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-amber-300 font-bold">{solTimeDisplay.timeStr}</span>
+            </div>
+
+            <div
+              data-testid="samples-counter"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs font-mono text-cyan-300"
+            >
+              <Microscope className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="text-slate-400">Samples:</span>
+              <span className="text-white font-bold">{collectedSampleIds.length}</span>
+              <span className="text-slate-500">/{totalSamplesCount}</span>
+            </div>
+
+            <div
+              data-testid="research-points-display"
+              className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-amber-500/40 text-xs font-mono text-amber-300 font-bold"
+            >
+              <span className="text-amber-400">RP:</span>
+              <span className="text-white">{researchPoints}</span>
+            </div>
+          </div>
+
+          <div className="hidden sm:block pointer-events-auto">
+            <PartsHUD collectedPartIds={collectedPartIds} />
+          </div>
+
+          <div className="flex items-center gap-2 pointer-events-auto">
+            <button
+              data-testid="codex-btn"
+              onClick={() => {
+                sound.playClick();
+                onOpenCodex();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 hover:border-cyan-500/50 text-xs font-mono text-cyan-300 cursor-pointer"
+            >
+              Codex
+            </button>
+            {onToggleSound && (
+              <button
+                onClick={onToggleSound}
+                className="p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 text-slate-300 cursor-pointer text-xs font-mono"
+              >
+                {isMuted ? 'Muted' : 'Sound On'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Parts Counter */}
+      {!isLaunching && !showEnding && (
+        <div className="sm:hidden absolute top-18 left-4 pointer-events-auto z-20 flex items-center gap-2">
+          <PartsHUD collectedPartIds={collectedPartIds} />
+          <div
+            data-testid="mobile-samples-counter"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-cyan-300"
+          >
+            <Microscope className="w-3 h-3 text-cyan-400" />
+            <span>
+              {collectedSampleIds.length}/{totalSamplesCount}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Memory Log Recovered Toast */}
+      {logToast && (
+        <div
+          data-testid="log-toast"
+          className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200 max-w-md pointer-events-none select-none"
+        >
+          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300 shrink-0">
+            <Radio className="w-5 h-5 text-cyan-400" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span data-testid="log-toast-title" className="text-xs font-bold text-white font-mono uppercase tracking-wider">
+                LOG {logToast.number}/8 recovered
+              </span>
+              <span data-testid="fiction-tag" className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase">
+                FICTION
+              </span>
+            </div>
+            <div data-testid="log-toast-reaction" className="text-[11px] text-cyan-200 font-mono italic mt-0.5 leading-snug">
+              Nova: "{logToast.reaction}"
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Part Pickup Toast */}
+      {partToast && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_40px_rgba(6,182,212,0.6)] flex items-center gap-3.5 animate-in fade-in zoom-in-90 duration-200">
+          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300">
+            <Sparkles className="w-5 h-5 text-amber-400" />
+          </div>
+          <div>
+            <div className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest font-semibold">
+              SHIP PART SALVAGED · CODEX UPDATED (+1)
+            </div>
+            <div className="text-sm font-bold text-white">{partToast.partName}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Science Sample Pickup Toast */}
+      {sampleToast && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-slate-950/95 border border-emerald-400 text-slate-100 shadow-[0_0_40px_rgba(16,185,129,0.5)] flex items-center gap-3.5 animate-in fade-in zoom-in-90 duration-200">
+          <div className="p-2 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300">
+            <Microscope className="w-5 h-5 text-emerald-400" />
+          </div>
+          <div>
+            <div className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest font-semibold">
+              MARTIAN FIELD SPECIMEN ANALYZED (+1)
+            </div>
+            <div className="text-sm font-bold text-white">{sampleToast.name}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Natural Landmark Discovered Toast */}
+      {landmarkToast && (
+        <div
+          data-testid="landmark-toast"
+          className="absolute bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-indigo-400 text-slate-100 shadow-[0_0_35px_rgba(99,102,241,0.45)] flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200 max-w-md pointer-events-none select-none"
+        >
+          <div className="p-2 rounded-xl bg-indigo-950/80 border border-indigo-500/50 text-indigo-300 shrink-0">
+            <Compass className="w-5 h-5 text-indigo-400" />
+          </div>
+          <div>
+            <div data-testid="landmark-toast-name" className="text-sm font-bold text-white leading-tight">
+              {landmarkToast.name}
+            </div>
+            <div data-testid="landmark-toast-fact" className="text-[11px] text-slate-300 font-mono mt-0.5 leading-snug">
+              {landmarkToast.fact}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NOVA Floating Speech Bubble */}
+      {novaBubble && !novaDialogue && (
+        <div
+          ref={novaBubbleElementRef}
+          data-testid="nova-speech-bubble"
+          className="absolute top-0 left-0 z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-3 py-1.5 rounded-xl bg-slate-900/95 border border-cyan-400 text-cyan-200 text-xs font-mono shadow-[0_0_20px_rgba(6,182,212,0.45)] flex items-center gap-1.5 whitespace-nowrap animate-in fade-in zoom-in-95 duration-150"
+          style={{ willChange: 'transform' }}
+        >
+          <span className="font-bold text-cyan-300">🐱 NOVA:</span>
+          <span data-testid="nova-bubble-text">{novaBubble.text}</span>
+          <div className="absolute left-1/2 -bottom-1 -translate-x-1/2 w-2 h-2 bg-slate-900 border-r border-b border-cyan-400 rotate-45" />
+        </div>
+      )}
+
+      {/* F3 Debug Overlay & Teleportation Panel */}
+      {showDebug && isDebugMode && !isLaunching && !showEnding && (
+        <div
+          data-testid="debug-panel"
+          className="absolute top-16 left-4 z-40 p-4 rounded-xl bg-black/90 backdrop-blur-md border border-cyan-500/40 text-[11px] font-mono text-cyan-300 space-y-2 pointer-events-auto shadow-2xl max-w-sm max-h-[75vh] overflow-y-auto"
+        >
+          <div className="flex items-center justify-between border-b border-cyan-500/30 pb-1">
+            <span className="font-bold text-white">WORLD DEBUG (F3)</span>
+            <span className="text-[10px] text-slate-400">T: Teleport · F4: Atlas</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 text-[10px]">
+            <div>
+              FPS: <span className="text-emerald-400 font-bold">{debugInfo.fps}</span>
+            </div>
+            <div>
+              Seed: <span className="text-slate-200">{debugInfo.seed}</span>
+            </div>
+            <div>
+              Tile: <span className="text-slate-200">({debugInfo.tileX}, {debugInfo.tileY})</span>
+            </div>
+            <div>
+              Biome: <span className="text-amber-300 uppercase">{debugInfo.biome}</span>
+            </div>
+            <div>
+              Player: <span className="text-amber-400 font-bold uppercase">{debugInfo.playerFacing}</span>
+            </div>
+            <div>
+              Nova: <span className="text-cyan-300 font-bold uppercase">{debugInfo.novaFacing}</span>
+            </div>
+            <div>
+              Parts: <span className="text-cyan-300">{completedEquipmentIds.length}/8</span>
+            </div>
+            <div>
+              Chunks: <span className="text-slate-200">{debugInfo.chunksLoaded}</span>
+            </div>
+            <div>
+              Explored: <span className="text-emerald-400 font-bold">{debugInfo.exploredTiles}</span> t
+            </div>
+            <div>
+              Radar: <span className="text-cyan-300">{debugInfo.viewRadius}t</span> (rev {debugInfo.revealRadius}t)
+            </div>
+            <div className="col-span-2 text-[9px] text-slate-400 truncate">
+              Spr: <span className="text-slate-200">{debugInfo.playerSprite}</span>
+            </div>
+            <div className="col-span-2 text-[9px] text-slate-400 truncate">
+              Keys: <span className="text-emerald-400 font-bold">{debugInfo.heldKeysList}</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5 pt-1">
+            <button
+              data-testid="tp-ship-btn"
+              onClick={onTeleportToShip}
+              className="py-1 px-1 rounded bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/50 text-indigo-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              🚀 TP Ship
+            </button>
+            <button
+              data-testid="tp-wreck-btn"
+              onClick={onTeleportToNearestUncompleted}
+              className="py-1 px-1 rounded bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              ⚡ TP Wreck
+            </button>
+            <button
+              data-testid="tp-sample-btn"
+              onClick={onTeleportToNearestSample}
+              className="py-1 px-1 rounded bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/50 text-purple-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              💎 TP Sample
+            </button>
+            <button
+              onClick={onOpenTileDebug}
+              className="py-1 px-1 rounded bg-amber-600/30 hover:bg-amber-600/50 border border-amber-400/50 text-amber-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              🔍 Atlas
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800">
+            <button
+              onClick={onManualSave}
+              className="py-1 px-1.5 rounded bg-emerald-700/30 hover:bg-emerald-700/50 border border-emerald-500/50 text-emerald-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              💾 Save Now
+            </button>
+            <button
+              onClick={onManualLoad}
+              className="py-1 px-1.5 rounded bg-blue-700/30 hover:bg-blue-700/50 border border-blue-500/50 text-blue-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              📂 Load Save
+            </button>
+            <button
+              onClick={onManualReset}
+              className="py-1 px-1.5 rounded bg-rose-700/30 hover:bg-rose-700/50 border border-rose-500/50 text-rose-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              🔄 Reset Save
+            </button>
+            <button
+              data-testid="grant-one-part-btn"
+              onClick={onGrantOnePart}
+              className="py-1 px-1.5 rounded bg-cyan-600/40 hover:bg-cyan-600/60 border border-cyan-400 text-cyan-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
+            >
+              ⚡ Grant 1 Part
+            </button>
+            <button
+              data-testid="grant-parts-btn"
+              onClick={onGrantAllParts}
+              className="col-span-2 py-1 px-1.5 rounded bg-amber-500/40 hover:bg-amber-500/60 border border-amber-400 text-amber-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors shadow-[0_0_10px_rgba(245,158,11,0.3)]"
+            >
+              ⚡ Grant 8 Parts
+            </button>
+          </div>
+
+          <div className="space-y-1 pt-1 border-t border-slate-800">
+            <div className="text-[10px] uppercase text-slate-400 font-bold">Equipment List (8 items):</div>
+            {equipmentList.map((eq) => {
+              const isDone = completedEquipmentIds.includes(eq.def.id);
+              const dist = Math.round(Math.hypot(playerPos.x - eq.worldX, playerPos.y - eq.worldY) / 16);
+
+              return (
+                <div
+                  key={eq.def.id}
+                  data-eq-id={eq.def.id}
+                  className="flex items-center justify-between p-1 rounded bg-slate-900/60 border border-slate-800/80 text-[10px]"
+                >
+                  <div className="truncate mr-2">
+                    <span className={isDone ? 'text-slate-500 line-through' : 'text-slate-200'}>
+                      {eq.def.name.split('(')[0].trim()}
+                    </span>
+                    <span className="text-slate-500 ml-1">({dist}t)</span>
+                  </div>
+
+                  <button
+                    onClick={() => onTeleportToEquipment(eq.tileX, eq.tileY)}
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono cursor-pointer shrink-0 ${
+                      isDone
+                        ? 'bg-slate-800 text-slate-500'
+                        : 'bg-cyan-500/20 hover:bg-cyan-500/40 text-cyan-300 border border-cyan-500/40'
+                    }`}
+                  >
+                    {isDone ? 'DONE' : 'GOTO'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Autosave Notification Toast */}
+      {saveToast && (
+        <div className="absolute top-20 right-4 z-50 px-3.5 py-2 rounded-xl bg-slate-950/95 border border-emerald-500/60 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-2 text-xs font-mono animate-in fade-in duration-200 pointer-events-none">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{saveToast}</span>
+        </div>
+      )}
+
+      {/* Desktop Ability Deck (Bottom Left) */}
+      {!isLaunching && !showEnding && (
+        <div className="hidden sm:flex absolute bottom-4 left-4 z-20 flex-col gap-2 pointer-events-none">
+          <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 shadow-xl pointer-events-auto">
+            <Flame className={`w-4 h-4 ${sprintEnergy > 20 ? 'text-amber-400 animate-pulse' : 'text-slate-500'}`} />
+            <div className="flex flex-col gap-1 w-32">
+              <div className="flex items-center justify-between text-[10px] font-mono">
+                <span className="text-slate-300 font-bold">JETPACK BOOST</span>
+                <span className={`font-bold ${sprintEnergy > 20 ? 'text-cyan-400' : 'text-red-400'}`}>{sprintEnergy}%</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-75 ${
+                    sprintEnergy > 20 ? 'bg-gradient-to-r from-amber-500 to-cyan-400' : 'bg-red-500'
+                  }`}
+                  style={{ width: `${sprintEnergy}%` }}
+                />
+              </div>
+            </div>
+            <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
+              SHIFT
+            </span>
+          </div>
+
+          <button
+            onClick={onTriggerSonarScan}
+            disabled={sonarCooldown > 0}
+            className={`flex items-center gap-2.5 p-2 rounded-xl backdrop-blur-md border shadow-xl pointer-events-auto transition-all cursor-pointer ${
+              sonarCooldown <= 0
+                ? 'bg-cyan-950/80 border-cyan-400/80 hover:bg-cyan-900 text-cyan-200 shadow-[0_0_15px_rgba(6,182,212,0.3)] active:scale-95'
+                : 'bg-slate-950/80 border-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
+            title="Sonar Radar Scan [Space or Q]"
+          >
+            <Radio className={`w-4 h-4 ${sonarCooldown <= 0 ? 'text-cyan-400 animate-pulse' : 'text-slate-600'}`} />
+            <div className="text-left font-mono text-[10px]">
+              <div className="font-bold uppercase tracking-wider">
+                {sonarCooldown <= 0 ? 'SONAR PING READY' : `RECHARGING (${sonarCooldown}s)`}
+              </div>
+              <div className="text-[9px] text-slate-400">Sweeps & vectors nearby wrecks</div>
+            </div>
+            <span className="ml-auto px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
+              SPACE / Q
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 backdrop-blur-sm border border-slate-800/80 text-[10px] font-mono text-slate-400">
+            <span className="text-cyan-400 font-bold">WASD:</span> Move
+            <span className="text-slate-600 mx-1">·</span>
+            <span className="text-cyan-400 font-bold">[E]:</span> Interact
+            <span className="text-slate-600 mx-1">·</span>
+            <button
+              onClick={onTriggerPetNova}
+              className="text-pink-400 hover:text-pink-300 font-bold cursor-pointer underline pointer-events-auto"
+              title="Pet NOVA Companion"
+            >
+              [P] Pet NOVA
+            </button>
+            <span className="text-slate-600 mx-1">·</span>
+            <button
+              onClick={() => {
+                sound.playClick();
+                sound.playNovaChirp();
+                onOpenNovaChat();
+              }}
+              className="text-cyan-300 hover:text-cyan-100 font-bold cursor-pointer underline pointer-events-auto"
+              title="Chat with NOVA AI Companion"
+            >
+              [N] Chat NOVA
+            </button>
+            <span className="text-slate-600 mx-1">·</span>
+            <span className="text-cyan-400 font-bold">[M]:</span> Map
+            {isDebugMode && (
+              <>
+                <span className="text-slate-600 mx-1">·</span>
+                <span className="text-cyan-400 font-bold">F3:</span> Debug
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* NOVA AI Companion Quick Trigger */}
+      {!isLaunching && !showEnding && (
+        <div
+          data-testid="nova-chat-trigger"
+          className="absolute sm:bottom-48 sm:right-4 bottom-56 right-4 z-20 pointer-events-auto select-none"
+        >
+          <button
+            onClick={() => {
+              sound.playClick();
+              sound.playNovaChirp();
+              onToggleNovaChat();
+            }}
+            className="group px-3.5 py-2 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border border-cyan-500/50 hover:border-cyan-400 text-cyan-300 hover:text-cyan-100 shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] transition-all cursor-pointer flex items-center gap-2 backdrop-blur-md active:scale-95"
+            title="Press [N] or tap to chat with NOVA AI Companion"
+          >
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500" />
+            </span>
+            <span className="text-xs font-mono font-bold tracking-wide">
+              🤖 [N] Tap to Chat with NOVA
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Desktop Proximity Interaction Prompt Banner */}
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        (nearbyEquipment || isNearShip || nearbySample || canProbeCanyon) && (
+          <div
+            data-testid="interact-prompt"
+            onClick={onTouchInteract}
+            className="hidden sm:flex absolute bottom-14 left-1/2 -translate-x-1/2 z-30 px-5 py-2.5 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-cyan-400 text-xs font-mono items-center gap-3 animate-pulse cursor-pointer pointer-events-auto shadow-[0_0_30px_rgba(6,182,212,0.4)]"
+          >
+            <span className="p-1 px-2 rounded-lg bg-cyan-400 text-slate-950 font-bold font-mono">[E]</span>
+            <span className="text-white font-bold">
+              {nearbyEquipment
+                ? `SALVAGE ${nearbyEquipment.def.name.toUpperCase()}`
+                : isShipRepaired
+                  ? 'COMMENCE ORBITAL RETURN LAUNCH'
+                  : isNearShip
+                    ? collectedPartIds.length >= 8
+                      ? 'COMMENCE SPACECRAFT REPAIR'
+                      : 'INSPECT CRASHED SPACECRAFT'
+                    : nearbySample
+                      ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
+                      : canProbeCanyon
+                        ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
+                        : 'INTERACT'}
+            </span>
+          </div>
+        )}
+
+      {/* Touch Interaction & D-Pad Controls (Mobile) */}
+      {!isShipTerminalOpen && !isLaunching && !showEnding && (
+        <div className="sm:hidden absolute bottom-4 left-4 right-4 z-20 flex items-end justify-between pointer-events-none">
+          <div data-testid="virtual-dpad" className="flex flex-col items-center pointer-events-auto">
+            <button
+              onPointerDown={(e) => {
+                try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                onTouchDir('up', true);
+              }}
+              onPointerUp={(e) => {
+                try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                onTouchDir('up', false);
+              }}
+              onPointerCancel={(e) => {
+                try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                onTouchDir('up', false);
+              }}
+              onPointerLeave={() => onTouchDir('up', false)}
+              className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
+            >
+              ▲
+            </button>
+            <div className="flex gap-2 my-1">
+              {(
+                [
+                  ['left', '◀'],
+                  ['down', '▼'],
+                  ['right', '▶'],
+                ] as const
+              ).map(([dir, glyph]) => (
+                <button
+                  key={dir}
+                  onPointerDown={(e) => {
+                    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                    onTouchDir(dir, true);
+                  }}
+                  onPointerUp={(e) => {
+                    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                    onTouchDir(dir, false);
+                  }}
+                  onPointerCancel={(e) => {
+                    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                    onTouchDir(dir, false);
+                  }}
+                  onPointerLeave={() => onTouchDir(dir, false)}
+                  className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
+                >
+                  {glyph}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end gap-2 pointer-events-auto">
+            <div className="flex items-center gap-2">
+              <button
+                onPointerDown={(e) => {
+                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                  touchStateRef.current.boost = true;
+                }}
+                onPointerUp={(e) => {
+                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                  touchStateRef.current.boost = false;
+                }}
+                onPointerCancel={(e) => {
+                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                  touchStateRef.current.boost = false;
+                }}
+                onPointerLeave={() => {
+                  touchStateRef.current.boost = false;
+                }}
+                className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border font-mono text-[9px] font-bold shadow-lg transition-transform active:scale-95 ${
+                  sprintEnergy > 15
+                    ? 'bg-amber-600/90 active:bg-amber-500 border-amber-400 text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
+                    : 'bg-slate-900/80 border-slate-800 text-slate-500'
+                }`}
+              >
+                <Flame className="w-4 h-4 text-white" />
+                <span>BOOST</span>
+              </button>
+
+              <button
+                onClick={onTriggerSonarScan}
+                disabled={sonarCooldown > 0}
+                className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border font-mono text-[9px] font-bold shadow-lg transition-transform active:scale-95 ${
+                  sonarCooldown <= 0
+                    ? 'bg-cyan-600/90 active:bg-cyan-500 border-cyan-400 text-cyan-100 shadow-[0_0_15px_rgba(6,182,212,0.4)]'
+                    : 'bg-slate-900/80 border-slate-800 text-slate-500'
+                }`}
+              >
+                <Radio className="w-4 h-4 text-white" />
+                <span>{sonarCooldown > 0 ? `${sonarCooldown}s` : 'SCAN'}</span>
+              </button>
+            </div>
+
+            {(nearbyEquipment || isNearShip || nearbySample || canProbeCanyon) && (
+              <button
+                data-testid="touch-interact-btn"
+                onClick={onTouchInteract}
+                className={`px-5 py-3 rounded-2xl font-bold font-mono text-xs shadow-lg animate-pulse flex items-center gap-2 cursor-pointer ${
+                  nearbyEquipment
+                    ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
+                    : isShipRepaired
+                      ? 'bg-sky-400 active:bg-sky-300 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.6)]'
+                      : isNearShip
+                        ? collectedPartIds.length >= 8
+                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.6)]'
+                          : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
+                        : nearbySample
+                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
+                          : canProbeCanyon
+                            ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
+                            : 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
+                }`}
+              >
+                <span>
+                  {nearbyEquipment
+                    ? '[E] SALVAGE'
+                    : isShipRepaired
+                      ? '[E] LAUNCH'
+                      : isNearShip
+                        ? collectedPartIds.length >= 8
+                          ? '[E] REPAIR SHIP'
+                          : '[E] INSPECT SHIP'
+                        : nearbySample
+                          ? '[E] SAMPLE'
+                          : canProbeCanyon
+                            ? '[E] PROBE'
+                            : '[E] INTERACT'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

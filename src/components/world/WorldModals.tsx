@@ -1,0 +1,505 @@
+import React from 'react';
+import { Sparkles, Wrench, X } from 'lucide-react';
+import { GAME_CONSTANTS } from '../../data/gameFacts';
+import type { MarsGameContext } from '../../data/novaContext';
+import { sound } from '../../systems/audio';
+import { getSavedProgress, type PlayerUpgrades } from '../../systems/saveManager';
+import { CreditsModal } from '../CreditsModal';
+import { EndingScreen } from '../EndingScreen';
+import { FieldQuizModal } from '../FieldQuizModal';
+import { LaunchCinematic } from '../LaunchCinematic';
+import { ApolloLrvGame } from '../MiniGames/ApolloLrvGame';
+import { DeepSpaceDishGame } from '../MiniGames/DeepSpaceDishGame';
+import { InSightSeismicGame } from '../MiniGames/InSightSeismicGame';
+import { OpportunityBlueberryGame } from '../MiniGames/OpportunityBlueberryGame';
+import { PhoenixIceDigGame } from '../MiniGames/PhoenixIceDigGame';
+import { SojournerRoverGame } from '../MiniGames/SojournerRoverGame';
+import { SpiritWheelGame } from '../MiniGames/SpiritWheelGame';
+import { SurveyorSalvageGame } from '../MiniGames/SurveyorSalvageGame';
+import { MinimapHUD } from '../MinimapHUD';
+import { MissionArchiveModal } from '../MissionArchiveModal';
+import { NovaChatModal } from '../NovaChatModal';
+import { NovaDialogue } from '../NovaDialogue';
+import { SpacecraftRepairScene } from '../SpacecraftRepairScene';
+import { TileDebugModal } from '../TileDebugModal';
+import type { WorldActiveMiniGame, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
+
+interface UpgradeCardSpec {
+  key: 'jetpack' | 'scan' | 'minimap';
+  title: string;
+  description: string;
+  effects: [string, string, string];
+}
+
+const UPGRADE_CARDS: UpgradeCardSpec[] = [
+  {
+    key: 'jetpack',
+    title: 'Jetpack Thruster Capacitor',
+    description: 'Extended thruster sprint duration with reduced battery drain rate.',
+    effects: [
+      'Sprint Drain: Standard (100%)',
+      'Sprint Drain: -30% (Lv.1)',
+      'Sprint Drain: -50% (Lv.2 Max)',
+    ],
+  },
+  {
+    key: 'scan',
+    title: 'Deep Resonance Sonar Antenna',
+    description: "Expands NOVA's acoustic radar ping wave radius.",
+    effects: [
+      'Scan Radius: 280m (Standard)',
+      'Scan Radius: 350m (+25% Lv.1)',
+      'Scan Radius: 420m (+50% Lv.2 Max)',
+    ],
+  },
+  {
+    key: 'minimap',
+    title: 'Orbital Cartography Uplink',
+    description: 'Expands the fog-of-war exploration reveal radius.',
+    effects: [
+      'Reveal Radius: 18 tiles (Standard)',
+      'Reveal Radius: 22 tiles (+4 Lv.1)',
+      'Reveal Radius: 26 tiles (+8 Lv.2 Max)',
+    ],
+  },
+];
+
+export interface WorldModalsProps {
+  novaDialogue: WorldNovaDialogue | null;
+  onDismissDialogue: () => void;
+  activeMiniGame: WorldActiveMiniGame | null;
+  bonusRpWreckIds: string[];
+  onMiniGameSuccess: () => void;
+  onMiniGameClose: () => void;
+  onAwardBonusRp: (equipId: string) => boolean;
+  showTileDebug: boolean;
+  onCloseTileDebug: () => void;
+  isLaunching: boolean;
+  showEnding: boolean;
+  minimapCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  isMapOpen: boolean;
+  debugInfo: WorldDebugInfo;
+  onToggleMap: () => void;
+  onCloseMap: () => void;
+  isNovaChatOpen: boolean;
+  onCloseNovaChat: () => void;
+  buildMarsContext: () => MarsGameContext;
+  showCodex: boolean;
+  onCloseCodex: () => void;
+  completedEquipmentIds: string[];
+  collectedSampleIds: string[];
+  discoveredLandmarkIds: string[];
+  recoveredLogIds: string[];
+  researchPoints: number;
+  isShipTerminalOpen: boolean;
+  onCloseShipTerminal: () => void;
+  collectedPartIds: string[];
+  isShipRepaired: boolean;
+  upgrades: PlayerUpgrades;
+  onBuyUpgrade: (key: 'jetpack' | 'scan' | 'minimap') => void;
+  onTerminalStartLaunch: () => void;
+  onTerminalStartRepair: () => void;
+  isRepairing: boolean;
+  onRepairComplete: () => void;
+  onCloseRepair: () => void;
+  onLaunchCinematicComplete: () => void;
+  playTimeSeconds: number;
+  exploredTilesCount: number;
+  seed: number | string;
+  onPlayAgain: (newSeed: boolean) => void;
+  onReturnToMenu: () => void;
+  showCredits: boolean;
+  onOpenCredits: () => void;
+  onCloseCredits: () => void;
+}
+
+export const WorldModals: React.FC<WorldModalsProps> = ({
+  novaDialogue,
+  onDismissDialogue,
+  activeMiniGame,
+  bonusRpWreckIds,
+  onMiniGameSuccess,
+  onMiniGameClose,
+  onAwardBonusRp,
+  showTileDebug,
+  onCloseTileDebug,
+  isLaunching,
+  showEnding,
+  minimapCanvasRef,
+  overlayCanvasRef,
+  isMapOpen,
+  debugInfo,
+  onToggleMap,
+  onCloseMap,
+  isNovaChatOpen,
+  onCloseNovaChat,
+  buildMarsContext,
+  showCodex,
+  onCloseCodex,
+  completedEquipmentIds,
+  collectedSampleIds,
+  discoveredLandmarkIds,
+  recoveredLogIds,
+  researchPoints,
+  isShipTerminalOpen,
+  onCloseShipTerminal,
+  collectedPartIds,
+  isShipRepaired,
+  upgrades,
+  onBuyUpgrade,
+  onTerminalStartLaunch,
+  onTerminalStartRepair,
+  isRepairing,
+  onRepairComplete,
+  onCloseRepair,
+  onLaunchCinematicComplete,
+  playTimeSeconds,
+  exploredTilesCount,
+  seed,
+  onPlayAgain,
+  onReturnToMenu,
+  showCredits,
+  onOpenCredits,
+  onCloseCredits,
+}) => {
+  return (
+    <>
+      {/* NOVA One-Line Dialogue Overlay */}
+      {novaDialogue && (
+        <div className="absolute bottom-20 left-4 right-4 max-w-xl mx-auto z-40">
+          <NovaDialogue
+            text={novaDialogue.text}
+            mood="curious"
+            actionLabel={novaDialogue.actionLabel}
+            onAction={novaDialogue.onAction}
+            onDismiss={onDismissDialogue}
+          />
+        </div>
+      )}
+
+      {/* MINI-GAMES MODAL CONTAINER */}
+      {activeMiniGame?.type === 'sojourner' && (
+        <SojournerRoverGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {(activeMiniGame?.type === 'phoenix' || activeMiniGame?.equipId === 'eq_phoenix') && (
+        <PhoenixIceDigGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {(activeMiniGame?.type === 'spirit' || activeMiniGame?.equipId === 'eq_spirit') && (
+        <SpiritWheelGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {(activeMiniGame?.type === 'deep_space' || activeMiniGame?.equipId === 'eq_deep_space_dish') && (
+        <DeepSpaceDishGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {(activeMiniGame?.type === 'lrv_buggy' || activeMiniGame?.equipId === 'eq_lrv_buggy') && (
+        <ApolloLrvGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {(activeMiniGame?.type === 'surveyor' || activeMiniGame?.equipId === 'eq_surveyor') && (
+        <SurveyorSalvageGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {activeMiniGame?.type === 'marathon' && (
+        <OpportunityBlueberryGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {activeMiniGame?.type === 'insight' && activeMiniGame.equipId !== 'eq_deep_space_dish' && (
+        <InSightSeismicGame
+          wreckId={activeMiniGame.equipId}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+          onAwardBonusRp={() => onAwardBonusRp(activeMiniGame.equipId)}
+          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
+        />
+      )}
+
+      {activeMiniGame?.type === 'quiz' && activeMiniGame.def.miniGameParams?.quiz && (
+        <FieldQuizModal
+          title={activeMiniGame.def.name}
+          quiz={activeMiniGame.def.miniGameParams.quiz}
+          onSuccess={onMiniGameSuccess}
+          onClose={onMiniGameClose}
+        />
+      )}
+
+      {/* Tile Debugger Modal */}
+      {showTileDebug && <TileDebugModal onClose={onCloseTileDebug} />}
+
+      {/* Circular Minimap & Enlarged Full Map Overlay */}
+      {!isLaunching && !showEnding && (
+        <MinimapHUD
+          canvasRef={minimapCanvasRef}
+          overlayCanvasRef={overlayCanvasRef}
+          isOpen={isMapOpen}
+          exploredCount={debugInfo.exploredTiles}
+          totalChunks={debugInfo.exploredChunks}
+          onToggle={onToggleMap}
+          onClose={onCloseMap}
+        />
+      )}
+
+      {/* NOVA Interactive AI Companion Chatbot Modal */}
+      <NovaChatModal
+        isOpen={isNovaChatOpen}
+        onClose={() => {
+          sound.playClick();
+          onCloseNovaChat();
+        }}
+        getGameContext={buildMarsContext}
+      />
+
+      {/* Planetary Exploration Codex Modal */}
+      {showCodex && (
+        <MissionArchiveModal
+          completedEquipmentIds={completedEquipmentIds}
+          collectedSampleIds={collectedSampleIds}
+          discoveredLandmarkIds={discoveredLandmarkIds}
+          recoveredLogIds={recoveredLogIds}
+          researchPoints={researchPoints}
+          moonRelicIds={getSavedProgress().moonChapter?.relicIds || []}
+          onClose={onCloseCodex}
+        />
+      )}
+
+      {/* Crashed Spaceship & Subsystems Upgrades Terminal Modal */}
+      {isShipTerminalOpen && (
+        <div
+          data-testid="ship-terminal-modal"
+          onClick={onCloseShipTerminal}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-150 select-none cursor-pointer overflow-y-auto"
+        >
+          <div
+            className="relative w-full max-w-4xl my-auto bg-slate-950 border border-cyan-500/50 rounded-2xl shadow-[0_0_50px_rgba(6,182,212,0.3)] overflow-hidden text-slate-100 flex flex-col max-h-[92vh] cursor-default"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <Wrench className="w-5 h-5 text-cyan-400 shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold font-display tracking-wider text-white">
+                  ASCENT VEHICLE & UPGRADES TERMINAL
+                </h3>
+              </div>
+              <button
+                data-testid="close-ship-terminal-btn"
+                onClick={onCloseShipTerminal}
+                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                title="Close (Esc)"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3.5 font-mono text-xs overflow-y-auto flex-1 min-h-0 custom-scrollbar">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-slate-900/50 border border-slate-800 flex items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
+                      Ascent Vehicle Subsystems
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold text-white mt-0.5">
+                      {collectedPartIds.length >= 8
+                        ? isShipRepaired
+                          ? 'Ready for Orbital Return Flight'
+                          : 'All 8 Parts Found · Ready for Calibration'
+                        : `Missing ${8 - collectedPartIds.length} Parts (${collectedPartIds.length}/8 Found)`}
+                    </div>
+                  </div>
+                  {collectedPartIds.length >= 8 ? (
+                    isShipRepaired ? (
+                      <button
+                        data-testid="terminal-launch-btn"
+                        onClick={onTerminalStartLaunch}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold cursor-pointer transition-colors shadow-md text-xs shrink-0 whitespace-nowrap"
+                      >
+                        Launch Ascent →
+                      </button>
+                    ) : (
+                      <button
+                        data-testid="terminal-repair-btn"
+                        onClick={onTerminalStartRepair}
+                        className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold cursor-pointer transition-colors shadow-md text-xs shrink-0 whitespace-nowrap"
+                      >
+                        Calibrate & Repair →
+                      </button>
+                    )
+                  ) : (
+                    <span className="text-[10px] text-amber-400 font-bold px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 shrink-0 whitespace-nowrap">
+                      {8 - collectedPartIds.length} Wrecks Left
+                    </span>
+                  )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/40 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Sparkles className="w-5 h-5 text-amber-400 shrink-0" />
+                    <div>
+                      <div className="text-[10px] text-amber-300/80 uppercase font-bold tracking-wider">
+                        Field Research Points
+                      </div>
+                      <div className="text-sm sm:text-base font-bold text-white leading-tight">
+                        <span data-testid="research-points-count">{researchPoints}</span> RP
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] text-slate-400 text-right leading-tight max-w-[130px] shrink-0">
+                    Earned from Samples & Landmarks
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-0.5">
+                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Subsystem Upgrades:</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {UPGRADE_CARDS.map((card) => {
+                    const rawVal = upgrades[card.key];
+                    const lvl = typeof rawVal === 'number' ? rawVal : rawVal ? 1 : 0;
+                    const isMax = lvl >= 2;
+                    const cost = isMax ? 0 : GAME_CONSTANTS.UPGRADE_COST[card.key][lvl];
+                    const canAfford = !isMax && researchPoints >= cost;
+                    const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
+                    const effectText = card.effects[lvl] ?? card.effects[0];
+                    return (
+                      <div
+                        key={card.key}
+                        className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1">
+                          <div className="font-bold text-white flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-sans tracking-tight">{card.title}</span>
+                            {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
+                          </div>
+                          <div className="flex items-center gap-1.5 py-0.5">
+                            <div className="flex items-center gap-1">
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  lvl >= 1 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'
+                                }`}
+                              />
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  lvl >= 2 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'
+                                }`}
+                              />
+                            </div>
+                            <span className="text-[10px] font-mono text-slate-400">Level {lvl}/2</span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 leading-snug">{card.description}</div>
+                          <div data-testid={`effect-value-${card.key}`} className="text-[10px] text-cyan-300 font-bold pt-0.5">
+                            {effectText}
+                          </div>
+                        </div>
+                        <button
+                          data-testid={`buy-upgrade-${card.key}`}
+                          onClick={() => onBuyUpgrade(card.key)}
+                          disabled={isMax || !canAfford}
+                          className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
+                            isMax
+                              ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
+                              : canAfford
+                                ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
+                                : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
+                          }`}
+                        >
+                          {isMax ? 'Owned' : canAfford ? `Buy (${cost} RP)` : `Need ${needed} more RP`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-2.5 border-t border-slate-800 bg-slate-900/40 flex items-center justify-between shrink-0">
+              <span className="text-[10px] font-mono text-slate-500 hidden sm:inline">
+                Click outside or press [Esc] to exit
+              </span>
+              <button
+                data-testid="exit-ship-terminal-btn"
+                onClick={onCloseShipTerminal}
+                className="ml-auto px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold font-mono text-xs cursor-pointer transition-colors"
+              >
+                Exit Terminal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SPACECRAFT REPAIR SCENE */}
+      {isRepairing && (
+        <SpacecraftRepairScene
+          collectedPartIds={collectedPartIds}
+          onRepairComplete={onRepairComplete}
+          onClose={onCloseRepair}
+        />
+      )}
+
+      {/* LAUNCH CINEMATIC */}
+      {isLaunching && <LaunchCinematic onCinematicComplete={onLaunchCinematicComplete} />}
+
+      {/* ENDING VICTORY SCREEN */}
+      {showEnding && (
+        <EndingScreen
+          playTimeSeconds={playTimeSeconds}
+          partsCount={collectedPartIds.length}
+          totalParts={8}
+          exploredTiles={exploredTilesCount}
+          seed={seed}
+          recoveredLogIds={recoveredLogIds}
+          onPlayAgain={onPlayAgain}
+          onReturnToMenu={onReturnToMenu}
+          onOpenCredits={onOpenCredits}
+        />
+      )}
+
+      {/* CREDITS MODAL */}
+      {showCredits && <CreditsModal onClose={onCloseCredits} />}
+    </>
+  );
+};

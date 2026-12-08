@@ -22,25 +22,9 @@ import { SHIP_PARTS, EquipmentDefinition, EQUIPMENT_DEFINITIONS } from '../data/
 import { SCIENCE_SAMPLES } from '../data/samples';
 import { LANDMARK_DEFINITIONS } from '../data/landmarks';
 import { ORDERED_LOGS, getLogForPart, getLogForWreck, deriveLogIdsFromParts } from '../data/logs';
-import { PartsHUD } from './PartsHUD';
-import { NovaDialogue } from './NovaDialogue';
-import { SojournerRoverGame } from './MiniGames/SojournerRoverGame';
-import { OpportunityBlueberryGame } from './MiniGames/OpportunityBlueberryGame';
-import { InSightSeismicGame } from './MiniGames/InSightSeismicGame';
-import { PhoenixIceDigGame } from './MiniGames/PhoenixIceDigGame';
-import { SpiritWheelGame } from './MiniGames/SpiritWheelGame';
-import { DeepSpaceDishGame } from './MiniGames/DeepSpaceDishGame';
-import { ApolloLrvGame } from './MiniGames/ApolloLrvGame';
-import { SurveyorSalvageGame } from './MiniGames/SurveyorSalvageGame';
-import { FieldQuizModal } from './FieldQuizModal';
-import { TileDebugModal } from './TileDebugModal';
-import { MinimapHUD } from './MinimapHUD';
-import { SpacecraftRepairScene } from './SpacecraftRepairScene';
-import { LaunchCinematic } from './LaunchCinematic';
-import { EndingScreen } from './EndingScreen';
-import { CreditsModal } from './CreditsModal';
-import { MissionArchiveModal } from './MissionArchiveModal';
-import { NovaChatModal } from './NovaChatModal';
+import { useWorldInput } from './world/useWorldInput';
+import { WorldHud } from './world/WorldHud';
+import { WorldModals } from './world/WorldModals';
 import { GAME_CONSTANTS } from '../data/gameFacts';
 import { pushNovaEvent, clearNovaEvents, MarsGameContext } from '../data/novaContext';
 import { fetchMarsLiveTelemetry, getMarsTelemetrySync, MARS_SCIENTIFIC_CONSTANTS } from '../services/nasaService';
@@ -48,7 +32,6 @@ import { FogOfWarSystem, MinimapRenderer, MINIMAP_VIEW_RADIUS, REVEAL_RADIUS_TIL
 import { saveWorldProgress, getSavedProgress, saveProgress, resetProgress, formatPlayTime, PlayerUpgrades, GameProgress, isReduceMotionEnabled, setReduceMotionEnabled } from '../systems/saveManager';
 import { getSampleResearchPoints } from '../data/samples';
 import { sound } from '../systems/audio';
-import { Sparkles, CheckCircle2, Wrench, RotateCcw, Save, ShieldCheck, Zap, Radio, Sun, Moon, Heart, Flame, Microscope, Compass, X } from 'lucide-react';
 
 export const CAMERA_SCALE = 3;
 
@@ -346,7 +329,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     y: 0,
   });
 
-  const { heldKeysRef, touchStateRef, handleTouchDir } = useDirectionalInput([
+  const { heldKeysRef, touchStateRef, handleTouchDir, clearAllInputs } = useDirectionalInput([
     isPaused,
     activeMiniGame,
     novaDialogue,
@@ -1519,287 +1502,36 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     });
   }, [triggerAutoSave]);
 
-  // Game control key codes (KeyW, KeyA, KeyS, KeyD, Arrow keys, KeyE, KeyT, KeyM, Escape, Shift, KeyQ, KeyP, KeyN, etc.)
-  const GAME_KEY_CODES = new Set([
-    'KeyW', 'KeyA', 'KeyS', 'KeyD',
-    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-    'KeyE', 'KeyT', 'KeyM', 'KeyN', 'Escape', 'Space', 'Enter',
-    'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyP',
-  ]);
-
-  // Robust Keyboard Event Listeners with single heldKeys Set and window blur/focus/touch cleanup
-  useEffect(() => {
-    const clearAllInputs = () => {
-      heldKeysRef.current.clear();
-      touchStateRef.current = {
-        up: false,
-        down: false,
-        left: false,
-        right: false,
-        boost: false,
-        interact: false,
-      };
-    };
-
-    const clearTouchInputs = () => {
-      touchStateRef.current = {
-        up: false,
-        down: false,
-        left: false,
-        right: false,
-        boost: false,
-        interact: false,
-      };
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Event Isolation: If user is typing into an input/textarea (such as NOVA Chat), do not intercept game keys!
-      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
-      if (activeTag === 'input' || activeTag === 'textarea') {
-        return;
-      }
-
-      // Close NOVA AI Chat Modal with Escape or N if open
-      if (isNovaChatOpenRef.current) {
-        if (e.code === 'Escape' || e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
-          e.preventDefault();
-          sound.playClick();
-          clearAllInputs();
-          setIsNovaChatOpen(false);
-          return;
-        }
-        return;
-      }
-
-      // System / Modifier keys: clear all inputs to prevent browser swallowing keyup when Alt-Tab / Windows key / Tab is pressed
-      if (
-        e.key === 'Alt' ||
-        e.key === 'Meta' ||
-        e.key === 'Tab' ||
-        e.code === 'AltLeft' ||
-        e.code === 'AltRight' ||
-        e.code === 'MetaLeft' ||
-        e.code === 'MetaRight' ||
-        e.code === 'Tab'
-      ) {
-        clearAllInputs();
-        return;
-      }
-
-      // Cancel opposite directions so player never gets locked or stuck moving opposite
-      if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') {
-        heldKeysRef.current.delete('KeyS');
-        heldKeysRef.current.delete('ArrowDown');
-      }
-      if (e.code === 'KeyS' || e.code === 'ArrowDown' || e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') {
-        heldKeysRef.current.delete('KeyW');
-        heldKeysRef.current.delete('ArrowUp');
-      }
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
-        heldKeysRef.current.delete('KeyD');
-        heldKeysRef.current.delete('ArrowRight');
-      }
-      if (e.code === 'KeyD' || e.code === 'ArrowRight' || e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
-        heldKeysRef.current.delete('KeyA');
-        heldKeysRef.current.delete('ArrowLeft');
-      }
-
-      // Toggle Debug Overlay with F3 (Dev or ?debug=1 only)
-      if (e.code === 'F3') {
-        e.preventDefault();
-        if (isDebugMode) {
-          setShowDebug((prev) => !prev);
-        }
-        return;
-      }
-
-      // Toggle Tile Debugger Modal with F4 (Dev or ?debug=1 only)
-      if (e.code === 'F4') {
-        e.preventDefault();
-        if (isDebugMode) {
-          setShowTileDebug((prev) => !prev);
-        }
-        return;
-      }
-
-      // Toggle Enlarged Map Overlay with M
-      if (e.code === 'KeyM') {
-        e.preventDefault();
-        setIsMapOpen((prev) => {
-          const next = !prev;
-          if (next && !hasSeenMapHintRef.current) {
-            hasSeenMapHintRef.current = true;
-            setNovaDialogue({
-              text: 'Orange blips are signals from wrecks nearby, explorer.',
-              actionLabel: 'Understood',
-              onAction: () => setNovaDialogue(null),
-            });
-          }
-          return next;
-        });
-        return;
-      }
-
-      // Dismiss Nova Dialogue with Space, Enter, KeyE, or Escape
-      if (novaDialogueRef.current && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE' || e.code === 'Escape')) {
-        e.preventDefault();
-        const currentDialogue = novaDialogueRef.current;
-        if (currentDialogue.onAction) {
-          currentDialogue.onAction();
-        } else {
-          setNovaDialogue(null);
-        }
-        return;
-      }
-
-      // Close Enlarged Map Overlay with Escape
-      if (e.code === 'Escape' && isMapOpenRef.current) {
-        e.preventDefault();
-        setIsMapOpen(false);
-        return;
-      }
-
-      // Close Ship Terminal Modal with Escape
-      if (e.code === 'Escape' && isShipTerminalOpenRef.current) {
-        e.preventDefault();
-        sound.playClick();
-        clearAllInputs();
-        setIsShipTerminalOpen(false);
-        return;
-      }
-
-      // Close Codex Modal with Escape
-      if (e.code === 'Escape' && showCodexRef.current) {
-        e.preventDefault();
-        sound.playClick();
-        clearAllInputs();
-        setShowCodex(false);
-        return;
-      }
-
-      // Close Credits Modal with Escape
-      if (e.code === 'Escape' && showCreditsRef.current) {
-        e.preventDefault();
-        sound.playClick();
-        clearAllInputs();
-        setShowCredits(false);
-        return;
-      }
-
-      // Quick teleport shortcut with T when F3 debug is active
-      if (isDebugMode && showDebugRef.current && (e.code === 'KeyT' || e.key === 't' || e.key === 'T')) {
-        e.preventDefault();
-        teleportNearestRef.current();
-        return;
-      }
-
-      // Pet NOVA Companion Shortcut with P
-      if (e.code === 'KeyP' || e.key === 'p' || e.key === 'P') {
-        e.preventDefault();
-        if (!isPausedRef.current) {
-          triggerPetNova();
-        }
-        return;
-      }
-
-      // Sonar Radar Scan Shortcut with Q
-      if (e.code === 'KeyQ' || e.key === 'q' || e.key === 'Q') {
-        e.preventDefault();
-        if (!isPausedRef.current) {
-          triggerSonarScan();
-        }
-        return;
-      }
-
-      // NOVA Interactive AI Companion Chatbot Shortcut with N
-      if (e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
-        e.preventDefault();
-        sound.playClick();
-        sound.playNovaChirp();
-        clearAllInputs();
-        setIsNovaChatOpen(true);
-        return;
-      }
-
-      // Control keys: call preventDefault to avoid scrolling or hotkey collisions
-      if (GAME_KEY_CODES.has(e.code)) {
-        e.preventDefault();
-        heldKeysRef.current.add(e.code);
-      }
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (GAME_KEY_CODES.has(e.code)) {
-        e.preventDefault();
-      }
-      // Always delete released key if not momentary action key
-      if (e.code && e.code !== 'KeyE' && e.code !== 'Enter' && e.code !== 'Space') {
-        heldKeysRef.current.delete(e.code);
-      }
-      // Also clear by e.key / lowercase fallbacks for directional and sprint keys
-      if (e.key) {
-        const k = e.key.toLowerCase();
-        if (k === 'w' || k === 'arrowup') {
-          heldKeysRef.current.delete('KeyW');
-          heldKeysRef.current.delete('ArrowUp');
-        } else if (k === 's' || k === 'arrowdown') {
-          heldKeysRef.current.delete('KeyS');
-          heldKeysRef.current.delete('ArrowDown');
-        } else if (k === 'a' || k === 'arrowleft') {
-          heldKeysRef.current.delete('KeyA');
-          heldKeysRef.current.delete('ArrowLeft');
-        } else if (k === 'd' || k === 'arrowright') {
-          heldKeysRef.current.delete('KeyD');
-          heldKeysRef.current.delete('ArrowRight');
-        } else if (k === 'shift') {
-          heldKeysRef.current.delete('ShiftLeft');
-          heldKeysRef.current.delete('ShiftRight');
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', clearAllInputs);
-    window.addEventListener('focus', clearAllInputs);
-    window.addEventListener('contextmenu', clearAllInputs);
-    window.addEventListener('pointerup', clearTouchInputs);
-    window.addEventListener('pointercancel', clearTouchInputs);
-    window.addEventListener('touchend', clearTouchInputs);
-    window.addEventListener('touchcancel', clearTouchInputs);
-    const handleVisChange = () => {
-      if (document.hidden) clearAllInputs();
-    };
-    document.addEventListener('visibilitychange', handleVisChange);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', clearAllInputs);
-      window.removeEventListener('focus', clearAllInputs);
-      window.removeEventListener('contextmenu', clearAllInputs);
-      window.removeEventListener('pointerup', clearTouchInputs);
-      window.removeEventListener('pointercancel', clearTouchInputs);
-      window.removeEventListener('touchend', clearTouchInputs);
-      window.removeEventListener('touchcancel', clearTouchInputs);
-      document.removeEventListener('visibilitychange', handleVisChange);
-    };
-  }, [triggerPetNova, triggerSonarScan]);
-
+  useWorldInput({
+    heldKeysRef,
+    clearAllInputs,
+    isPausedRef,
+    isNovaChatOpenRef,
+    isMapOpenRef,
+    isShipTerminalOpenRef,
+    showCodexRef,
+    showCreditsRef,
+    showDebugRef,
+    novaDialogueRef,
+    hasSeenMapHintRef,
+    teleportNearestRef,
+    setIsNovaChatOpen,
+    setShowDebug,
+    setShowTileDebug,
+    setIsMapOpen,
+    setNovaDialogue,
+    setIsShipTerminalOpen,
+    setShowCodex,
+    setShowCredits,
+    triggerPetNova,
+    triggerSonarScan,
+  });
   // Launch interaction sequence with equipment
   const triggerEquipmentInteract = useCallback((eq: PlacedEquipment) => {
     if (completedRef.current.includes(eq.def.id)) return;
 
     sound.playClick();
-    heldKeysRef.current.clear();
-    touchStateRef.current = {
-      up: false,
-      down: false,
-      left: false,
-      right: false,
-      boost: false,
-      interact: false,
-    };
+    clearAllInputs();
 
     // Show brief 1-line Nova dialogue hint, then launch mini-game
     setNovaDialogue({
@@ -1819,30 +1551,14 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   // Launch interaction sequence with crashed spaceship terminal
   const triggerShipInteract = useCallback(() => {
     sound.playClick();
-    heldKeysRef.current.clear();
-    touchStateRef.current = {
-      up: false,
-      down: false,
-      left: false,
-      right: false,
-      boost: false,
-      interact: false,
-    };
+    clearAllInputs();
     setIsShipTerminalOpen(true);
   }, []);
 
   // Close crashed spaceship terminal & dismiss modal
   const closeShipTerminal = useCallback(() => {
     sound.playClick();
-    heldKeysRef.current.clear();
-    touchStateRef.current = {
-      up: false,
-      down: false,
-      left: false,
-      right: false,
-      boost: false,
-      interact: false,
-    };
+    clearAllInputs();
     setIsShipTerminalOpen(false);
   }, []);
 
@@ -2187,1132 +1903,164 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   return (
     <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
-      
-      {/* Top HUD Strip */}
-      {!isLaunching && !showEnding && (
-        <div className="absolute top-4 left-4 right-4 z-30 flex items-center justify-between pointer-events-none">
-          
-          {/* Left: Menu & Chapter info */}
-          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 pointer-events-auto shadow-lg">
-            <button
-              onClick={onExitToMenu}
-              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer text-xs font-mono"
-              title="Main Menu"
-            >
-              ← Menu
-            </button>
-            <div className="text-xs font-mono hidden md:block">
-              <span className="text-orange-400 font-bold">CHAPTER 4: MARS EXPLORATION</span>
-              <span className="text-slate-500 mx-2">·</span>
-              <span className="text-cyan-300">Open-World Salvage</span>
-            </div>
-
-            {/* Sol Day/Night Cycle Clock */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs font-mono">
-              {solTimeDisplay.isNight ? (
-                <Moon className="w-3.5 h-3.5 text-indigo-400" />
-              ) : (
-                <Sun className="w-3.5 h-3.5 text-amber-400 animate-spin-slow" />
-              )}
-              <span className="text-slate-200 font-bold">SOL {solTimeDisplay.sol}</span>
-              <span className="text-slate-600">·</span>
-              <span className="text-amber-300 font-bold">{solTimeDisplay.timeStr}</span>
-            </div>
-
-            {/* Field Science Samples Counter */}
-            <div
-              data-testid="samples-counter"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs font-mono text-cyan-300"
-            >
-              <Microscope className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="text-slate-400">Samples:</span>
-              <span className="text-white font-bold">{collectedSampleIds.length}</span>
-              <span className="text-slate-500">/{samplesListRef.current.length || 18}</span>
-            </div>
-
-            {/* Research Points Counter */}
-            <div
-              data-testid="research-points-display"
-              className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-amber-500/40 text-xs font-mono text-amber-300 font-bold"
-            >
-              <span className="text-amber-400">RP:</span>
-              <span className="text-white">{researchPoints}</span>
-            </div>
-          </div>
-
-          {/* Center: Parts HUD */}
-          <div className="hidden sm:block pointer-events-auto">
-            <PartsHUD collectedPartIds={collectedPartIds} />
-          </div>
-
-          {/* Right: Audio & Codex */}
-          <div className="flex items-center gap-2 pointer-events-auto">
-            <button
-              data-testid="codex-btn"
-              onClick={() => {
-                sound.playClick();
-                setShowCodex(true);
-              }}
-              className="px-3 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 hover:border-cyan-500/50 text-xs font-mono text-cyan-300 cursor-pointer"
-            >
-              Codex
-            </button>
-            {onToggleSound && (
-              <button
-                onClick={onToggleSound}
-                className="p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 text-slate-300 cursor-pointer text-xs font-mono"
-              >
-                {isMuted ? 'Muted' : 'Sound On'}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Mobile Parts Counter (Below top bar) */}
-      {!isLaunching && !showEnding && (
-        <div className="sm:hidden absolute top-18 left-4 pointer-events-auto z-20 flex items-center gap-2">
-          <PartsHUD collectedPartIds={collectedPartIds} />
-          <div
-            data-testid="mobile-samples-counter"
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-cyan-300"
-          >
-            <Microscope className="w-3 h-3 text-cyan-400" />
-            <span>{collectedSampleIds.length}/{samplesListRef.current.length || 18}</span>
-          </div>
-        </div>
-      )}
-
-      {/* Memory Log Recovered Toast Notification */}
-      {logToast && (
-        <div
-          data-testid="log-toast"
-          className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200 max-w-md pointer-events-none select-none"
-        >
-          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300 shrink-0">
-            <Radio className="w-5 h-5 text-cyan-400" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span data-testid="log-toast-title" className="text-xs font-bold text-white font-mono uppercase tracking-wider">
-                LOG {logToast.number}/8 recovered
-              </span>
-              <span data-testid="fiction-tag" className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase">
-                FICTION
-              </span>
-            </div>
-            <div data-testid="log-toast-reaction" className="text-[11px] text-cyan-200 font-mono italic mt-0.5 leading-snug">
-              Nova: "{logToast.reaction}"
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Part Pickup Toast Notification */}
-      {partToast && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_40px_rgba(6,182,212,0.6)] flex items-center gap-3.5 animate-in fade-in zoom-in-90 duration-200">
-          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300">
-            <Sparkles className="w-5 h-5 text-amber-400" />
-          </div>
-          <div>
-            <div className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest font-semibold">
-              SHIP PART SALVAGED · CODEX UPDATED (+1)
-            </div>
-            <div className="text-sm font-bold text-white">
-              {partToast.partName}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Science Sample Pickup Toast Notification */}
-      {sampleToast && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-slate-950/95 border border-emerald-400 text-slate-100 shadow-[0_0_40px_rgba(16,185,129,0.5)] flex items-center gap-3.5 animate-in fade-in zoom-in-90 duration-200">
-          <div className="p-2 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300">
-            <Microscope className="w-5 h-5 text-emerald-400" />
-          </div>
-          <div>
-            <div className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest font-semibold">
-              MARTIAN FIELD SPECIMEN ANALYZED (+1)
-            </div>
-            <div className="text-sm font-bold text-white">
-              {sampleToast.name}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Natural Landmark Discovered Toast Notification (Lower center above control hint bar) */}
-      {landmarkToast && (
-        <div
-          data-testid="landmark-toast"
-          className="absolute bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-indigo-400 text-slate-100 shadow-[0_0_35px_rgba(99,102,241,0.45)] flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200 max-w-md pointer-events-none select-none"
-        >
-          <div className="p-2 rounded-xl bg-indigo-950/80 border border-indigo-500/50 text-indigo-300 shrink-0">
-            <Compass className="w-5 h-5 text-indigo-400" />
-          </div>
-          <div>
-            <div data-testid="landmark-toast-name" className="text-sm font-bold text-white leading-tight">
-              {landmarkToast.name}
-            </div>
-            <div data-testid="landmark-toast-fact" className="text-[11px] text-slate-300 font-mono mt-0.5 leading-snug">
-              {landmarkToast.fact}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Game Canvas */}
       <canvas
         ref={canvasRef}
         data-testid="world-canvas"
         className="w-full h-full object-cover cursor-default block"
       />
 
-      {/* NOVA Floating Speech Bubble (Non-Modal, No movement block) */}
-      {novaBubble && !novaDialogue && (
-        <div
-          ref={novaBubbleElementRef}
-          data-testid="nova-speech-bubble"
-          className="absolute top-0 left-0 z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-3 py-1.5 rounded-xl bg-slate-900/95 border border-cyan-400 text-cyan-200 text-xs font-mono shadow-[0_0_20px_rgba(6,182,212,0.45)] flex items-center gap-1.5 whitespace-nowrap animate-in fade-in zoom-in-95 duration-150"
-          style={{ willChange: 'transform' }}
-        >
-          <span className="font-bold text-cyan-300">🐱 NOVA:</span>
-          <span data-testid="nova-bubble-text">{novaBubble.text}</span>
-          <div className="absolute left-1/2 -bottom-1 -translate-x-1/2 w-2 h-2 bg-slate-900 border-r border-b border-cyan-400 rotate-45" />
-        </div>
-      )}
-
-      {/* NOVA One-Line Dialogue Overlay */}
-      {novaDialogue && (
-        <div className="absolute bottom-20 left-4 right-4 max-w-xl mx-auto z-40">
-          <NovaDialogue
-            text={novaDialogue.text}
-            mood="curious"
-            actionLabel={novaDialogue.actionLabel}
-            onAction={novaDialogue.onAction}
-            onDismiss={() => setNovaDialogue(null)}
-          />
-        </div>
-      )}
-
-      {/* MINI-GAMES MODAL CONTAINER */}
-      {activeMiniGame?.type === 'sojourner' && (
-        <SojournerRoverGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {(activeMiniGame?.type === 'phoenix' || activeMiniGame?.equipId === 'eq_phoenix') && (
-        <PhoenixIceDigGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {(activeMiniGame?.type === 'spirit' || activeMiniGame?.equipId === 'eq_spirit') && (
-        <SpiritWheelGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {(activeMiniGame?.type === 'deep_space' || activeMiniGame?.equipId === 'eq_deep_space_dish') && (
-        <DeepSpaceDishGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {(activeMiniGame?.type === 'lrv_buggy' || activeMiniGame?.equipId === 'eq_lrv_buggy') && (
-        <ApolloLrvGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {(activeMiniGame?.type === 'surveyor' || activeMiniGame?.equipId === 'eq_surveyor') && (
-        <SurveyorSalvageGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {activeMiniGame?.type === 'marathon' && (
-        <OpportunityBlueberryGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {activeMiniGame?.type === 'insight' && activeMiniGame.equipId !== 'eq_deep_space_dish' && (
-        <InSightSeismicGame
-          wreckId={activeMiniGame.equipId}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-          onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
-          hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {activeMiniGame?.type === 'quiz' && activeMiniGame.def.miniGameParams?.quiz && (
-        <FieldQuizModal
-          title={activeMiniGame.def.name}
-          quiz={activeMiniGame.def.miniGameParams.quiz}
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
-        />
-      )}
-
-      {/* F3 Debug Overlay & Teleportation Panel (Only in Dev or ?debug=1) */}
-      {showDebug && isDebugMode && !isLaunching && !showEnding && (
-        <div data-testid="debug-panel" className="absolute top-16 left-4 z-40 p-4 rounded-xl bg-black/90 backdrop-blur-md border border-cyan-500/40 text-[11px] font-mono text-cyan-300 space-y-2 pointer-events-auto shadow-2xl max-w-sm max-h-[75vh] overflow-y-auto">
-          <div className="flex items-center justify-between border-b border-cyan-500/30 pb-1">
-            <span className="font-bold text-white">WORLD DEBUG (F3)</span>
-            <span className="text-[10px] text-slate-400">T: Teleport · F4: Atlas</span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1 text-[10px]">
-            <div>FPS: <span className="text-emerald-400 font-bold">{debugInfo.fps}</span></div>
-            <div>Seed: <span className="text-slate-200">{debugInfo.seed}</span></div>
-            <div>Tile: <span className="text-slate-200">({debugInfo.tileX}, {debugInfo.tileY})</span></div>
-            <div>Biome: <span className="text-amber-300 uppercase">{debugInfo.biome}</span></div>
-            <div>Player: <span className="text-amber-400 font-bold uppercase">{debugInfo.playerFacing}</span></div>
-            <div>Nova: <span className="text-cyan-300 font-bold uppercase">{debugInfo.novaFacing}</span></div>
-            <div>Parts: <span className="text-cyan-300">{completedEquipmentIds.length}/8</span></div>
-            <div>Chunks: <span className="text-slate-200">{debugInfo.chunksLoaded}</span></div>
-            <div>Explored: <span className="text-emerald-400 font-bold">{debugInfo.exploredTiles}</span> t</div>
-            <div>Radar: <span className="text-cyan-300">{debugInfo.viewRadius}t</span> (rev {debugInfo.revealRadius}t)</div>
-            <div className="col-span-2 text-[9px] text-slate-400 truncate">
-              Spr: <span className="text-slate-200">{debugInfo.playerSprite}</span>
-            </div>
-            <div className="col-span-2 text-[9px] text-slate-400 truncate">
-              Keys: <span className="text-emerald-400 font-bold">{debugInfo.heldKeysList}</span>
-            </div>
-          </div>
-
-          {/* Action Buttons: Teleport & Tile Debugger */}
-          <div className="grid grid-cols-4 gap-1.5 pt-1">
-            <button
-              data-testid="tp-ship-btn"
-              onClick={teleportToShip}
-              className="py-1 px-1 rounded bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/50 text-indigo-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              🚀 TP Ship
-            </button>
-            <button
-              data-testid="tp-wreck-btn"
-              onClick={teleportToNearestUncompleted}
-              className="py-1 px-1 rounded bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              ⚡ TP Wreck
-            </button>
-            <button
-              data-testid="tp-sample-btn"
-              onClick={teleportToNearestSample}
-              className="py-1 px-1 rounded bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/50 text-purple-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              💎 TP Sample
-            </button>
-            <button
-              onClick={() => setShowTileDebug(true)}
-              className="py-1 px-1 rounded bg-amber-600/30 hover:bg-amber-600/50 border border-amber-400/50 text-amber-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              🔍 Atlas
-            </button>
-          </div>
-
-          {/* Save / Load / Reset / Grant Parts Debug Buttons */}
-          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800">
-            <button
-              onClick={handleManualSave}
-              className="py-1 px-1.5 rounded bg-emerald-700/30 hover:bg-emerald-700/50 border border-emerald-500/50 text-emerald-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              💾 Save Now
-            </button>
-            <button
-              onClick={handleManualLoad}
-              className="py-1 px-1.5 rounded bg-blue-700/30 hover:bg-blue-700/50 border border-blue-500/50 text-blue-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              📂 Load Save
-            </button>
-            <button
-              onClick={handleManualReset}
-              className="py-1 px-1.5 rounded bg-rose-700/30 hover:bg-rose-700/50 border border-rose-500/50 text-rose-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              🔄 Reset Save
-            </button>
-            <button
-              data-testid="grant-one-part-btn"
-              onClick={handleGrantOnePart}
-              className="py-1 px-1.5 rounded bg-cyan-600/40 hover:bg-cyan-600/60 border border-cyan-400 text-cyan-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors"
-            >
-              ⚡ Grant 1 Part
-            </button>
-            <button
-              data-testid="grant-parts-btn"
-              onClick={handleGrantAllParts}
-              className="col-span-2 py-1 px-1.5 rounded bg-amber-500/40 hover:bg-amber-500/60 border border-amber-400 text-amber-200 font-mono text-[9px] font-bold text-center cursor-pointer transition-colors shadow-[0_0_10px_rgba(245,158,11,0.3)]"
-            >
-              ⚡ Grant 8 Parts
-            </button>
-          </div>
-
-          {/* List of Equipment Locations */}
-          <div className="space-y-1 pt-1 border-t border-slate-800">
-            <div className="text-[10px] uppercase text-slate-400 font-bold">Equipment List (8 items):</div>
-            {equipmentListRef.current.map((eq) => {
-              const isDone = completedEquipmentIds.includes(eq.def.id);
-              const player = playerRef.current;
-              const dist = Math.round(Math.hypot(player.x - eq.worldX, player.y - eq.worldY) / 16);
-
-              return (
-                <div
-                  key={eq.def.id}
-                  data-eq-id={eq.def.id}
-                  className="flex items-center justify-between p-1 rounded bg-slate-900/60 border border-slate-800/80 text-[10px]"
-                >
-                  <div className="truncate mr-2">
-                    <span className={isDone ? 'text-slate-500 line-through' : 'text-slate-200'}>
-                      {eq.def.name.split('(')[0].trim()}
-                    </span>
-                    <span className="text-slate-500 ml-1">({dist}t)</span>
-                  </div>
-
-                  <button
-                    onClick={() => teleportToEquipment(eq.tileX, eq.tileY)}
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono cursor-pointer shrink-0 ${
-                      isDone
-                        ? 'bg-slate-800 text-slate-500'
-                        : 'bg-cyan-500/20 hover:bg-cyan-500/40 text-cyan-300 border border-cyan-500/40'
-                    }`}
-                  >
-                    {isDone ? 'DONE' : 'GOTO'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Tile Debugger Modal */}
-      {showTileDebug && (
-        <TileDebugModal onClose={() => setShowTileDebug(false)} />
-      )}
-
-      {/* Circular Minimap & Enlarged Full Map Overlay */}
-      {!isLaunching && !showEnding && (
-        <MinimapHUD
-          canvasRef={minimapCanvasRef}
-          overlayCanvasRef={overlayCanvasRef}
-          isOpen={isMapOpen}
-          exploredCount={debugInfo.exploredTiles}
-          totalChunks={debugInfo.exploredChunks}
-          onToggle={() => {
-            setIsMapOpen((prev) => {
-              const next = !prev;
-              if (next && !hasSeenMapHintRef.current) {
-                hasSeenMapHintRef.current = true;
-                setNovaDialogue({
-                  text: 'Orange blips are signals from wrecks nearby, explorer.',
-                  actionLabel: 'Understood',
-                  onAction: () => setNovaDialogue(null),
-                });
-              }
-              return next;
-            });
-          }}
-          onClose={() => setIsMapOpen(false)}
-        />
-      )}
-
-      {/* NOVA Interactive AI Companion Chatbot Modal */}
-      <NovaChatModal
-        isOpen={isNovaChatOpen}
-        onClose={() => {
-          sound.playClick();
-          setIsNovaChatOpen(false);
-        }}
-        getGameContext={buildMarsContext}
+      <WorldHud
+        isLaunching={isLaunching}
+        showEnding={showEnding}
+        isShipTerminalOpen={isShipTerminalOpen}
+        isMuted={isMuted}
+        onExitToMenu={onExitToMenu}
+        onToggleSound={onToggleSound}
+        onOpenCodex={() => setShowCodex(true)}
+        solTimeDisplay={solTimeDisplay}
+        collectedSampleIds={collectedSampleIds}
+        totalSamplesCount={samplesListRef.current.length || 18}
+        researchPoints={researchPoints}
+        collectedPartIds={collectedPartIds}
+        completedEquipmentIds={completedEquipmentIds}
+        logToast={logToast}
+        partToast={partToast}
+        sampleToast={sampleToast}
+        landmarkToast={landmarkToast}
+        saveToast={saveToast}
+        novaBubble={novaBubble}
+        novaDialogue={novaDialogue}
+        novaBubbleElementRef={novaBubbleElementRef}
+        showDebug={showDebug}
+        debugInfo={debugInfo}
+        equipmentList={equipmentListRef.current}
+        playerPos={{ x: playerRef.current.x, y: playerRef.current.y }}
+        onTeleportToShip={teleportToShip}
+        onTeleportToNearestUncompleted={teleportToNearestUncompleted}
+        onTeleportToNearestSample={teleportToNearestSample}
+        onOpenTileDebug={() => setShowTileDebug(true)}
+        onManualSave={handleManualSave}
+        onManualLoad={handleManualLoad}
+        onManualReset={handleManualReset}
+        onGrantOnePart={handleGrantOnePart}
+        onGrantAllParts={handleGrantAllParts}
+        onTeleportToEquipment={teleportToEquipment}
+        sprintEnergy={sprintEnergy}
+        sonarCooldown={sonarCooldown}
+        onTriggerSonarScan={triggerSonarScan}
+        onTriggerPetNova={triggerPetNova}
+        onOpenNovaChat={() => setIsNovaChatOpen(true)}
+        onToggleNovaChat={() => setIsNovaChatOpen((prev) => !prev)}
+        nearbyEquipment={nearbyEquipment}
+        isNearShip={isNearShip}
+        isShipRepaired={isShipRepaired}
+        nearbySample={nearbySample}
+        canProbeCanyon={canProbeCanyon}
+        onTouchInteract={handleTouchInteract}
+        onTouchDir={handleTouchDir}
+        touchStateRef={touchStateRef}
       />
 
-      {/* Planetary Exploration Codex Modal */}
-      {showCodex && (
-        <MissionArchiveModal
-          completedEquipmentIds={completedEquipmentIds}
-          collectedSampleIds={collectedSampleIds}
-          discoveredLandmarkIds={discoveredLandmarkIds}
-          recoveredLogIds={recoveredLogIds}
-          researchPoints={researchPoints}
-          moonRelicIds={getSavedProgress().moonChapter?.relicIds || []}
-          onClose={() => setShowCodex(false)}
-        />
-      )}
-
-      {/* Crashed Spaceship & Subsystems Upgrades Terminal Modal */}
-      {isShipTerminalOpen && (
-        <div
-          data-testid="ship-terminal-modal"
-          onClick={closeShipTerminal}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-150 select-none cursor-pointer overflow-y-auto"
-        >
-          <div
-            className="relative w-full max-w-4xl my-auto bg-slate-950 border border-cyan-500/50 rounded-2xl shadow-[0_0_50px_rgba(6,182,212,0.3)] overflow-hidden text-slate-100 flex flex-col max-h-[92vh] cursor-default"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="px-5 py-3 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <Wrench className="w-5 h-5 text-cyan-400 shrink-0" />
-                <h3 className="text-sm sm:text-base font-bold font-display tracking-wider text-white">
-                  ASCENT VEHICLE & UPGRADES TERMINAL
-                </h3>
-              </div>
-              <button
-                data-testid="close-ship-terminal-btn"
-                onClick={closeShipTerminal}
-                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
-                title="Close (Esc)"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 space-y-3.5 font-mono text-xs overflow-y-auto flex-1 min-h-0 custom-scrollbar">
-              {/* Top 2-Column Row: Ascent Vehicle Status & Research Points Balance */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Ascent Vehicle Status */}
-                <div className="p-3 rounded-xl bg-slate-900/50 border border-slate-800 flex items-center justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <div className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">Ascent Vehicle Subsystems</div>
-                    <div className="text-xs sm:text-sm font-bold text-white mt-0.5">
-                      {collectedPartIds.length >= 8
-                        ? isShipRepaired
-                          ? 'Ready for Orbital Return Flight'
-                          : 'All 8 Parts Found · Ready for Calibration'
-                        : `Missing ${8 - collectedPartIds.length} Parts (${collectedPartIds.length}/8 Found)`}
-                    </div>
-                  </div>
-                  {collectedPartIds.length >= 8 ? (
-                    isShipRepaired ? (
-                      <button
-                        data-testid="terminal-launch-btn"
-                        onClick={() => {
-                          setIsShipTerminalOpen(false);
-                          setIsLaunching(true);
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold cursor-pointer transition-colors shadow-md text-xs shrink-0 whitespace-nowrap"
-                      >
-                        Launch Ascent →
-                      </button>
-                    ) : (
-                      <button
-                        data-testid="terminal-repair-btn"
-                        onClick={() => {
-                          setIsShipTerminalOpen(false);
-                          setIsRepairing(true);
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold cursor-pointer transition-colors shadow-md text-xs shrink-0 whitespace-nowrap"
-                      >
-                        Calibrate & Repair →
-                      </button>
-                    )
-                  ) : (
-                    <span className="text-[10px] text-amber-400 font-bold px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 shrink-0 whitespace-nowrap">
-                      {8 - collectedPartIds.length} Wrecks Left
-                    </span>
-                  )}
-                </div>
-
-                {/* Research Points Balance Banner */}
-                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/40 flex items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Sparkles className="w-5 h-5 text-amber-400 shrink-0" />
-                    <div>
-                      <div className="text-[10px] text-amber-300/80 uppercase font-bold tracking-wider">Field Research Points</div>
-                      <div className="text-sm sm:text-base font-bold text-white leading-tight">
-                        <span data-testid="research-points-count">{researchPoints}</span> RP
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-[10px] text-slate-400 text-right leading-tight max-w-[130px] shrink-0">
-                    Earned from Samples & Landmarks
-                  </span>
-                </div>
-              </div>
-
-              {/* 3 Upgrades in Responsive Grid (3 columns on desktop / tablet) */}
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Subsystem Upgrades:</div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Upgrade 1: Jetpack Boost */}
-                  {(() => {
-                    const lvl = typeof upgrades.jetpack === 'number' ? upgrades.jetpack : (upgrades.jetpack ? 1 : 0);
-                    const isMax = lvl >= 2;
-                    const cost = isMax ? 0 : GAME_CONSTANTS.UPGRADE_COST.jetpack[lvl];
-                    const canAfford = !isMax && researchPoints >= cost;
-                    const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
-                    const effectText = lvl === 2 ? 'Sprint Drain: -50% (Lv.2 Max)' : lvl === 1 ? 'Sprint Drain: -30% (Lv.1)' : 'Sprint Drain: Standard (100%)';
-                    return (
-                      <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2.5">
-                        <div className="space-y-1">
-                          <div className="font-bold text-white flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-sans tracking-tight">Jetpack Thruster Capacitor</span>
-                            {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
-                          </div>
-                          <div className="flex items-center gap-1.5 py-0.5">
-                            <div className="flex items-center gap-1">
-                              <span className={`w-2 h-2 rounded-full ${lvl >= 1 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'}`} />
-                              <span className={`w-2 h-2 rounded-full ${lvl >= 2 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'}`} />
-                            </div>
-                            <span className="text-[10px] font-mono text-slate-400">Level {lvl}/2</span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 leading-snug">Extended thruster sprint duration with reduced battery drain rate.</div>
-                          <div data-testid="effect-value-jetpack" className="text-[10px] text-cyan-300 font-bold pt-0.5">
-                            {effectText}
-                          </div>
-                        </div>
-                        <button
-                          data-testid="buy-upgrade-jetpack"
-                          onClick={() => handleBuyUpgrade('jetpack')}
-                          disabled={isMax || !canAfford}
-                          className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
-                            isMax
-                              ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
-                              : canAfford
-                              ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
-                              : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
-                          }`}
-                        >
-                          {isMax ? 'Owned' : canAfford ? `Buy (${cost} RP)` : `Need ${needed} more RP`}
-                        </button>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Upgrade 2: Scan Radius */}
-                  {(() => {
-                    const lvl = typeof upgrades.scan === 'number' ? upgrades.scan : (upgrades.scan ? 1 : 0);
-                    const isMax = lvl >= 2;
-                    const cost = isMax ? 0 : GAME_CONSTANTS.UPGRADE_COST.scan[lvl];
-                    const canAfford = !isMax && researchPoints >= cost;
-                    const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
-                    const effectText = lvl === 2 ? 'Scan Radius: 420m (+50% Lv.2 Max)' : lvl === 1 ? 'Scan Radius: 350m (+25% Lv.1)' : 'Scan Radius: 280m (Standard)';
-                    return (
-                      <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2.5">
-                        <div className="space-y-1">
-                          <div className="font-bold text-white flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-sans tracking-tight">Deep Resonance Sonar Antenna</span>
-                            {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
-                          </div>
-                          <div className="flex items-center gap-1.5 py-0.5">
-                            <div className="flex items-center gap-1">
-                              <span className={`w-2 h-2 rounded-full ${lvl >= 1 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'}`} />
-                              <span className={`w-2 h-2 rounded-full ${lvl >= 2 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'}`} />
-                            </div>
-                            <span className="text-[10px] font-mono text-slate-400">Level {lvl}/2</span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 leading-snug">Expands NOVA's acoustic radar ping wave radius.</div>
-                          <div data-testid="effect-value-scan" className="text-[10px] text-cyan-300 font-bold pt-0.5">
-                            {effectText}
-                          </div>
-                        </div>
-                        <button
-                          data-testid="buy-upgrade-scan"
-                          onClick={() => handleBuyUpgrade('scan')}
-                          disabled={isMax || !canAfford}
-                          className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
-                            isMax
-                              ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
-                              : canAfford
-                              ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
-                              : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
-                          }`}
-                        >
-                          {isMax ? 'Owned' : canAfford ? `Buy (${cost} RP)` : `Need ${needed} more RP`}
-                        </button>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Upgrade 3: Minimap Reveal */}
-                  {(() => {
-                    const lvl = typeof upgrades.minimap === 'number' ? upgrades.minimap : (upgrades.minimap ? 1 : 0);
-                    const isMax = lvl >= 2;
-                    const cost = isMax ? 0 : GAME_CONSTANTS.UPGRADE_COST.minimap[lvl];
-                    const canAfford = !isMax && researchPoints >= cost;
-                    const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
-                    const effectText = lvl === 2 ? 'Reveal Radius: 26 tiles (+8 Lv.2 Max)' : lvl === 1 ? 'Reveal Radius: 22 tiles (+4 Lv.1)' : 'Reveal Radius: 18 tiles (Standard)';
-                    return (
-                      <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2.5">
-                        <div className="space-y-1">
-                          <div className="font-bold text-white flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-sans tracking-tight">Orbital Cartography Uplink</span>
-                            {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
-                          </div>
-                          <div className="flex items-center gap-1.5 py-0.5">
-                            <div className="flex items-center gap-1">
-                              <span className={`w-2 h-2 rounded-full ${lvl >= 1 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'}`} />
-                              <span className={`w-2 h-2 rounded-full ${lvl >= 2 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'}`} />
-                            </div>
-                            <span className="text-[10px] font-mono text-slate-400">Level {lvl}/2</span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 leading-snug">Expands the fog-of-war exploration reveal radius.</div>
-                          <div data-testid="effect-value-minimap" className="text-[10px] text-cyan-300 font-bold pt-0.5">
-                            {effectText}
-                          </div>
-                        </div>
-                        <button
-                          data-testid="buy-upgrade-minimap"
-                          onClick={() => handleBuyUpgrade('minimap')}
-                          disabled={isMax || !canAfford}
-                          className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
-                            isMax
-                              ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
-                              : canAfford
-                              ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
-                              : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
-                          }`}
-                        >
-                          {isMax ? 'Owned' : canAfford ? `Buy (${cost} RP)` : `Need ${needed} more RP`}
-                        </button>
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="px-5 py-2.5 border-t border-slate-800 bg-slate-900/40 flex items-center justify-between shrink-0">
-              <span className="text-[10px] font-mono text-slate-500 hidden sm:inline">
-                Click outside or press [Esc] to exit
-              </span>
-              <button
-                data-testid="exit-ship-terminal-btn"
-                onClick={closeShipTerminal}
-                className="ml-auto px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold font-mono text-xs cursor-pointer transition-colors"
-              >
-                Exit Terminal
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Autosave Notification Toast */}
-      {saveToast && (
-        <div className="absolute top-20 right-4 z-50 px-3.5 py-2 rounded-xl bg-slate-950/95 border border-emerald-500/60 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-2 text-xs font-mono animate-in fade-in duration-200 pointer-events-none">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{saveToast}</span>
-        </div>
-      )}
-
-      {/* SPACECRAFT REPAIR SCENE */}
-      {isRepairing && (
-        <SpacecraftRepairScene
-          collectedPartIds={collectedPartIds}
-          onRepairComplete={() => {
-            setIsRepairing(false);
-            setIsShipRepaired(true);
-            isShipRepairedRef.current = true;
-            pushNovaEvent({
-              atPlaySeconds: playTimeRef.current,
-              type: 'ship_repaired',
-              detail: 'Ascendant-IV calibrated and launch-ready',
-            });
-            triggerAutoSave(true);
-            sound.playSuccess();
-            setIsLaunching(true);
-          }}
-          onClose={() => setIsRepairing(false)}
-        />
-      )}
-
-      {/* LAUNCH CINEMATIC */}
-      {isLaunching && (
-        <LaunchCinematic
-          onCinematicComplete={() => {
-            setIsLaunching(false);
-            setShowEnding(true);
-          }}
-        />
-      )}
-
-      {/* ENDING VICTORY SCREEN */}
-      {showEnding && (
-        <EndingScreen
-          playTimeSeconds={playTimeRef.current}
-          partsCount={collectedPartIdsRef.current.length}
-          totalParts={8}
-          exploredTiles={fogRef.current.getExploredTilesCount()}
-          seed={config.seed}
-          recoveredLogIds={recoveredLogIds}
-          onPlayAgain={(newSeed) => {
-            clearNovaEvents();
-            resetProgress();
-            if (newSeed) {
-              const freshSeed = Math.floor(Math.random() * 900000) + 100000;
-              if (onRestartWithSeed) {
-                onRestartWithSeed(freshSeed);
-              } else {
-                window.location.reload();
-              }
-            } else {
-              if (onRestartWithSeed) {
-                onRestartWithSeed(config.seed);
-              } else {
-                window.location.reload();
-              }
+      <WorldModals
+        novaDialogue={novaDialogue}
+        onDismissDialogue={() => setNovaDialogue(null)}
+        activeMiniGame={activeMiniGame}
+        bonusRpWreckIds={bonusRpWreckIds}
+        onMiniGameSuccess={handleMiniGameSuccess}
+        onMiniGameClose={handleMiniGameClose}
+        onAwardBonusRp={handleAwardBonusRp}
+        showTileDebug={showTileDebug}
+        onCloseTileDebug={() => setShowTileDebug(false)}
+        isLaunching={isLaunching}
+        showEnding={showEnding}
+        minimapCanvasRef={minimapCanvasRef}
+        overlayCanvasRef={overlayCanvasRef}
+        isMapOpen={isMapOpen}
+        debugInfo={debugInfo}
+        onToggleMap={() => {
+          setIsMapOpen((prev) => {
+            const next = !prev;
+            if (next && !hasSeenMapHintRef.current) {
+              hasSeenMapHintRef.current = true;
+              setNovaDialogue({
+                text: 'Orange blips are signals from wrecks nearby, explorer.',
+                actionLabel: 'Understood',
+                onAction: () => setNovaDialogue(null),
+              });
             }
-          }}
-          onReturnToMenu={() => {
-            if (onExitToMenu) onExitToMenu();
-          }}
-          onOpenCredits={() => setShowCredits(true)}
-        />
-      )}
-
-      {/* CREDITS MODAL */}
-      {showCredits && (
-        <CreditsModal onClose={() => setShowCredits(false)} />
-      )}
-
-      {/* Desktop Ability Deck (Bottom Left) */}
-      {!isLaunching && !showEnding && (
-        <div className="hidden sm:flex absolute bottom-4 left-4 z-20 flex-col gap-2 pointer-events-none">
-          
-          {/* Thruster Jetpack Battery Gauge */}
-          <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 shadow-xl pointer-events-auto">
-            <Flame className={`w-4 h-4 ${sprintEnergy > 20 ? 'text-amber-400 animate-pulse' : 'text-slate-500'}`} />
-            <div className="flex flex-col gap-1 w-32">
-              <div className="flex items-center justify-between text-[10px] font-mono">
-                <span className="text-slate-300 font-bold">JETPACK BOOST</span>
-                <span className={`font-bold ${sprintEnergy > 20 ? 'text-cyan-400' : 'text-red-400'}`}>{sprintEnergy}%</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-75 ${
-                    sprintEnergy > 20 ? 'bg-gradient-to-r from-amber-500 to-cyan-400' : 'bg-red-500'
-                  }`}
-                  style={{ width: `${sprintEnergy}%` }}
-                />
-              </div>
-            </div>
-            <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
-              SHIFT
-            </span>
-          </div>
-
-          {/* Sonar Radar Scan Ability */}
-          <button
-            onClick={triggerSonarScan}
-            disabled={sonarCooldown > 0}
-            className={`flex items-center gap-2.5 p-2 rounded-xl backdrop-blur-md border shadow-xl pointer-events-auto transition-all cursor-pointer ${
-              sonarCooldown <= 0
-                ? 'bg-cyan-950/80 border-cyan-400/80 hover:bg-cyan-900 text-cyan-200 shadow-[0_0_15px_rgba(6,182,212,0.3)] active:scale-95'
-                : 'bg-slate-950/80 border-slate-800 text-slate-500 cursor-not-allowed'
-            }`}
-            title="Sonar Radar Scan [Space or Q]"
-          >
-            <Radio className={`w-4 h-4 ${sonarCooldown <= 0 ? 'text-cyan-400 animate-pulse' : 'text-slate-600'}`} />
-            <div className="text-left font-mono text-[10px]">
-              <div className="font-bold uppercase tracking-wider">
-                {sonarCooldown <= 0 ? 'SONAR PING READY' : `RECHARGING (${sonarCooldown}s)`}
-              </div>
-              <div className="text-[9px] text-slate-400">Sweeps & vectors nearby wrecks</div>
-            </div>
-            <span className="ml-auto px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
-              SPACE / Q
-            </span>
-          </button>
-
-          {/* Controls Legend */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 backdrop-blur-sm border border-slate-800/80 text-[10px] font-mono text-slate-400">
-            <span className="text-cyan-400 font-bold">WASD:</span> Move
-            <span className="text-slate-600 mx-1">·</span>
-            <span className="text-cyan-400 font-bold">[E]:</span> Interact
-            <span className="text-slate-600 mx-1">·</span>
-            <button
-              onClick={triggerPetNova}
-              className="text-pink-400 hover:text-pink-300 font-bold cursor-pointer underline pointer-events-auto"
-              title="Pet NOVA Companion"
-            >
-              [P] Pet NOVA
-            </button>
-            <span className="text-slate-600 mx-1">·</span>
-            <button
-              onClick={() => {
-                sound.playClick();
-                sound.playNovaChirp();
-                setIsNovaChatOpen(true);
-              }}
-              className="text-cyan-300 hover:text-cyan-100 font-bold cursor-pointer underline pointer-events-auto"
-              title="Chat with NOVA AI Companion"
-            >
-              [N] Chat NOVA
-            </button>
-            <span className="text-slate-600 mx-1">·</span>
-            <span className="text-cyan-400 font-bold">[M]:</span> Map
-            {isDebugMode && (
-              <>
-                <span className="text-slate-600 mx-1">·</span>
-                <span className="text-cyan-400 font-bold">F3:</span> Debug
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
-      {/* NOVA AI Companion Quick Trigger (Bottom-Right HUD Prompt) */}
-      {/* ======================================================== */}
-      {!isLaunching && !showEnding && (
-        <div
-          data-testid="nova-chat-trigger"
-          className="absolute sm:bottom-48 sm:right-4 bottom-56 right-4 z-20 pointer-events-auto select-none"
-        >
-          <button
-            onClick={() => {
-              sound.playClick();
-              sound.playNovaChirp();
-              setIsNovaChatOpen((prev) => !prev);
-            }}
-            className="group px-3.5 py-2 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border border-cyan-500/50 hover:border-cyan-400 text-cyan-300 hover:text-cyan-100 shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] transition-all cursor-pointer flex items-center gap-2 backdrop-blur-md active:scale-95"
-            title="Press [N] or tap to chat with NOVA AI Companion"
-          >
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500" />
-            </span>
-            <span className="text-xs font-mono font-bold tracking-wide">
-              🤖 [N] Tap to Chat with NOVA
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Desktop Proximity Interaction Prompt Banner */}
-      {!isShipTerminalOpen && !isLaunching && !showEnding && (nearbyEquipment || isNearShip || nearbySample || canProbeCanyon) && (
-        <div
-          data-testid="interact-prompt"
-          onClick={handleTouchInteract}
-          className="hidden sm:flex absolute bottom-14 left-1/2 -translate-x-1/2 z-30 px-5 py-2.5 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-cyan-400 text-xs font-mono items-center gap-3 animate-pulse cursor-pointer pointer-events-auto shadow-[0_0_30px_rgba(6,182,212,0.4)]"
-        >
-          <span className="p-1 px-2 rounded-lg bg-cyan-400 text-slate-950 font-bold font-mono">
-            [E]
-          </span>
-          <span className="text-white font-bold">
-            {nearbyEquipment
-              ? `SALVAGE ${nearbyEquipment.def.name.toUpperCase()}`
-              : isShipRepaired
-              ? 'COMMENCE ORBITAL RETURN LAUNCH'
-              : isNearShip
-              ? collectedPartIds.length >= 8
-                ? 'COMMENCE SPACECRAFT REPAIR'
-                : 'INSPECT CRASHED SPACECRAFT'
-              : nearbySample
-              ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
-              : canProbeCanyon
-              ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
-              : 'INTERACT'}
-          </span>
-        </div>
-      )}
-
-      {/* Touch Interaction & D-Pad Controls (Mobile) */}
-      {!isShipTerminalOpen && !isLaunching && !showEnding && (
-        <div className="sm:hidden absolute bottom-4 left-4 right-4 z-20 flex items-end justify-between pointer-events-none">
-          
-          {/* Virtual D-Pad */}
-          <div data-testid="virtual-dpad" className="flex flex-col items-center pointer-events-auto">
-            <button
-              onPointerDown={(e) => {
-                try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                handleTouchDir('up', true);
-              }}
-              onPointerUp={(e) => {
-                try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                handleTouchDir('up', false);
-              }}
-              onPointerCancel={(e) => {
-                try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                handleTouchDir('up', false);
-              }}
-              onPointerLeave={() => handleTouchDir('up', false)}
-              className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-            >
-              ▲
-            </button>
-            <div className="flex gap-2 my-1">
-              <button
-                onPointerDown={(e) => {
-                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('left', true);
-                }}
-                onPointerUp={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('left', false);
-                }}
-                onPointerCancel={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('left', false);
-                }}
-                onPointerLeave={() => handleTouchDir('left', false)}
-                className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-              >
-                ◀
-              </button>
-              <button
-                onPointerDown={(e) => {
-                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('down', true);
-                }}
-                onPointerUp={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('down', false);
-                }}
-                onPointerCancel={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('down', false);
-                }}
-                onPointerLeave={() => handleTouchDir('down', false)}
-                className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-              >
-                ▼
-              </button>
-              <button
-                onPointerDown={(e) => {
-                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('right', true);
-                }}
-                onPointerUp={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('right', false);
-                }}
-                onPointerCancel={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  handleTouchDir('right', false);
-                }}
-                onPointerLeave={() => handleTouchDir('right', false)}
-                className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-              >
-                ▶
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile Ability & Action Buttons */}
-          <div className="flex flex-col items-end gap-2 pointer-events-auto">
-            
-            {/* Boost & Scan Mini Buttons */}
-            <div className="flex items-center gap-2">
-              <button
-                onPointerDown={(e) => {
-                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                  touchStateRef.current.boost = true;
-                }}
-                onPointerUp={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  touchStateRef.current.boost = false;
-                }}
-                onPointerCancel={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  touchStateRef.current.boost = false;
-                }}
-                onPointerLeave={() => {
-                  touchStateRef.current.boost = false;
-                }}
-                className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border font-mono text-[9px] font-bold shadow-lg transition-transform active:scale-95 ${
-                  sprintEnergy > 15
-                    ? 'bg-amber-600/90 active:bg-amber-500 border-amber-400 text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-500'
-                }`}
-              >
-                <Flame className="w-4 h-4 text-white" />
-                <span>BOOST</span>
-              </button>
-
-              <button
-                onClick={triggerSonarScan}
-                disabled={sonarCooldown > 0}
-                className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border font-mono text-[9px] font-bold shadow-lg transition-transform active:scale-95 ${
-                  sonarCooldown <= 0
-                    ? 'bg-cyan-600/90 active:bg-cyan-500 border-cyan-400 text-cyan-100 shadow-[0_0_15px_rgba(6,182,212,0.4)]'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-500'
-                }`}
-              >
-                <Radio className="w-4 h-4 text-white" />
-                <span>{sonarCooldown > 0 ? `${sonarCooldown}s` : 'SCAN'}</span>
-              </button>
-            </div>
-
-            {/* Mobile Touch Interact Button */}
-            {(nearbyEquipment || isNearShip || nearbySample || canProbeCanyon) && (
-              <button
-                data-testid="touch-interact-btn"
-                onClick={handleTouchInteract}
-                className={`px-5 py-3 rounded-2xl font-bold font-mono text-xs shadow-lg animate-pulse flex items-center gap-2 cursor-pointer ${
-                  nearbyEquipment
-                    ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
-                    : isShipRepaired
-                    ? 'bg-sky-400 active:bg-sky-300 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.6)]'
-                    : isNearShip
-                    ? collectedPartIds.length >= 8
-                      ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.6)]'
-                      : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
-                    : nearbySample
-                    ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                    : canProbeCanyon
-                    ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
-                    : 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
-                }`}
-              >
-                <span>
-                  {nearbyEquipment
-                    ? '[E] SALVAGE'
-                    : isShipRepaired
-                    ? '[E] LAUNCH'
-                    : isNearShip
-                    ? collectedPartIds.length >= 8
-                      ? '[E] REPAIR SHIP'
-                      : '[E] INSPECT SHIP'
-                    : nearbySample
-                    ? '[E] SAMPLE'
-                    : canProbeCanyon
-                    ? '[E] PROBE'
-                    : '[E] INTERACT'}
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
+            return next;
+          });
+        }}
+        onCloseMap={() => setIsMapOpen(false)}
+        isNovaChatOpen={isNovaChatOpen}
+        onCloseNovaChat={() => setIsNovaChatOpen(false)}
+        buildMarsContext={buildMarsContext}
+        showCodex={showCodex}
+        onCloseCodex={() => setShowCodex(false)}
+        completedEquipmentIds={completedEquipmentIds}
+        collectedSampleIds={collectedSampleIds}
+        discoveredLandmarkIds={discoveredLandmarkIds}
+        recoveredLogIds={recoveredLogIds}
+        researchPoints={researchPoints}
+        isShipTerminalOpen={isShipTerminalOpen}
+        onCloseShipTerminal={closeShipTerminal}
+        collectedPartIds={collectedPartIds}
+        isShipRepaired={isShipRepaired}
+        upgrades={upgrades}
+        onBuyUpgrade={handleBuyUpgrade}
+        onTerminalStartLaunch={() => {
+          setIsShipTerminalOpen(false);
+          setIsLaunching(true);
+        }}
+        onTerminalStartRepair={() => {
+          setIsShipTerminalOpen(false);
+          setIsRepairing(true);
+        }}
+        isRepairing={isRepairing}
+        onRepairComplete={() => {
+          setIsRepairing(false);
+          setIsShipRepaired(true);
+          isShipRepairedRef.current = true;
+          pushNovaEvent({
+            atPlaySeconds: playTimeRef.current,
+            type: 'ship_repaired',
+            detail: 'Ascendant-IV calibrated and launch-ready',
+          });
+          triggerAutoSave(true);
+          sound.playSuccess();
+          setIsLaunching(true);
+        }}
+        onCloseRepair={() => setIsRepairing(false)}
+        onLaunchCinematicComplete={() => {
+          setIsLaunching(false);
+          setShowEnding(true);
+        }}
+        playTimeSeconds={playTimeRef.current}
+        exploredTilesCount={fogRef.current.getExploredTilesCount()}
+        seed={config.seed}
+        onPlayAgain={(newSeed) => {
+          clearNovaEvents();
+          resetProgress();
+          if (newSeed) {
+            const freshSeed = Math.floor(Math.random() * 900000) + 100000;
+            if (onRestartWithSeed) {
+              onRestartWithSeed(freshSeed);
+            } else {
+              window.location.reload();
+            }
+          } else if (onRestartWithSeed) {
+            onRestartWithSeed(config.seed);
+          } else {
+            window.location.reload();
+          }
+        }}
+        onReturnToMenu={() => {
+          if (onExitToMenu) onExitToMenu();
+        }}
+        showCredits={showCredits}
+        onOpenCredits={() => setShowCredits(true)}
+        onCloseCredits={() => setShowCredits(false)}
+      />
     </div>
   );
 };
