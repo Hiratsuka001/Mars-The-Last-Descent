@@ -85,10 +85,10 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window !== 'undefined' && isDebugMode) {
-      (window as any).__getSavedProgress = getSavedProgress;
+      window.__getSavedProgress = getSavedProgress;
     }
     return () => {
-      delete (window as any).__getSavedProgress;
+      delete window.__getSavedProgress;
     };
   }, []);
 

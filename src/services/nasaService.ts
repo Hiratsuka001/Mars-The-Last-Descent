@@ -159,8 +159,10 @@ let memoryTelemetryCache: MarsTelemetry = IN_SIGHT_OFFLINE_BASELINE;
  * Returns the NASA API Key configured in Vite env, falling back to public 'DEMO_KEY'.
  */
 export function getNasaApiKey(): string {
-  const env = typeof import.meta !== 'undefined' && (import.meta as any).env ? (import.meta as any).env : {};
-  const envKey = env.VITE_NASA_API_KEY || env.NASA_API_KEY;
+  const env = typeof import.meta !== 'undefined'
+    ? (import.meta.env as Record<string, unknown> | undefined)
+    : undefined;
+  const envKey = env?.VITE_NASA_API_KEY || env?.NASA_API_KEY;
   return (envKey && typeof envKey === 'string' && envKey.trim().length > 0) ? envKey.trim() : 'DEMO_KEY';
 }
 

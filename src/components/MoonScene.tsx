@@ -355,7 +355,7 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
   // QA Debug Hook: window.__moonTeleport & window.__moonDebug (gated behind isDebugMode)
   useEffect(() => {
     if (isDebugMode && typeof window !== 'undefined') {
-      (window as any).__moonTeleport = (tx: number, ty: number) => {
+      window.__moonTeleport = (tx: number, ty: number) => {
         showDialogue(null);
         playerRef.current.x = tx * TILE_SIZE + 8;
         playerRef.current.y = ty * TILE_SIZE + 12;
@@ -368,15 +368,15 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
         setCurrentTile(`${tx},${ty}`);
         return { success: true, tx, ty };
       };
-      (window as any).__moonDebug = {
+      window.__moonDebug = {
         getPlayerSpriteHeight: () => 28 * MOON_CAMERA_ZOOM,
         getZoom: () => MOON_CAMERA_ZOOM,
       };
     }
     return () => {
       if (typeof window !== 'undefined') {
-        delete (window as any).__moonTeleport;
-        delete (window as any).__moonDebug;
+        delete window.__moonTeleport;
+        delete window.__moonDebug;
       }
     };
   }, [mapData, showDialogue]);

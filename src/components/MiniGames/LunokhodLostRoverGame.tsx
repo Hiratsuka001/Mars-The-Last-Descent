@@ -441,7 +441,7 @@ export const LunokhodContent: React.FC<LunokhodContentProps> = ({
   // Debug Hook Registration (gated behind isDebugMode)
   useEffect(() => {
     if (isDebugMode && typeof window !== 'undefined') {
-      (window as any).__lostGame = {
+      window.__lostGame = {
         getState: () => {
           const firstCell = document.querySelector('[data-testid="lost-cell-0-0"]');
           const rect = firstCell ? firstCell.getBoundingClientRect() : null;
@@ -465,7 +465,7 @@ export const LunokhodContent: React.FC<LunokhodContentProps> = ({
       };
 
       return () => {
-        delete (window as any).__lostGame;
+        delete window.__lostGame;
       };
     }
   }, [attemptIndex, scanCell, startAutopilot]);

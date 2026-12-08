@@ -981,11 +981,11 @@ export const PhoenixContent: React.FC<PhoenixContentProps> = ({
         onWinTrigger({ stars: 3 });
       };
 
-      (window as any).__phoenixAutoplay = runAutoplay;
-      (window as any).__phoenixTriggerStage2 = triggerSublimationPhase;
+      window.__phoenixAutoplay = runAutoplay;
+      window.__phoenixTriggerStage2 = triggerSublimationPhase;
       return () => {
-        delete (window as any).__phoenixAutoplay;
-        delete (window as any).__phoenixTriggerStage2;
+        delete window.__phoenixAutoplay;
+        delete window.__phoenixTriggerStage2;
       };
     }
   }, [onWinTrigger, triggerSublimationPhase]);

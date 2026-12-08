@@ -237,7 +237,7 @@ export const ApolloPingContent: React.FC<ApolloPingContentProps> = ({
   // Debug Hook Registration (gated behind isDebugMode)
   useEffect(() => {
     if (isDebugMode && typeof window !== 'undefined') {
-      (window as any).__pingGame = {
+      window.__pingGame = {
         getState: () => {
           computeRadii();
           const rect = canvasRef.current?.getBoundingClientRect();
@@ -295,7 +295,7 @@ export const ApolloPingContent: React.FC<ApolloPingContentProps> = ({
       };
 
       return () => {
-        delete (window as any).__pingGame;
+        delete window.__pingGame;
       };
     }
   }, [handleFire]);

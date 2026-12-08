@@ -424,7 +424,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       researchPointsRef.current = worldSave.researchPoints || 0;
       setBonusRpWreckIds(worldSave.bonusRpWreckIds || []);
       bonusRpWreckIdsRef.current = worldSave.bonusRpWreckIds || [];
-      const parseUpgradeLvl = (v: any): number => {
+      const parseUpgradeLvl = (v: unknown): number => {
         if (typeof v === 'number') return Math.min(2, Math.max(0, Math.floor(v)));
         return v ? 1 : 0;
       };
@@ -563,21 +563,21 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   useEffect(() => {
     if (!isDebugMode) return;
-    (window as any).__teleportPlayer = (targetTileX: number, targetTileY: number) => {
+    window.__teleportPlayer = (targetTileX: number, targetTileY: number) => {
       teleportToEquipment(targetTileX, targetTileY);
     };
-    (window as any).__getWorld = () => worldRef.current;
-    (window as any).__getEquipmentList = () => equipmentListRef.current;
-    (window as any).__setPlayerFacing = (facing: 'down' | 'up' | 'left' | 'right') => {
+    window.__getWorld = () => worldRef.current;
+    window.__getEquipmentList = () => equipmentListRef.current;
+    window.__setPlayerFacing = (facing: 'down' | 'up' | 'left' | 'right') => {
       playerRef.current.facing = facing;
       playerRef.current.isMoving = false;
       playerRef.current.walkFrame = 0;
     };
-    (window as any).__setPlayerMoving = (moving: boolean, frame: number = 1.5) => {
+    window.__setPlayerMoving = (moving: boolean, frame: number = 1.5) => {
       playerRef.current.isMoving = moving;
       playerRef.current.walkFrame = frame;
     };
-    (window as any).__setNovaFacing = (facing: 'down' | 'up' | 'left' | 'right', relX: number = -20, relY: number = 0) => {
+    window.__setNovaFacing = (facing: 'down' | 'up' | 'left' | 'right', relX: number = -20, relY: number = 0) => {
       novaRef.current.facing = facing;
       novaRef.current.isMoving = false;
       novaRef.current.walkFrame = 0;
@@ -587,21 +587,21 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         { x: novaRef.current.x, y: novaRef.current.y, facing }
       ];
     };
-    (window as any).__setNovaMoving = (moving: boolean, frame: number = 1) => {
+    window.__setNovaMoving = (moving: boolean, frame: number = 1) => {
       novaRef.current.isMoving = moving;
       novaRef.current.walkFrame = frame;
     };
-    (window as any).__getPlayer = () => playerRef.current;
-    (window as any).__getNova = () => novaRef.current;
-    (window as any).__getSamplesList = () => samplesListRef.current;
-    (window as any).__getLandmarksList = () => landmarksListRef.current;
-    (window as any).__getDiscoveredLandmarks = () => discoveredLandmarksRef.current;
-    (window as any).__getResearchPoints = () => researchPointsRef.current;
-    (window as any).__getUpgrades = () => upgradesRef.current;
-    (window as any).__getCollectedPartIds = () => collectedPartIdsRef.current;
-    (window as any).__getRecoveredLogIds = () => recoveredLogIdsRef.current;
-    (window as any).__getBonusRpWreckIds = () => bonusRpWreckIdsRef.current;
-    (window as any).__teleportToWreck = (wreckIdOrIndex: string | number) => {
+    window.__getPlayer = () => playerRef.current;
+    window.__getNova = () => novaRef.current;
+    window.__getSamplesList = () => samplesListRef.current;
+    window.__getLandmarksList = () => landmarksListRef.current;
+    window.__getDiscoveredLandmarks = () => discoveredLandmarksRef.current;
+    window.__getResearchPoints = () => researchPointsRef.current;
+    window.__getUpgrades = () => upgradesRef.current;
+    window.__getCollectedPartIds = () => collectedPartIdsRef.current;
+    window.__getRecoveredLogIds = () => recoveredLogIdsRef.current;
+    window.__getBonusRpWreckIds = () => bonusRpWreckIdsRef.current;
+    window.__teleportToWreck = (wreckIdOrIndex: string | number) => {
       const list = equipmentListRef.current;
       const target = typeof wreckIdOrIndex === 'number'
         ? list[wreckIdOrIndex]
@@ -614,7 +614,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }
       return { success: false };
     };
-    (window as any).__teleportToSample = (index: number = 0) => {
+    window.__teleportToSample = (index: number = 0) => {
       const uncollected = samplesListRef.current.filter((s) => !collectedSamplesRef.current.includes(s.id));
       const target = uncollected[index] || samplesListRef.current[index];
       if (target) {
@@ -629,13 +629,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         sound.playHover();
       }
     };
-    (window as any).__collectSampleId = (id: string) => {
+    window.__collectSampleId = (id: string) => {
       setCollectedSampleIds((prev) => Array.from(new Set([...prev, id])));
       if (!collectedSamplesRef.current.includes(id)) {
         collectedSamplesRef.current.push(id);
       }
     };
-    (window as any).__teleportToLandmark = (indexOrId: number | string = 0) => {
+    window.__teleportToLandmark = (indexOrId: number | string = 0) => {
       const landmarks = landmarksListRef.current;
       const target = typeof indexOrId === 'number'
         ? landmarks[indexOrId]
@@ -656,7 +656,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }
       return { success: false };
     };
-    (window as any).__teleportNearLandmark = (indexOrId: number | string = 0, offsetTilesBelow: number = 6) => {
+    window.__teleportNearLandmark = (indexOrId: number | string = 0, offsetTilesBelow: number = 6) => {
       const landmarks = landmarksListRef.current;
       const target = typeof indexOrId === 'number'
         ? landmarks[indexOrId]
@@ -713,13 +713,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }
       return { success: false };
     };
-    (window as any).__dismissLandmarkToast = () => {
+    window.__dismissLandmarkToast = () => {
       setLandmarkToast(null);
     };
-    (window as any).__getRecoveredLogs = () => recoveredLogIdsRef.current;
-    (window as any).__grantPart = () => handleGrantOnePart();
-    (window as any).__grantAllParts = () => handleGrantAllParts();
-    (window as any).__getCameraTransform = () => {
+    window.__getRecoveredLogs = () => recoveredLogIdsRef.current;
+    window.__grantPart = () => handleGrantOnePart();
+    window.__grantAllParts = () => handleGrantAllParts();
+    window.__getCameraTransform = () => {
       const canvas = canvasRef.current;
       const width = canvas ? canvas.width : 1366;
       const height = canvas ? canvas.height : 768;
@@ -733,7 +733,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         viewCenterH: height / 2,
       };
     };
-    (window as any).__testChasmCollision = () => {
+    window.__testChasmCollision = () => {
       const collision = collisionRef.current;
       const lm = landmarksListRef.current.find((l) => l.id === 'canyon_rim');
       if (!lm) return { success: false, reason: 'canyon_rim not found' };
@@ -749,7 +749,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const voidMinY = box.y - box.height / 2;
       const voidMaxY = box.y + box.height / 2;
 
-      const results: any[] = [];
+      const results: Array<{
+        side: string;
+        speed: string;
+        insideVoid: boolean;
+        stuck: boolean;
+        passed: boolean;
+      }> = [];
       const speeds = [
         { name: 'normal', step: 95 * 0.016 },
         { name: 'jetpack_boost', step: 95 * 1.6 * 0.016 },
@@ -864,9 +870,19 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const allPassed = results.every((r) => r.passed);
       return { success: true, allPassed, results };
     };
-    (window as any).__testBFSReachability = (seeds?: (string | number)[]) => {
+    window.__testBFSReachability = (seeds?: (string | number)[]) => {
       const targetSeeds = seeds || [19970704, 42, 2026];
-      const seedResults: any[] = [];
+      const seedResults: Array<{
+        seed: number | string;
+        shipReachable: boolean;
+        totalWrecks: number;
+        unreachedWrecksCount: number;
+        totalSamples: number;
+        unreachedSamplesCount: number;
+        totalLandmarks: number;
+        unreachedLandmarksCount: number;
+        allReachable: boolean;
+      }> = [];
 
       for (const s of targetSeeds) {
         const testWorld = new WorldChunkManager(s);
@@ -939,12 +955,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const allSeedsPassed = seedResults.every((sr) => sr.allReachable);
       return { allSeedsPassed, seedResults };
     };
-    (window as any).__getParticleStats = () => {
+    window.__getParticleStats = () => {
       const liveFootprints = footprintsRef.current.length;
       const liveDustPuffs = particlesRef.current.filter((p) => p.shape === 'circle').length;
       return { liveFootprints, liveDustPuffs };
     };
-    (window as any).__teleportToBiome = (biomeName: string) => {
+    window.__teleportToBiome = (biomeName: string) => {
       const world = worldRef.current;
       const centerTx = Math.floor(playerRef.current.x / 16);
       const centerTy = Math.floor(playerRef.current.y / 16);
@@ -969,20 +985,20 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }
       return { success: false };
     };
-    (window as any).__getCompassPointerLabels = () => lastCompassPointersRef.current;
-    (window as any).__setReduceMotion = (enabled: boolean) => {
+    window.__getCompassPointerLabels = () => lastCompassPointersRef.current;
+    window.__setReduceMotion = (enabled: boolean) => {
       setReduceMotionEnabled(enabled);
     };
-    (window as any).__isReduceMotion = () => {
+    window.__isReduceMotion = () => {
       return isReduceMotionEnabled();
     };
-    (window as any).__getCameraShake = () => {
+    window.__getCameraShake = () => {
       return cameraShakeRef.current;
     };
-    (window as any).__triggerCameraShake = (intensity = 3, duration = 0.2) => {
+    window.__triggerCameraShake = (intensity = 3, duration = 0.2) => {
       triggerCameraShake(intensity, duration);
     };
-    (window as any).__checkSampleBiomes = (targetSeed?: number | string) => {
+    window.__checkSampleBiomes = (targetSeed?: number | string) => {
       const s = targetSeed !== undefined ? targetSeed : config.seed;
       const testWorld = new WorldChunkManager(s);
       const testCollision = new CollisionSystem(testWorld);
@@ -1006,43 +1022,43 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       return { seed: s, allMatch, total: results.length, samples: results };
     };
     return () => {
-      delete (window as any).__teleportPlayer;
-      delete (window as any).__getWorld;
-      delete (window as any).__getEquipmentList;
-      delete (window as any).__setPlayerFacing;
-      delete (window as any).__setPlayerMoving;
-      delete (window as any).__setNovaFacing;
-      delete (window as any).__setNovaMoving;
-      delete (window as any).__getPlayer;
-      delete (window as any).__getNova;
-      delete (window as any).__getSamplesList;
-      delete (window as any).__getLandmarksList;
-      delete (window as any).__getDiscoveredLandmarks;
-      delete (window as any).__getRecoveredLogs;
-      delete (window as any).__grantPart;
-      delete (window as any).__grantAllParts;
-      delete (window as any).__getResearchPoints;
-      delete (window as any).__getUpgrades;
-      delete (window as any).__getCollectedPartIds;
-      delete (window as any).__getRecoveredLogIds;
-      delete (window as any).__getBonusRpWreckIds;
-      delete (window as any).__teleportToWreck;
-      delete (window as any).__teleportToSample;
-      delete (window as any).__collectSampleId;
-      delete (window as any).__teleportToLandmark;
-      delete (window as any).__teleportNearLandmark;
-      delete (window as any).__dismissLandmarkToast;
-      delete (window as any).__teleportToBiome;
-      delete (window as any).__getCompassPointerLabels;
-      delete (window as any).__setReduceMotion;
-      delete (window as any).__isReduceMotion;
-      delete (window as any).__getCameraShake;
-      delete (window as any).__triggerCameraShake;
-      delete (window as any).__checkSampleBiomes;
-      delete (window as any).__getCameraTransform;
-      delete (window as any).__testChasmCollision;
-      delete (window as any).__testBFSReachability;
-      delete (window as any).__getParticleStats;
+      delete window.__teleportPlayer;
+      delete window.__getWorld;
+      delete window.__getEquipmentList;
+      delete window.__setPlayerFacing;
+      delete window.__setPlayerMoving;
+      delete window.__setNovaFacing;
+      delete window.__setNovaMoving;
+      delete window.__getPlayer;
+      delete window.__getNova;
+      delete window.__getSamplesList;
+      delete window.__getLandmarksList;
+      delete window.__getDiscoveredLandmarks;
+      delete window.__getRecoveredLogs;
+      delete window.__grantPart;
+      delete window.__grantAllParts;
+      delete window.__getResearchPoints;
+      delete window.__getUpgrades;
+      delete window.__getCollectedPartIds;
+      delete window.__getRecoveredLogIds;
+      delete window.__getBonusRpWreckIds;
+      delete window.__teleportToWreck;
+      delete window.__teleportToSample;
+      delete window.__collectSampleId;
+      delete window.__teleportToLandmark;
+      delete window.__teleportNearLandmark;
+      delete window.__dismissLandmarkToast;
+      delete window.__teleportToBiome;
+      delete window.__getCompassPointerLabels;
+      delete window.__setReduceMotion;
+      delete window.__isReduceMotion;
+      delete window.__getCameraShake;
+      delete window.__triggerCameraShake;
+      delete window.__checkSampleBiomes;
+      delete window.__getCameraTransform;
+      delete window.__testChasmCollision;
+      delete window.__testBFSReachability;
+      delete window.__getParticleStats;
     };
   }, [teleportToEquipment]);
 
@@ -1095,7 +1111,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   // Autosave Helper
   const triggerAutoSave = useCallback((force = false): boolean => {
-    if (typeof window !== 'undefined' && (window as any).__disableAutoSave) return false;
+    if (typeof window !== 'undefined' && window.__disableAutoSave) return false;
     const player = playerRef.current;
     const tileX = Math.floor(player.x / 16);
     const tileY = Math.floor(player.y / 16);
@@ -1149,14 +1165,14 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   // Window beforeunload autosave
   useEffect(() => {
     if (isDebugMode) {
-      (window as any).__saveCurrentWorldState = () => triggerAutoSave(true);
+      window.__saveCurrentWorldState = () => triggerAutoSave(true);
     }
     const handleBeforeUnload = () => {
       triggerAutoSave(true);
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
-      delete (window as any).__saveCurrentWorldState;
+      delete window.__saveCurrentWorldState;
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [triggerAutoSave]);
@@ -1188,7 +1204,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       researchPointsRef.current = saved.researchPoints || 0;
       setBonusRpWreckIds(saved.bonusRpWreckIds || []);
       bonusRpWreckIdsRef.current = saved.bonusRpWreckIds || [];
-      const parseUpgradeLvl = (v: any): number => {
+      const parseUpgradeLvl = (v: unknown): number => {
         if (typeof v === 'number') return Math.min(2, Math.max(0, Math.floor(v)));
         return v ? 1 : 0;
       };

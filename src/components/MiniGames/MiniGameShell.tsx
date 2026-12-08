@@ -104,17 +104,17 @@ export const MiniGameShell: React.FC<MiniGameShellProps> = ({
   // Expose debug triggers for QA and development
   useEffect(() => {
     if (isDebugMode) {
-      (window as any).__triggerMiniGameAssist = () => {
+      window.__triggerMiniGameAssist = () => {
         setAssistRequested(true);
         return true;
       };
-      (window as any).__triggerMiniGameWin = (winStars?: 1 | 2 | 3) => {
+      window.__triggerMiniGameWin = (winStars?: 1 | 2 | 3) => {
         handleWin({ stars: winStars || 3 });
         return true;
       };
       return () => {
-        delete (window as any).__triggerMiniGameAssist;
-        delete (window as any).__triggerMiniGameWin;
+        delete window.__triggerMiniGameAssist;
+        delete window.__triggerMiniGameWin;
       };
     }
   }, [handleWin]);

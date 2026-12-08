@@ -1,0 +1,164 @@
+import type { WorldChunkManager } from './world/chunk';
+import type { PlacedEquipment, PlacedLandmark, PlacedSample } from './world/placement';
+import type { GameProgress, PlayerUpgrades } from './systems/saveManager';
+import type {
+  CompassPointerSnapshot,
+  WorldNovaState,
+  WorldPlayerState,
+} from './components/world/worldTypes';
+
+export interface ChasmCollisionCheckResult {
+  side: string;
+  speed: string;
+  insideVoid: boolean;
+  stuck: boolean;
+  passed: boolean;
+}
+
+export interface BfsSeedReachabilityResult {
+  seed: number | string;
+  shipReachable: boolean;
+  totalWrecks: number;
+  unreachedWrecksCount: number;
+  totalSamples: number;
+  unreachedSamplesCount: number;
+  totalLandmarks: number;
+  unreachedLandmarksCount: number;
+  allReachable: boolean;
+}
+
+declare global {
+  interface Window {
+    webkitAudioContext?: typeof AudioContext;
+    __disableAutoSave?: boolean;
+    __getSavedProgress?: () => GameProgress;
+    __saveCurrentWorldState?: () => boolean;
+
+    // WorldScene QA debug hooks
+    __teleportPlayer?: (targetTileX: number, targetTileY: number) => void;
+    __getWorld?: () => WorldChunkManager;
+    __getEquipmentList?: () => PlacedEquipment[];
+    __setPlayerFacing?: (facing: 'down' | 'up' | 'left' | 'right') => void;
+    __setPlayerMoving?: (moving: boolean, frame?: number) => void;
+    __setNovaFacing?: (facing: 'down' | 'up' | 'left' | 'right', relX?: number, relY?: number) => void;
+    __setNovaMoving?: (moving: boolean, frame?: number) => void;
+    __getPlayer?: () => WorldPlayerState;
+    __getNova?: () => WorldNovaState;
+    __getSamplesList?: () => PlacedSample[];
+    __getLandmarksList?: () => PlacedLandmark[];
+    __getDiscoveredLandmarks?: () => string[];
+    __getRecoveredLogs?: () => string[];
+    __getResearchPoints?: () => number;
+    __getUpgrades?: () => PlayerUpgrades;
+    __getCollectedPartIds?: () => string[];
+    __getRecoveredLogIds?: () => string[];
+    __getBonusRpWreckIds?: () => string[];
+    __teleportToWreck?: (wreckIdOrIndex: string | number) => { success: boolean; id?: string; name?: string };
+    __teleportToSample?: (index?: number) => void;
+    __collectSampleId?: (id: string) => void;
+    __teleportToLandmark?: (
+      indexOrId?: number | string,
+    ) => { success: boolean; name?: string; id?: string };
+    __teleportNearLandmark?: (
+      indexOrId?: number | string,
+      offsetTilesBelow?: number,
+    ) => {
+      success: boolean;
+      name?: string;
+      id?: string;
+      bounds?: {
+        minX: number;
+        maxX: number;
+        minY: number;
+        maxY: number;
+        centerX: number;
+        centerY: number;
+        wPx: number;
+        hPx: number;
+      };
+      playerPos?: { x: number; y: number };
+      distTilesBelow?: number;
+      distTilesX?: number;
+      distTilesY?: number;
+    };
+    __dismissLandmarkToast?: () => void;
+    __grantPart?: () => void;
+    __grantAllParts?: () => void;
+    __getCameraTransform?: () => {
+      cameraX: number;
+      cameraY: number;
+      scale: number;
+      viewportWidth: number;
+      viewportHeight: number;
+      viewCenterW: number;
+      viewCenterH: number;
+    };
+    __testChasmCollision?: () => {
+      success: boolean;
+      reason?: string;
+      allPassed?: boolean;
+      results?: ChasmCollisionCheckResult[];
+    };
+    __testBFSReachability?: (seeds?: (string | number)[]) => {
+      allSeedsPassed: boolean;
+      seedResults: BfsSeedReachabilityResult[];
+    };
+    __getParticleStats?: () => { liveFootprints: number; liveDustPuffs: number };
+    __teleportToBiome?: (biomeName: string) => { success: boolean; tileX?: number; tileY?: number };
+    __getCompassPointerLabels?: () => CompassPointerSnapshot[];
+    __setReduceMotion?: (enabled: boolean) => void;
+    __isReduceMotion?: () => boolean;
+    __getCameraShake?: () => { time: number; intensity: number; duration: number };
+    __triggerCameraShake?: (intensity?: number, duration?: number) => void;
+    __checkSampleBiomes?: (targetSeed?: number | string) => {
+      seed: number | string;
+      allMatch: boolean;
+      total: number;
+      samples: Array<{
+        id: string;
+        name: string;
+        rarity: string;
+        biome: string;
+        preferredBiomes: string[];
+        matches: boolean;
+      }>;
+    };
+
+    // MoonScene QA debug hooks
+    __moonTeleport?: (tx: number, ty: number) => { success: boolean; tx: number; ty: number };
+    __moonDebug?: { getPlayerSpriteHeight: () => number; getZoom: () => number };
+
+    // MiniGameShell & Mini-game QA debug hooks
+    __triggerMiniGameAssist?: () => boolean;
+    __triggerMiniGameWin?: (winStars?: 1 | 2 | 3) => boolean;
+    __pingGame?: {
+      getState: () => unknown;
+      setAutopilot: (mode: 'perfect' | 'miss') => void;
+      fire: () => void;
+    };
+    __lunaGame?: {
+      getState: () => unknown;
+      getEarthRect: () => unknown;
+      getLanderMetrics: () => unknown;
+      setAutopilot: (mode: 'perfect' | 'none' | 'hold') => void;
+    };
+    __lostGame?: {
+      getState: () => unknown;
+      scanSquare: (x: number, y: number) => void;
+      setAutopilot: (mode: 'perfect' | 'smart' | 'random') => void;
+    };
+    __lrvAutoplay?: () => void;
+    __deepSpaceAutoplay?: () => void;
+    __insightAutoplay?: () => Promise<void>;
+    __blueberryAutoplay?: () => void;
+    __craterAutoplay?: () => void;
+    __marathonAutoplay?: () => void;
+    __phoenixAutoplay?: () => void;
+    __phoenixTriggerStage2?: () => void;
+    __sojournerAutoplay?: () => Promise<void>;
+    __spiritAutoplay?: () => void;
+    __surveyorAutoplay?: () => void;
+  }
+}
+
+export {};

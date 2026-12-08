@@ -801,9 +801,9 @@ export const SpiritContent: React.FC<SpiritContentProps> = ({
         onWinTrigger({ stars: 3 });
       };
 
-      (window as any).__spiritAutoplay = runAutoplay;
+      window.__spiritAutoplay = runAutoplay;
       return () => {
-        delete (window as any).__spiritAutoplay;
+        delete window.__spiritAutoplay;
       };
     }
   }, [onWinTrigger]);

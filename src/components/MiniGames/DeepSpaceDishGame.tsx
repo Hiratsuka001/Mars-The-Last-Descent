@@ -164,7 +164,7 @@ export const DishReflectorContent: React.FC<DishReflectorContentProps> = ({
   // Synthesize procedural rising pentatonic scale
   const playDeflectChime = useCallback((comboCount: number, isGold = false) => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -868,9 +868,9 @@ export const DishReflectorContent: React.FC<DishReflectorContentProps> = ({
         onWinTrigger({ stars: 3 });
       };
 
-      (window as any).__deepSpaceAutoplay = runAutoplay;
+      window.__deepSpaceAutoplay = runAutoplay;
       return () => {
-        delete (window as any).__deepSpaceAutoplay;
+        delete window.__deepSpaceAutoplay;
       };
     }
   }, [onWinTrigger]);

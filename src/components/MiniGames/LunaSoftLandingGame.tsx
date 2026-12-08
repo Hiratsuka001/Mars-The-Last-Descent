@@ -199,7 +199,7 @@ export const LunaContent: React.FC<LunaContentProps> = ({
   // QA Debug Hook
   useEffect(() => {
     if (isDebugMode && typeof window !== 'undefined') {
-      (window as any).__lunaGame = {
+      window.__lunaGame = {
         getState: () => ({
           phase: phaseRef.current,
           altitude: Math.round(altRef.current * 10) / 10,
@@ -228,7 +228,7 @@ export const LunaContent: React.FC<LunaContentProps> = ({
         },
       };
       return () => {
-        delete (window as any).__lunaGame;
+        delete window.__lunaGame;
       };
     }
   }, [updateThrusting]);

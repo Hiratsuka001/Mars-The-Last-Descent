@@ -326,7 +326,7 @@ const InSightContent: React.FC<InSightContentProps> = ({
   // QA Runner Autoplay hook
   useEffect(() => {
     if (typeof window !== 'undefined' && isDebugMode) {
-      (window as any).__insightAutoplay = async () => {
+      window.__insightAutoplay = async () => {
         setDomeLowered(true);
         setFrequency(TARGET_FREQ);
         setIsLocked(true);
@@ -335,7 +335,7 @@ const InSightContent: React.FC<InSightContentProps> = ({
         onWinTrigger({ stars: 3 });
       };
       return () => {
-        delete (window as any).__insightAutoplay;
+        delete window.__insightAutoplay;
       };
     }
   }, [onWinTrigger]);

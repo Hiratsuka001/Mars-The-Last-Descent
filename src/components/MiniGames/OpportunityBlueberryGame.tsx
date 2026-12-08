@@ -115,7 +115,7 @@ interface BlueberryContentProps {
 function playComboChime(combo: number, isGold = false) {
   if (typeof window === 'undefined') return;
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -855,14 +855,14 @@ const BlueberryContent: React.FC<BlueberryContentProps> = ({
         onWinTrigger({ stars: 3 });
       };
 
-      (window as any).__blueberryAutoplay = runAutoplay;
-      (window as any).__craterAutoplay = runAutoplay;
-      (window as any).__marathonAutoplay = runAutoplay;
+      window.__blueberryAutoplay = runAutoplay;
+      window.__craterAutoplay = runAutoplay;
+      window.__marathonAutoplay = runAutoplay;
 
       return () => {
-        delete (window as any).__blueberryAutoplay;
-        delete (window as any).__craterAutoplay;
-        delete (window as any).__marathonAutoplay;
+        delete window.__blueberryAutoplay;
+        delete window.__craterAutoplay;
+        delete window.__marathonAutoplay;
       };
     }
   }, [onWinTrigger]);

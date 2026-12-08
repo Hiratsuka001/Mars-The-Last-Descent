@@ -285,7 +285,7 @@ const SojournerContent: React.FC<SojournerContentProps> = ({
   // Autoplay hook for QA runner verification
   useEffect(() => {
     if (typeof window !== 'undefined' && isDebugMode) {
-      (window as any).__sojournerAutoplay = async () => {
+      window.__sojournerAutoplay = async () => {
         setCommands(OPTIMAL_ASSIST_PATH);
         await new Promise((r) => setTimeout(r, 100));
         // Trigger execution directly
@@ -308,7 +308,7 @@ const SojournerContent: React.FC<SojournerContentProps> = ({
         onWinTrigger({ stars: 3 });
       };
       return () => {
-        delete (window as any).__sojournerAutoplay;
+        delete window.__sojournerAutoplay;
       };
     }
   }, [onWinTrigger]);

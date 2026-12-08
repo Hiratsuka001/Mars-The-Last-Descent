@@ -146,7 +146,7 @@ const WIN_TARGET_POINTS = 1000;
 const playChime = (pitchMultiplier: number) => {
   try {
     if (sound.getMuted()) return;
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -469,7 +469,7 @@ export const SurveyorFlingContent: React.FC<SurveyorFlingContentProps> = ({
 
   // Autoplay hook for Section 6G QA testing
   useEffect(() => {
-    (window as any).__surveyorAutoplay = () => {
+    window.__surveyorAutoplay = () => {
       setCountdown(null);
       setScore(1450);
       setCombo(4);
@@ -487,7 +487,7 @@ export const SurveyorFlingContent: React.FC<SurveyorFlingContentProps> = ({
     };
 
     return () => {
-      delete (window as any).__surveyorAutoplay;
+      delete window.__surveyorAutoplay;
     };
   }, [onWinTrigger, onReactionChange]);
 

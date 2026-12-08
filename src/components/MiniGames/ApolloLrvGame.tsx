@@ -218,7 +218,7 @@ export const LrvCourseContent: React.FC<LrvCourseContentProps> = ({
   // NASA Quindar audio tone / Sample Chime
   const playQuindarTone = useCallback(() => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -242,7 +242,7 @@ export const LrvCourseContent: React.FC<LrvCourseContentProps> = ({
 
   const playJumpSwoosh = useCallback(() => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -267,7 +267,7 @@ export const LrvCourseContent: React.FC<LrvCourseContentProps> = ({
 
   const playLandingThump = useCallback(() => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -952,9 +952,9 @@ export const LrvCourseContent: React.FC<LrvCourseContentProps> = ({
         onWinTrigger({ stars: 3 });
       };
 
-      (window as any).__lrvAutoplay = runAutoplay;
+      window.__lrvAutoplay = runAutoplay;
       return () => {
-        delete (window as any).__lrvAutoplay;
+        delete window.__lrvAutoplay;
       };
     }
   }, [onWinTrigger]);
