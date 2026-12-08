@@ -542,7 +542,8 @@ function sendJson(res: VercelResponse, statusCode: number, data: unknown): void 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
   if (typeof res.status === 'function' && typeof res.json === 'function') {
-    res.status(statusCode).json(data);
+    res.status(statusCode);
+    res.json(data);
     return;
   }
 
