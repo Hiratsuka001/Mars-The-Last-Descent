@@ -1,0 +1,157 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  getSavedProgress,
+  hasSavedWorldRun,
+  parseSavedProgressPayload,
+  resetProgress,
+  saveProgress,
+} from '../saveManager';
+
+function installMemoryLocalStorage() {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    },
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: mockStorage,
+    configurable: true,
+    writable: true,
+  });
+  return store;
+}
+
+describe('saveManager migration and corrupt-save handling', () => {
+  let store: Map<string, string>;
+
+  beforeEach(() => {
+    store = installMemoryLocalStorage();
+  });
+
+  it('returns default v3 progress when no save exists', () => {
+    const progress = getSavedProgress();
+    expect(progress.version).toBe(3);
+    expect(progress.currentChapter).toBe(0);
+    expect(progress.unlockedMissions).toEqual([]);
+    expect(progress.moonChapter?.completed).toBe(false);
+    expect(hasSavedWorldRun()).toBe(false);
+  });
+
+  it('migrates legacy v1 and v2 saves to v3 with derived logs and upgrades', () => {
+    const v1Save = {
+      currentChapter: 4,
+      unlockedMissions: ['sojourner'],
+      worldSave: {
+        seed: 19970704,
+        playerTileX: 12,
+        playerTileY: -8,
+        playerFacing: 'left',
+        collectedPartIds: ['part_drive_motor', 'part_solar_bus'],
+        completedEquipmentIds: ['eq_sojourner', 'eq_opportunity'],
+        exploredFog: null,
+        shipRepaired: false,
+        playTimeSeconds: 120,
+        lastSavedAt: 1700000000000,
+        upgrades: { jetpack: true, scan: 2, minimap: 99 },
+      },
+    };
+
+    store.set('beyond_depth_save_v1', JSON.stringify(v1Save));
+    const migrated = getSavedProgress();
+
+    expect(migrated.version).toBe(3);
+    expect(migrated.currentChapter).toBe(4);
+    expect(migrated.worldSave?.version).toBe(3);
+    expect(migrated.worldSave?.recoveredLogIds).toEqual(['log_sojourner', 'log_opportunity']);
+    expect(migrated.worldSave?.upgrades).toEqual({ jetpack: 1, scan: 2, minimap: 2 });
+    expect(migrated.worldSave?.solTime).toBe(0.35);
+    // Legacy worldSave without moonChapter marks moonChapter completed so existing Mars players aren't sent back
+    expect(migrated.moonChapter?.completed).toBe(true);
+    expect(hasSavedWorldRun()).toBe(true);
+  });
+
+  it('prefers v3 over v2 and v1 when present', () => {
+    store.set('beyond_depth_save_v1', JSON.stringify({ currentChapter: 2 }));
+    store.set('beyond_depth_save_v2', JSON.stringify({ currentChapter: 3 }));
+    store.set('beyond_depth_save_v3', JSON.stringify({ version: 3, currentChapter: 8 }));
+
+    const progress = getSavedProgress();
+    expect(progress.currentChapter).toBe(8);
+  });
+
+  it('safely falls back to defaults for malformed JSON or non-object saves', () => {
+    for (const corrupt of ['{not valid json', 'null', '[]', '"hello"', '42', 'true']) {
+      expect(parseSavedProgressPayload(corrupt)).toBeNull();
+    }
+
+    store.set('beyond_depth_save_v3', '{corrupt-json');
+    const progress = getSavedProgress();
+    expect(progress.version).toBe(3);
+    expect(progress.currentChapter).toBe(0);
+    expect(hasSavedWorldRun()).toBe(false);
+  });
+
+  it('sanitizes partial or wrongly-typed fields inside an object save without crashing', () => {
+    const partialCorrupt = {
+      currentChapter: 999,
+      unlockedMissions: ['ok_id', 123, null],
+      stormDecisionMade: { bad: true },
+      isMuted: 'yes',
+      worldSave: {
+        seed: '',
+        playerTileX: 'not-a-number',
+        playerTileY: Number.NaN,
+        playerFacing: 'diagonal',
+        collectedPartIds: ['part_drive_motor', 42],
+        completedEquipmentIds: 'not-an-array',
+        exploredFog: { version: 1, revealedCount: 5, chunks: { '0,0': 'abc', bad: 999 } },
+        playTimeSeconds: -50,
+        researchPoints: 'lots',
+        upgrades: null,
+      },
+      moonChapter: {
+        relicIds: ['moon_luna9', 7],
+        completed: 1,
+      },
+    };
+
+    store.set('beyond_depth_save_v3', JSON.stringify(partialCorrupt));
+    const progress = getSavedProgress();
+
+    expect(progress.currentChapter).toBe(0);
+    expect(progress.unlockedMissions).toEqual(['ok_id']);
+    expect(progress.stormDecisionMade).toBeNull();
+    expect(progress.isMuted).toBe(false);
+    expect(progress.worldSave?.seed).toBe(19970704);
+    expect(progress.worldSave?.playerTileX).toBe(0);
+    expect(progress.worldSave?.playerFacing).toBe('down');
+    expect(progress.worldSave?.collectedPartIds).toEqual(['part_drive_motor']);
+    expect(progress.worldSave?.completedEquipmentIds).toEqual([]);
+    expect(progress.worldSave?.exploredFog?.chunks).toEqual({ '0,0': 'abc' });
+    expect(progress.worldSave?.playTimeSeconds).toBe(0);
+    expect(progress.worldSave?.researchPoints).toBe(0);
+    expect(progress.moonChapter?.relicIds).toEqual(['moon_luna9']);
+    expect(progress.moonChapter?.completed).toBe(true);
+    expect(hasSavedWorldRun()).toBe(true);
+  });
+
+  it('saves and resets all storage keys cleanly', () => {
+    const progress = getSavedProgress();
+    progress.currentChapter = 4;
+    expect(saveProgress(progress, true)).toBe(true);
+    expect(getSavedProgress().currentChapter).toBe(4);
+
+    store.set('beyond_depth_save_v1', '{}');
+    store.set('beyond_depth_save_v2', '{}');
+    resetProgress();
+    expect(store.size).toBe(0);
+  });
+});

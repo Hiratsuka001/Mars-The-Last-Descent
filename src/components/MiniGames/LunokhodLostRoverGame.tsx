@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { MiniGameShell } from './MiniGameShell';
+import { evaluateLunokhodStars } from './miniGameRules';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { isDebugMode } from '../../systems/debug';
@@ -237,17 +238,7 @@ export const LunokhodContent: React.FC<LunokhodContentProps> = ({
         sound.playSonarPing();
         onReactionChange('Target acquired! Lunokhod 1 has been found!');
 
-        // Star calculations: <= 4 = 3, <= 7 = 2, 8+ = 1 (relaxed by 1 if assist)
-        const limit3 = assistActiveRef.current ? 5 : 4;
-        const limit2 = assistActiveRef.current ? 8 : 7;
-        let awardedStars: 1 | 2 | 3 = 1;
-        if (nextScans <= limit3) {
-          awardedStars = 3;
-        } else if (nextScans <= limit2) {
-          awardedStars = 2;
-        } else {
-          awardedStars = 1;
-        }
+        const awardedStars = evaluateLunokhodStars(nextScans, assistActiveRef.current);
         starsRef.current = awardedStars;
 
         if (awardedStars === 1) {

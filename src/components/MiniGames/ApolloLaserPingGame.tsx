@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { MiniGameShell } from './MiniGameShell';
+import { evaluateApolloLaserStars } from './miniGameRules';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { isDebugMode } from '../../systems/debug';
@@ -210,14 +211,7 @@ export const ApolloPingContent: React.FC<ApolloPingContentProps> = ({
     const d = Math.hypot(curReticle.x - curTarget.x, curReticle.y - curTarget.y);
     distRef.current = d;
 
-    let awardedStars: 1 | 2 | 3 = 1;
-    if (d <= innerRadiusRef.current) {
-      awardedStars = 3;
-    } else if (d <= outerRadiusRef.current) {
-      awardedStars = 2;
-    } else {
-      awardedStars = 1;
-    }
+    const awardedStars = evaluateApolloLaserStars(d, innerRadiusRef.current, outerRadiusRef.current);
     starsRef.current = awardedStars;
 
     fireSnapshotRef.current = {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { MiniGameShell } from './MiniGameShell';
+import { calculateSeismicResonance, evaluateSeismicStars } from './miniGameRules';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { isDebugMode } from '../../systems/debug';
@@ -95,14 +96,7 @@ const InSightContent: React.FC<InSightContentProps> = ({
 
   // Calculate resonance match (0% to 100%)
   // Proximity to TARGET_FREQ (50)
-  const freqDist = Math.abs(frequency - TARGET_FREQ);
-  const freqClarity = Math.max(0, 1 - freqDist / 35); // 0 at distance 35, 1 at 0
-  
-  // Shield factor: If dome is open on InSight, max resonance is capped at 35% due to wind noise
-  const domeFactor = domeLowered ? 1.0 : 0.25;
-  const rawResonance = Math.round(freqClarity * 100 * domeFactor);
-  const resonance = Math.max(0, Math.min(100, rawResonance));
-  const isOptimal = resonance >= 85;
+  const { resonance, isOptimal } = calculateSeismicResonance(frequency, domeLowered, TARGET_FREQ);
 
   // Canvas drawing loop
   useEffect(() => {
@@ -298,12 +292,7 @@ const InSightContent: React.FC<InSightContentProps> = ({
     // 2 Stars: <= 30 seconds or <= 1 mistake
     // 1 Star: > 30 seconds or multiple mistakes or assist
     const elapsedSec = (Date.now() - startTimeRef.current) / 1000;
-    let earnedStars: 1 | 2 | 3 = 3;
-    if (assistActive || mistakes >= 2 || elapsedSec > 30) {
-      earnedStars = 1;
-    } else if (mistakes === 1 || elapsedSec > 15) {
-      earnedStars = 2;
-    }
+    const earnedStars = evaluateSeismicStars(elapsedSec, mistakes, assistActive);
 
     onWinTrigger({ stars: earnedStars });
   }, [isLocked, isOptimal, domeLowered, isDeepSpace, assistActive, mistakes, onWinTrigger, onFailTrigger, onReactionChange]);

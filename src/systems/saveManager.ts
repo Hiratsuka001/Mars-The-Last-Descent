@@ -1,7 +1,7 @@
 /**
  * Save Manager & Persistence System
  * Handles versioned local storage saves for campaign and open-world Mars exploration runs.
- * Backward compatible with v1 saves.
+ * Backward compatible with v1/v2 saves with runtime shape validation.
  */
 
 import { SerializedFogOfWar } from '../render/minimap';
@@ -65,28 +65,36 @@ const STORAGE_KEY_V3 = 'beyond_depth_save_v3';
 const STORAGE_KEY_V2 = 'beyond_depth_save_v2';
 const STORAGE_KEY_V1 = 'beyond_depth_save_v1';
 
-const defaultProgress: GameProgress = {
-  version: 3,
-  currentChapter: 0,
-  unlockedMissions: [],
-  solvedMiniGames: [],
-  quizzesCompleted: [],
-  badges: [],
-  diagnosticsCompleted: [],
-  repairedSubsystems: [],
-  stormDecisionMade: null,
-  isMuted: false,
-  moonChapter: {
+const VALID_FACINGS = new Set(['up', 'down', 'left', 'right']);
+
+function createDefaultMoonChapter(completed = false): MoonChapterData {
+  return {
     relicIds: [],
     secretIds: [],
     iceScannedIds: [],
     monumentIds: [],
     lunarRockIds: [],
-    thumperFired: false,
-    completed: false,
-    rpApplied: false,
-  },
-};
+    thumperFired: completed,
+    completed,
+    rpApplied: completed,
+  };
+}
+
+export function createDefaultProgress(): GameProgress {
+  return {
+    version: 3,
+    currentChapter: 0,
+    unlockedMissions: [],
+    solvedMiniGames: [],
+    quizzesCompleted: [],
+    badges: [],
+    diagnosticsCompleted: [],
+    repairedSubsystems: [],
+    stormDecisionMade: null,
+    isMuted: false,
+    moonChapter: createDefaultMoonChapter(false),
+  };
+}
 
 let lastSaveTimestamp = 0;
 const SAVE_THROTTLE_MS = 800; // Throttle frequent auto-saves
@@ -109,96 +117,178 @@ export function formatPlayTime(seconds: number): string {
   return `${secs}s`;
 }
 
-function parseUpgradeLevel(v: any): number {
-  if (typeof v === 'number') return Math.min(2, Math.max(0, Math.round(v)));
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function toFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function parseUpgradeLevel(v: unknown): number {
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    return Math.min(2, Math.max(0, Math.round(v)));
+  }
   if (v === true) return 1;
   return 0;
 }
 
-/**
- * Migrate legacy WorldSaveData (v1/v2) to v3
- */
-function migrateWorldSave(world: any): WorldSaveData {
-  const derivedLogs = deriveLogIdsFromParts(world.collectedPartIds || [], world.completedEquipmentIds || []);
-  const recoveredLogIds = Array.isArray(world.recoveredLogIds) ? world.recoveredLogIds : derivedLogs;
+function sanitizeExploredFog(raw: unknown): SerializedFogOfWar | null {
+  if (!isPlainObject(raw)) return null;
+  if (!isPlainObject(raw.chunks)) return null;
+
+  const chunks: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw.chunks)) {
+    if (typeof v === 'string') {
+      chunks[k] = v;
+    }
+  }
+
   return {
-    ...world,
-    version: 3,
-    collectedSampleIds: Array.isArray(world.collectedSampleIds) ? world.collectedSampleIds : [],
-    discoveredLandmarkIds: Array.isArray(world.discoveredLandmarkIds) ? world.discoveredLandmarkIds : [],
-    recoveredLogIds,
-    solTime: typeof world.solTime === 'number' ? world.solTime : 0.35,
-    researchPoints: typeof world.researchPoints === 'number' ? world.researchPoints : 0,
-    upgrades: {
-      jetpack: parseUpgradeLevel(world.upgrades?.jetpack),
-      scan: parseUpgradeLevel(world.upgrades?.scan),
-      minimap: parseUpgradeLevel(world.upgrades?.minimap),
-    },
-    bonusRpWreckIds: Array.isArray(world.bonusRpWreckIds) ? world.bonusRpWreckIds : [],
+    version: toFiniteNumber(raw.version, 1),
+    revealedCount: Math.max(0, Math.floor(toFiniteNumber(raw.revealedCount, 0))),
+    chunks,
   };
 }
 
-function parseMoonChapter(moonChapter: any, hasWorldSave: boolean): MoonChapterData {
-  if (!moonChapter) {
-    if (hasWorldSave) {
-      return { relicIds: [], secretIds: [], iceScannedIds: [], monumentIds: [], lunarRockIds: [], thumperFired: true, completed: true, rpApplied: true };
-    }
-    return { relicIds: [], secretIds: [], iceScannedIds: [], monumentIds: [], lunarRockIds: [], thumperFired: false, completed: false, rpApplied: false };
+/**
+ * Migrate and validate WorldSaveData (v1/v2/v3) into a safe v3 shape.
+ */
+function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
+  if (!isPlainObject(raw)) return undefined;
+
+  const seed =
+    typeof raw.seed === 'number' && Number.isFinite(raw.seed)
+      ? raw.seed
+      : typeof raw.seed === 'string' && raw.seed.trim().length > 0
+        ? raw.seed
+        : 19970704;
+
+  const playerFacing =
+    typeof raw.playerFacing === 'string' && VALID_FACINGS.has(raw.playerFacing)
+      ? (raw.playerFacing as WorldSaveData['playerFacing'])
+      : 'down';
+
+  const collectedPartIds = toStringArray(raw.collectedPartIds);
+  const completedEquipmentIds = toStringArray(raw.completedEquipmentIds);
+  const derivedLogs = deriveLogIdsFromParts(collectedPartIds, completedEquipmentIds);
+  const recoveredLogIds = Array.isArray(raw.recoveredLogIds)
+    ? toStringArray(raw.recoveredLogIds)
+    : derivedLogs;
+
+  const upgradesRaw = isPlainObject(raw.upgrades) ? raw.upgrades : {};
+
+  return {
+    version: 3,
+    seed,
+    playerTileX: Math.round(toFiniteNumber(raw.playerTileX, 0)),
+    playerTileY: Math.round(toFiniteNumber(raw.playerTileY, 0)),
+    playerFacing,
+    collectedPartIds,
+    completedEquipmentIds,
+    exploredFog: sanitizeExploredFog(raw.exploredFog),
+    shipRepaired: Boolean(raw.shipRepaired),
+    playTimeSeconds: Math.max(0, toFiniteNumber(raw.playTimeSeconds, 0)),
+    lastSavedAt: Math.max(0, toFiniteNumber(raw.lastSavedAt, 0)),
+    collectedSampleIds: toStringArray(raw.collectedSampleIds),
+    discoveredLandmarkIds: toStringArray(raw.discoveredLandmarkIds),
+    soundedLandmarkIds: Array.isArray(raw.soundedLandmarkIds)
+      ? toStringArray(raw.soundedLandmarkIds)
+      : undefined,
+    recoveredLogIds,
+    solTime: toFiniteNumber(raw.solTime, 0.35),
+    researchPoints: Math.max(0, toFiniteNumber(raw.researchPoints, 0)),
+    upgrades: {
+      jetpack: parseUpgradeLevel(upgradesRaw.jetpack),
+      scan: parseUpgradeLevel(upgradesRaw.scan),
+      minimap: parseUpgradeLevel(upgradesRaw.minimap),
+    },
+    bonusRpWreckIds: toStringArray(raw.bonusRpWreckIds),
+  };
+}
+
+function parseMoonChapter(raw: unknown, hasWorldSave: boolean): MoonChapterData {
+  if (!isPlainObject(raw)) {
+    return createDefaultMoonChapter(hasWorldSave);
   }
   return {
-    relicIds: Array.isArray(moonChapter.relicIds) ? moonChapter.relicIds : [],
-    secretIds: Array.isArray(moonChapter.secretIds) ? moonChapter.secretIds : [],
-    iceScannedIds: Array.isArray(moonChapter.iceScannedIds) ? moonChapter.iceScannedIds : [],
-    monumentIds: Array.isArray(moonChapter.monumentIds) ? moonChapter.monumentIds : [],
-    lunarRockIds: Array.isArray(moonChapter.lunarRockIds) ? moonChapter.lunarRockIds : [],
-    thumperFired: Boolean(moonChapter.thumperFired),
-    completed: Boolean(moonChapter.completed),
-    rpApplied: Boolean(moonChapter.rpApplied),
+    relicIds: toStringArray(raw.relicIds),
+    secretIds: toStringArray(raw.secretIds),
+    iceScannedIds: toStringArray(raw.iceScannedIds),
+    monumentIds: toStringArray(raw.monumentIds),
+    lunarRockIds: toStringArray(raw.lunarRockIds),
+    thumperFired: Boolean(raw.thumperFired),
+    completed: Boolean(raw.completed),
+    rpApplied: Boolean(raw.rpApplied),
   };
 }
 
 /**
- * Retrieve saved progress with v1 & v2 backward compatibility and migration to v3
+ * Parse and validate a raw JSON save payload (v1/v2/v3), migrating it to v3.
+ * Returns null if the payload is corrupt or not a JSON object.
+ */
+export function parseSavedProgressPayload(rawJson: string): GameProgress | null {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!isPlainObject(parsed)) {
+      return null;
+    }
+
+    const rawChapter = toFiniteNumber(parsed.currentChapter, 0);
+    const currentChapter =
+      Number.isInteger(rawChapter) && rawChapter >= 0 && rawChapter <= 8 ? rawChapter : 0;
+
+    const worldSave =
+      parsed.worldSave !== undefined && parsed.worldSave !== null
+        ? sanitizeWorldSave(parsed.worldSave)
+        : undefined;
+
+    const stormDecisionMade =
+      typeof parsed.stormDecisionMade === 'string' || parsed.stormDecisionMade === null
+        ? parsed.stormDecisionMade
+        : null;
+
+    return {
+      version: 3,
+      currentChapter,
+      unlockedMissions: toStringArray(parsed.unlockedMissions),
+      solvedMiniGames: toStringArray(parsed.solvedMiniGames),
+      quizzesCompleted: toStringArray(parsed.quizzesCompleted),
+      badges: toStringArray(parsed.badges),
+      diagnosticsCompleted: toStringArray(parsed.diagnosticsCompleted),
+      repairedSubsystems: toStringArray(parsed.repairedSubsystems),
+      stormDecisionMade,
+      isMuted: typeof parsed.isMuted === 'boolean' ? parsed.isMuted : false,
+      ...(worldSave ? { worldSave } : {}),
+      moonChapter: parseMoonChapter(parsed.moonChapter, Boolean(worldSave)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Retrieve saved progress with v1 & v2 backward compatibility, validation, and migration to v3
  */
 export const getSavedProgress = (): GameProgress => {
   try {
-    // 1. Try modern v3 save first
-    const rawV3 = localStorage.getItem(STORAGE_KEY_V3);
-    if (rawV3) {
-      const parsed = JSON.parse(rawV3);
-      if (parsed.worldSave) {
-        parsed.worldSave = migrateWorldSave(parsed.worldSave);
+    for (const storageKey of [STORAGE_KEY_V3, STORAGE_KEY_V2, STORAGE_KEY_V1]) {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) continue;
+      const migrated = parseSavedProgressPayload(raw);
+      if (migrated) {
+        return migrated;
       }
-      parsed.moonChapter = parseMoonChapter(parsed.moonChapter, Boolean(parsed.worldSave));
-      return { ...defaultProgress, ...parsed, version: 3 };
     }
-
-    // 2. Try v2 save and migrate
-    const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2);
-      if (parsed.worldSave) {
-        parsed.worldSave = migrateWorldSave(parsed.worldSave);
-      }
-      parsed.moonChapter = parseMoonChapter(parsed.moonChapter, Boolean(parsed.worldSave));
-      return { ...defaultProgress, ...parsed, version: 3 };
-    }
-
-    // 3. Fall back to legacy v1 save if available
-    const rawV1 = localStorage.getItem(STORAGE_KEY_V1);
-    if (rawV1) {
-      const parsed = JSON.parse(rawV1);
-      if (parsed.worldSave) {
-        parsed.worldSave = migrateWorldSave(parsed.worldSave);
-      }
-      parsed.moonChapter = parseMoonChapter(parsed.moonChapter, Boolean(parsed.worldSave));
-      return { ...defaultProgress, ...parsed, version: 3 };
-    }
-
-    return { ...defaultProgress };
+    return createDefaultProgress();
   } catch (err) {
     console.warn('[SaveManager] Failed to read save from localStorage:', err);
-    return { ...defaultProgress };
+    return createDefaultProgress();
   }
 };
 
@@ -206,7 +296,7 @@ export const getSavedProgress = (): GameProgress => {
  * Save progress with optional throttling and storage error handling
  */
 export const saveProgress = (progress: GameProgress, force = false): boolean => {
-  if (typeof window !== 'undefined' && (window as any).__disableAutoSave) {
+  if (typeof window !== 'undefined' && (window as unknown as { __disableAutoSave?: boolean }).__disableAutoSave) {
     return false;
   }
   const now = Date.now();
@@ -319,5 +409,5 @@ export const resetProgress = (): GameProgress => {
   } catch (err) {
     console.warn('[SaveManager] Failed to remove save from localStorage:', err);
   }
-  return { ...defaultProgress };
+  return createDefaultProgress();
 };

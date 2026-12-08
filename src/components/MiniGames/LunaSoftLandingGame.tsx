@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { MiniGameShell } from './MiniGameShell';
+import { evaluateLunaTouchdownStars } from './miniGameRules';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { isDebugMode } from '../../systems/debug';
@@ -277,12 +278,13 @@ export const LunaContent: React.FC<LunaContentProps> = ({
         if (altRef.current <= 0) {
           altRef.current = 0;
           const touchSpeed = vyRef.current;
+          const earnedStars = evaluateLunaTouchdownStars(touchSpeed, safeSpeedLimit, MEDIUM_SPEED_MAX);
           phaseRef.current = 'landed';
           setPhase('landed');
           isThrustingRef.current = false;
           setIsThrustingState(false);
 
-          if (touchSpeed <= safeSpeedLimit) {
+          if (earnedStars === 3) {
             // 3 Stars: Soft landing
             starsRef.current = 3;
             sound.playSuccess();
@@ -290,7 +292,7 @@ export const LunaContent: React.FC<LunaContentProps> = ({
             setTimeout(() => {
               onWinTrigger({ stars: 3 });
             }, 700);
-          } else if (touchSpeed <= MEDIUM_SPEED_MAX) {
+          } else if (earnedStars === 2) {
             // 2 Stars: Moderate landing
             starsRef.current = 2;
             sound.playClick();

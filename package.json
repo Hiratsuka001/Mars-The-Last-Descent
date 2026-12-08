@@ -13,7 +13,8 @@
     "test:nova": "tsx scripts/test_nova_prompt.ts",
     "qa": "node scripts/qa_runner_final.mjs",
     "qa:extras": "node scripts/qa/qa_crash_cinematic.mjs && node scripts/qa/qa_pet_nova_cleanup.mjs && node scripts/qa/qa_phase8_rover.mjs && node scripts/qa/qa_phase9_monuments.mjs && node scripts/qa/qa_phase10_geology.mjs",
-    "qa:subpath": "node scripts/qa_subpath.mjs"
+    "qa:subpath": "node scripts/qa_subpath.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",
@@ -32,6 +33,7 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.0"
+    "vite": "^8.3.0",
+    "vitest": "^5.1.2"
   }
 }
