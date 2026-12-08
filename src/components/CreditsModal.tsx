@@ -1,5 +1,6 @@
 import React from 'react';
 import { sound } from '../systems/audio';
+import { useModalA11y } from '../systems/useModalA11y';
 import { X, ExternalLink, ShieldCheck, Heart, Sparkles, Music, Image as ImageIcon } from 'lucide-react';
 import { NovaAvatar } from './NovaAvatar';
 
@@ -8,6 +9,8 @@ interface CreditsModalProps {
 }
 
 export const CreditsModal: React.FC<CreditsModalProps> = ({ onClose }) => {
+  const { dialogRef, titleId } = useModalA11y({ onClose });
+
   return (
     <div
       data-testid="credits-modal"
@@ -15,7 +18,12 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ onClose }) => {
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none cursor-pointer"
     >
       <div
-        className="relative w-full max-w-2xl bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden text-slate-200 flex flex-col max-h-[90vh] cursor-default"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-2xl bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden text-slate-200 flex flex-col max-h-[90vh] cursor-default focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         
@@ -23,7 +31,7 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ onClose }) => {
         <div className="px-6 py-4 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <ShieldCheck className="w-5 h-5 text-cyan-400" />
-            <h3 className="text-base font-semibold font-display text-white">
+            <h3 id={titleId} className="text-base font-semibold font-display text-white">
               Official NASA Sources & Project Credits
             </h3>
           </div>
@@ -32,6 +40,7 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ onClose }) => {
               sound.playClick();
               onClose();
             }}
+            aria-label="Close credits"
             className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />

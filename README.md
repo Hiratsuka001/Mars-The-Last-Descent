@@ -55,37 +55,55 @@ An educational open-world sci-fi adventure where you explore the Martian surface
 ## 🛠️ Getting Started
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) (v18 or higher recommended)
-- `npm` or `pnpm`
+- [Node.js](https://nodejs.org/) v18 or higher (v22 recommended; matches CI)
+- `npm`
 
-### Installation
+### Installation & Environment Setup
 ```bash
-git clone https://github.com/your-username/mars-the-last-descent.git
-cd mars-the-last-descent
+git clone <your-repo-url>
+cd Mars-The-Last-Descent
 npm install
+cp .env.example .env.local
 ```
+
+Configure `.env.local` (all variables are optional unless testing live Gemini AI chat):
+- `GEMINI_API_KEY`: Server-side Gemini API key used by the Vercel proxy (`api/chat.ts`) and Vite's dev/preview `/api/chat` middleware. Never put a real Gemini key in a `VITE_*` variable for production builds.
+- `ALLOWED_ORIGINS`: Comma-separated allowed CORS origins for `/api/chat` (defaults to `localhost` / `127.0.0.1` when unset).
+- `GEMINI_MODEL`: Optional server-side model override (defaults to `gemini-3.6-flash` with `gemini-3.5-flash` fallback).
+- `VITE_CHAT_PROXY_URL`: Public URL of your deployed `/api/chat` proxy for static production hosting (leave empty locally to use same-origin `/api/chat`).
+- `VITE_NASA_API_KEY`: NASA Open API key (defaults to `DEMO_KEY`).
+- `VITE_GEMINI_API_KEY`: Dev-only fallback read **only** in `npm run dev` builds; ignored in production builds.
 
 ### Running Locally (Development Mode)
 ```bash
 npm run dev
 ```
-Open `http://localhost:5173` in your browser. To enable developer debug hotkeys and teleport shortcuts, navigate to `http://localhost:5173/?debug=1`.
+Open `http://localhost:3000` in your browser. Append `?debug=1` to enable the F3 debug overlay and developer test helpers.
 
-### Production Build
+### Production Build & Preview
 ```bash
 npm run build
-```
-Build output is generated into the `dist/` directory, optimized with code-splitting via `React.lazy` and compressed CSS.
-
-### Preview Production Build
-```bash
 npm run preview
 ```
+Build output is written to `dist/` with code-splitting (`React.lazy`) and relative asset paths (`base: './'`).
 
-### Type Checking & Automated QA
+### Running Tests & QA
 ```bash
-npx tsc --noEmit
-node scripts/qa_runner_final.mjs
+# TypeScript strict type-checking
+npm run lint
+
+# Vitest unit tests (world noise/chunks/collision, saveManager migration, mini-game rules)
+npm test
+
+# NOVA server-side prompt & knowledge verification
+npm run test:nova
+
+# Build + full Playwright E2E playthrough QA suite (Desktop 1366x768 & Mobile 390x844;
+# starts its own static server serving dist/ on http://127.0.0.1:4195)
+npm run build && npm run qa
+
+# NOVA chat modal & /api/chat proxy QA test
+node scripts/qa_nova_chat.mjs
 ```
 
 ---
@@ -93,40 +111,23 @@ node scripts/qa_runner_final.mjs
 ## 📁 Project Structure
 
 ```
+├── api/                    # Vercel serverless AI chat proxy (chat.ts)
+├── docs/archive/           # Historical architecture audit documents
 ├── public/                 # Static assets & favicon.svg
-├── scripts/                # QA automation and test runners
+├── scripts/                # Playwright QA runners and atlas tooling
 ├── src/
-│   ├── assets/             # Historical NASA background panorama images
-│   ├── components/         # React scenes, modals, and HUD overlays
-│   │   ├── MiniGames/      # Interactive engineering mini-games
-│   │   ├── HowToPlayModal.tsx
-│   │   ├── LegacyChaptersModal.tsx
-│   │   ├── MainMenu.tsx
-│   │   ├── MinimapHUD.tsx
-│   │   ├── PartsHUD.tsx
-│   │   ├── SpacecraftRepairScene.tsx
-│   │   ├── LaunchCinematic.tsx
-│   │   ├── EndingScreen.tsx
-│   │   └── WorldScene.tsx  # Core top-down canvas exploration scene
-│   ├── data/               # Equipment, mission codex, and trivia data
-│   ├── render/             # Rendering pipeline & procedural art
-│   │   ├── atlas.ts        # Sprite manifest & cache manager
-│   │   ├── characterSprites.ts # 100% CC0 procedural characters & icons
-│   │   ├── minimap.ts      # Circular radar & fog of war
-│   │   ├── proceduralTiles.ts # 16x16 terrain & decoration generator
-│   │   └── wreckSprites.ts # 8 authentic NASA equipment wreck sprites
-│   ├── systems/            # WebAudio synthesis & localStorage save manager
-│   │   ├── audio.ts        # Real-time WebAudio procedural sound engine
-│   │   └── saveManager.ts  # Robust expedition save/load/reset manager
-│   ├── world/              # Procedural world generation
-│   │   ├── biomes.ts       # Continental biomes definition & decor rules
-│   │   ├── chunk.ts        # 32x32 chunk manager with canvas memory pruning
-│   │   ├── collision.ts    # Box collision & spawn verification
-│   │   ├── noise.ts        # Seeded 2D Perlin noise implementation
-│   │   └── placement.ts    # Deterministic equipment scattering & reachability
-│   ├── App.tsx             # Root component with code-splitting & routing
+│   ├── assets/             # Spritesheet atlas (characters.png) & WebP backdrops
+│   ├── components/         # React scenes, modals, HUD, and MiniGames/
+│   │   ├── moon/           # MoonScene input, update, renderer, HUD & modals
+│   │   └── world/          # WorldScene input, update, renderer, HUD & modals
+│   ├── data/               # Equipment, samples, landmarks, logs, NOVA context/knowledge
+│   ├── render/             # Canvas 2D sprite atlas, tiles, minimap & shared render helpers
+│   ├── services/           # Gemini chat client & NASA Mars/Moon telemetry service
+│   ├── systems/            # WebAudio engine, saveManager, input/a11y hooks & debug gating
+│   ├── world/              # Perlin noise, chunks, biomes, collision & placement
+│   ├── App.tsx             # Root router & campaign chapter state machine
 │   └── main.tsx            # Application entrypoint
-├── ASSET_LICENSES.md       # Complete open-source license breakdown
+├── ASSET_LICENSES.md       # Asset provenance and licensing breakdown
 ├── package.json
 ├── tsconfig.json
 └── vite.config.ts
@@ -136,17 +137,22 @@ node scripts/qa_runner_final.mjs
 
 ## 🚀 Deployment Guide
 
-The build uses relative asset paths (`base: './'`), enabling it to be hosted at a domain root or under any subpath without extra configuration.
+The application splits into two deploy targets: a static frontend on **GitHub Pages** and the Gemini AI companion proxy (`api/chat.ts`) on **Vercel**.
 
-### 1. GitHub Pages
-1. In your GitHub repository, navigate to **Settings** > **Pages**.
-2. Under **Build and deployment** > **Source**, choose **GitHub Actions**.
-3. Pushes to `main` will automatically trigger `.github/workflows/deploy.yml` to build and deploy the site.
+### 1. Vercel Proxy (`api/chat.ts`)
+1. Import the repository into Vercel as a Node/Vite project (exposes `api/chat.ts` at `/api/chat`).
+2. Configure **Environment Variables** in Vercel Project Settings:
+   - `GEMINI_API_KEY`: Your server-side Gemini API key (**Required** for live NOVA AI chat; kept private on the server).
+   - `ALLOWED_ORIGINS`: Comma-separated allow-list of allowed frontend origins (e.g. `https://<your-username>.github.io,https://<your-project>.vercel.app`).
+   - `GEMINI_MODEL` *(optional)*: Model override (defaults to `gemini-3.6-flash`).
 
-### 2. Vercel / Netlify
-- **Build Command**: `npm run build`
-- **Output Directory**: `dist`
-- No extra settings required.
+### 2. GitHub Pages Frontend (`.github/workflows/deploy.yml`)
+1. In GitHub, open **Settings** > **Pages** and set **Source** to **GitHub Actions**.
+2. In **Settings** > **Secrets and variables** > **Actions**, configure:
+   - `VITE_CHAT_PROXY_URL` *(Secret)*: Your deployed Vercel endpoint URL, e.g. `https://<your-project>.vercel.app/api/chat`.
+   - `VITE_NASA_API_KEY` *(Secret, optional)*: NASA Open API key (defaults to `DEMO_KEY` if omitted).
+   - Do **not** set `VITE_GEMINI_API_KEY` in GitHub Secrets—static builds bundle `VITE_*` variables into public JavaScript.
+3. Pushes to `main` run `npm ci`, `npm run lint`, `npm test`, `npm run build`, and publish `dist/` via GitHub Pages.
 
 ### 📦 Share the Source
 To package the project source cleanly without `node_modules` or `.git`:

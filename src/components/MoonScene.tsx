@@ -267,7 +267,8 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
   const novaDistSinceStepRef = useRef(0);
 
   const spawnDust = useCallback((x: number, y: number, baseVx: number, baseVy: number, count = 2) => {
-    for (let i = 0; i < count; i++) {
+    const spawnCount = isReduceMotionEnabled() ? Math.max(1, Math.round(count * 0.25)) : count;
+    for (let i = 0; i < spawnCount; i++) {
       const spread = (Math.random() - 0.5) * 16;
       const spreadVy = (Math.random() - 0.5) * 16;
       dustParticlesRef.current.push({
@@ -287,8 +288,9 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
   }, []);
 
   const spawnHopLaunchDust = useCallback((x: number, y: number) => {
-    for (let i = 0; i < 7; i++) {
-      const angle = (i / 7) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+    const total = isReduceMotionEnabled() ? 2 : 7;
+    for (let i = 0; i < total; i++) {
+      const angle = (i / total) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
       const spd = 18 + Math.random() * 24;
       dustParticlesRef.current.push({
         x: x + Math.cos(angle) * 3,
@@ -307,8 +309,9 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
   }, []);
 
   const spawnHopLandDust = useCallback((x: number, y: number) => {
-    for (let i = 0; i < 16; i++) {
-      const angle = (i / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+    const total = isReduceMotionEnabled() ? 4 : 16;
+    for (let i = 0; i < total; i++) {
+      const angle = (i / total) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
       const spd = 25 + Math.random() * 35;
       dustParticlesRef.current.push({
         x: x + Math.cos(angle) * 4,

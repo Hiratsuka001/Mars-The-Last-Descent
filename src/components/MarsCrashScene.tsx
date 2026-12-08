@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { sound } from '../systems/audio';
+import { isReduceMotionEnabled } from '../systems/saveManager';
 import { NovaAvatar } from './NovaAvatar';
 import { AlertOctagon, BatteryCharging, Radio, Compass, HeartPulse, CheckCircle2, ChevronRight } from 'lucide-react';
-import crashBackdropImg from '../assets/images/mars_spacecraft_crash_1791205842480.jpg';
+import crashBackdropImg from '../assets/images/mars_spacecraft_crash.webp';
 
 interface MarsCrashSceneProps {
   onDiagnosticComplete: () => void;
@@ -25,13 +26,16 @@ export const MarsCrashScene: React.FC<MarsCrashSceneProps> = ({ onDiagnosticComp
     lifeSupport: false
   });
   const [activeSystemModal, setActiveSystemModal] = useState<string | null>(null);
+  const reduceMotion = isReduceMotionEnabled();
 
   useEffect(() => {
     sound.startAmbience('mars');
 
     // Descent countdown
     const t1 = setTimeout(() => {
-      setScreenShake(true);
+      if (!reduceMotion) {
+        setScreenShake(true);
+      }
       sound.playRumble();
       setPhase(1);
     }, 4500);
@@ -60,7 +64,7 @@ export const MarsCrashScene: React.FC<MarsCrashSceneProps> = ({ onDiagnosticComp
   const allInspected = Object.values(inspectedSystems).every(Boolean);
 
   return (
-    <div className={`relative w-full h-full min-h-screen bg-[#110503] text-slate-100 flex flex-col justify-between p-6 sm:p-12 overflow-hidden select-none ${screenShake ? 'animate-shake' : ''}`}>
+    <div className={`relative w-full h-full min-h-screen bg-[#110503] text-slate-100 flex flex-col justify-between p-6 sm:p-12 overflow-hidden select-none ${screenShake && !reduceMotion ? 'animate-shake' : ''}`}>
       
       {/* Background Crash Visual */}
       <div className="absolute inset-0 pointer-events-none z-0">
@@ -76,7 +80,7 @@ export const MarsCrashScene: React.FC<MarsCrashSceneProps> = ({ onDiagnosticComp
       {/* Header */}
       <div className="relative z-10 flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-mono text-rose-400">
-          <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+          <span className={`w-2 h-2 rounded-full bg-rose-500 ${reduceMotion ? '' : 'animate-ping'}`} />
           <span>CHAPTER 2 // THE DESCENT & CRASH</span>
         </div>
 

@@ -17,7 +17,7 @@ import {
   History,
   Gamepad2,
 } from 'lucide-react';
-import nasaMontageImg from '../assets/images/nasa_mars_missions_1791205882072.jpg';
+import nasaMontageImg from '../assets/images/nasa_mars_missions.webp';
 
 interface MainMenuProps {
   progress: GameProgress;
@@ -54,10 +54,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     partsCount > 0 ||
     (progress.worldSave?.playTimeSeconds ?? 0) > 10;
 
-  // Keyboard shortcut: Press Enter or Space to start/continue immediately
+  // Keyboard shortcut: Press Enter or Space from background to start/continue immediately
   React.useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (showResetConfirm || showHowToPlay || showLegacyChapters) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('button, a, input, select, textarea')) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         sound.playClick();
         if (hasSavedProgress) {
@@ -153,6 +156,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={toggleSound}
+            aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+            aria-pressed={isMuted}
             className="p-2 rounded-xl bg-slate-900/80 border border-slate-700/60 text-slate-300 hover:text-white transition-colors cursor-pointer"
             title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
           >
@@ -163,6 +168,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               sound.playClick();
               onOpenSettings();
             }}
+            aria-label="Open settings"
             className="p-2 rounded-xl bg-slate-900/80 border border-slate-700/60 text-slate-300 hover:text-white transition-colors cursor-pointer"
             title="Settings"
           >

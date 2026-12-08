@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { QuizChallenge } from '../data/equipment';
 import { sound } from '../systems/audio';
+import { useModalA11y } from '../systems/useModalA11y';
 import { NovaAvatar } from './NovaAvatar';
 import { CheckCircle2, HelpCircle, Award, AlertCircle } from 'lucide-react';
 
@@ -21,6 +22,7 @@ export const FieldQuizModal: React.FC<FieldQuizModalProps> = ({
   const [isAnswered, setIsAnswered] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [showHint, setShowHint] = useState(false);
+  const { dialogRef, titleId } = useModalA11y({ onClose });
 
   const handleSelect = (idx: number) => {
     if (isCorrect) return;
@@ -39,7 +41,14 @@ export const FieldQuizModal: React.FC<FieldQuizModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div className={`relative w-full max-w-xl bg-slate-950 border ${isCorrect ? 'border-emerald-500/50' : 'border-cyan-500/40'} rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200 flex flex-col`}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`relative w-full max-w-xl bg-slate-950 border ${isCorrect ? 'border-emerald-500/50' : 'border-cyan-500/40'} rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200 flex flex-col focus:outline-none`}
+      >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -48,13 +57,14 @@ export const FieldQuizModal: React.FC<FieldQuizModalProps> = ({
               <div className="text-[11px] font-mono text-cyan-400 uppercase tracking-wider">
                 FIELD AVIONICS CHALLENGE
               </div>
-              <h3 className="text-base font-semibold text-white font-display">
+              <h3 id={titleId} className="text-base font-semibold text-white font-display">
                 {title}
               </h3>
             </div>
           </div>
           <button
             data-testid="puzzle-exit-btn"
+            aria-label="Exit field avionics challenge"
             onClick={() => {
               sound.playClick();
               onClose();

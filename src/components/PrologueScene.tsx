@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { sound } from '../systems/audio';
 import { NovaAvatar } from './NovaAvatar';
-import earthBoreholeImg from '../assets/images/earth_deep_borehole_1791205870198.jpg';
+import earthBoreholeImg from '../assets/images/earth_deep_borehole.webp';
 
 interface PrologueSceneProps {
   onComplete: () => void;

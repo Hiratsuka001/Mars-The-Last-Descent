@@ -238,6 +238,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     player.y = moveResult.y;
 
     if (isSprinting) {
+      const reduceMotion = isReduceMotionEnabled();
       boostSoundCooldownRef.current -= dt;
       if (boostSoundCooldownRef.current <= 0) {
         sound.playJetpackBoost();
@@ -246,22 +247,28 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
 
       const fx = player.facing === 'left' ? player.x + 8 : player.facing === 'right' ? player.x - 8 : player.x;
       const fy = player.facing === 'up' ? player.y + 2 : player.y - 14;
-      particlesRef.current.push({
-        x: fx + (Math.random() - 0.5) * 6,
-        y: fy + (Math.random() - 0.5) * 4,
-        vx: (Math.random() - 0.5) * 20,
-        vy: Math.random() * 20 + 10,
-        alpha: 0.9,
-        size: 2.5,
-        color: Math.random() > 0.4 ? '#38bdf8' : '#f97316',
-        life: 0,
-        maxLife: 0.25,
-        shape: 'spark',
-      });
+      if (!reduceMotion || Math.random() < 0.25) {
+        particlesRef.current.push({
+          x: fx + (Math.random() - 0.5) * 6,
+          y: fy + (Math.random() - 0.5) * 4,
+          vx: (Math.random() - 0.5) * 20,
+          vy: Math.random() * 20 + 10,
+          alpha: 0.9,
+          size: 2.5,
+          color: Math.random() > 0.4 ? '#38bdf8' : '#f97316',
+          life: 0,
+          maxLife: 0.25,
+          shape: 'spark',
+        });
+      }
 
-      if (Math.random() < 0.65) {
-        const currentDustPuffs = isMobileDevice ? particlesRef.current.filter((p) => p.shape === 'circle').length : 0;
-        if (!isMobileDevice || currentDustPuffs < 8) {
+      const dustChance = reduceMotion ? 0.15 : 0.65;
+      const dustLimit = reduceMotion ? 2 : isMobileDevice ? 8 : Infinity;
+      if (Math.random() < dustChance) {
+        const currentDustPuffs = Number.isFinite(dustLimit)
+          ? particlesRef.current.filter((p) => p.shape === 'circle').length
+          : 0;
+        if (currentDustPuffs < dustLimit) {
           const dustColor =
             biomeType === 'snow'
               ? 'rgba(226, 232, 240, 0.65)'
@@ -791,13 +798,16 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   // ==========================================
   // 4. CAMERA (Nudge / Shake)
   // ==========================================
+  const reduceMotion = isReduceMotionEnabled();
   let targetCamX = player.x;
   let targetCamY = player.y;
 
-  const nearbyLandmark = landmarksListRef.current.find((lm) => {
-    const lmCenterY = lm.worldY - (lm.def.heightTiles * 16) / 2;
-    return Math.hypot(player.x - lm.worldX, player.y - lmCenterY) <= 12 * 16;
-  });
+  const nearbyLandmark = reduceMotion
+    ? undefined
+    : landmarksListRef.current.find((lm) => {
+        const lmCenterY = lm.worldY - (lm.def.heightTiles * 16) / 2;
+        return Math.hypot(player.x - lm.worldX, player.y - lmCenterY) <= 12 * 16;
+      });
   if (nearbyLandmark) {
     const lmMinY = nearbyLandmark.worldY - nearbyLandmark.def.heightTiles * 16;
     targetCamX = nearbyLandmark.worldX;
@@ -811,7 +821,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
 
   let shakeOffsetX = 0;
   let shakeOffsetY = 0;
-  if (cameraShakeRef.current.time > 0 && !isReduceMotionEnabled()) {
+  if (cameraShakeRef.current.time > 0 && !reduceMotion) {
     const progress = cameraShakeRef.current.time / cameraShakeRef.current.duration;
     const currentMag = cameraShakeRef.current.intensity * progress;
     shakeOffsetX = (Math.random() - 0.5) * 2 * currentMag;
@@ -822,7 +832,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     camera,
     targetCamX,
     targetCamY,
-    0.15,
+    reduceMotion ? 1 : 0.15,
     shakeOffsetX,
     shakeOffsetY,
   );

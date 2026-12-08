@@ -482,7 +482,9 @@ export default function App() {
             onToggleSound={toggleSound}
           />
         )}
+      </Suspense>
 
+      <Suspense fallback={null}>
         {/* DISCOVERY MODAL */}
         {activeDiscovery && (
           <DiscoveryModal

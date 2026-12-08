@@ -11,6 +11,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NovaAvatar, NovaMood } from './NovaAvatar';
 import { sound } from '../systems/audio';
+import { useModalA11y } from '../systems/useModalA11y';
 import {
   PRESET_QUICK_CHIPS,
   MOON_PRESET_QUICK_CHIPS,
@@ -104,6 +105,11 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
   const [moonTelemetry] = useState<MoonTelemetry>(() => getMoonTelemetry());
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const { dialogRef, titleId } = useModalA11y({
+    isOpen,
+    onClose,
+    initialFocusRef: inputRef,
+  });
 
   // Auto-scroll to bottom of chat
   const scrollToBottom = () => {
@@ -267,7 +273,12 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
       }}
     >
       <div
-        className="relative w-full max-w-2xl h-[90vh] max-h-[680px] flex flex-col rounded-2xl bg-slate-950/95 border border-cyan-500/40 shadow-[0_0_50px_rgba(6,182,212,0.35)] overflow-hidden pointer-events-auto"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-2xl h-[90vh] max-h-[680px] flex flex-col rounded-2xl bg-slate-950/95 border border-cyan-500/40 shadow-[0_0_50px_rgba(6,182,212,0.35)] overflow-hidden pointer-events-auto focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* ========================================================= */}
@@ -286,7 +297,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
 
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-mono font-bold text-sm text-cyan-300 tracking-wider">
+                <h3 id={titleId} className="font-mono font-bold text-sm text-cyan-300 tracking-wider">
                   NOVA // UNIT-09
                 </h3>
                 <span className="px-1.5 py-0.2 rounded bg-cyan-950/80 border border-cyan-500/40 text-[9px] font-mono text-cyan-400 font-semibold uppercase">
@@ -328,6 +339,8 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
                 setShowKeyConfig((v) => !v);
               }}
               data-testid="nova-key-config-btn"
+              aria-label="Configure AI Proxy or Developer API Key"
+              aria-expanded={showKeyConfig}
               className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                 showKeyConfig
                   ? 'bg-cyan-950/90 text-cyan-300 border-cyan-500/60'
@@ -344,6 +357,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
                 onClose();
               }}
               data-testid="nova-chat-close-btn"
+              aria-label="Close NOVA chat"
               className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white border border-slate-700/60 transition-colors cursor-pointer"
               title="Close [ESC] or [N]"
             >

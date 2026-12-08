@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { sound } from '../systems/audio';
 import { NovaAvatar } from './NovaAvatar';
-import { GameProgress } from '../systems/saveManager';
+import { GameProgress, isReduceMotionEnabled } from '../systems/saveManager';
 import { CheckCircle2, Rocket, Award, RotateCcw, Home, FastForward } from 'lucide-react';
 
 interface LaunchCinematicProps {
@@ -25,6 +25,7 @@ export const LaunchCinematic: React.FC<LaunchCinematicProps> = ({
   const [phase, setPhase] = useState<number>(0);
   const [countdown, setCountdown] = useState<number>(3);
   const timerRefs = useRef<number[]>([]);
+  const reduceMotion = isReduceMotionEnabled();
 
   const handleSkip = () => {
     sound.playClick();
@@ -86,7 +87,9 @@ export const LaunchCinematic: React.FC<LaunchCinematicProps> = ({
   return (
     <div
       data-testid="launch-cinematic"
-      className="fixed inset-0 z-[100] w-screen h-screen bg-[#03060d] text-slate-100 flex flex-col justify-between p-4 sm:p-8 md:p-12 overflow-hidden select-none animate-in fade-in duration-300"
+      className={`fixed inset-0 z-[100] w-screen h-screen bg-[#03060d] text-slate-100 flex flex-col justify-between p-4 sm:p-8 md:p-12 overflow-hidden select-none ${
+        reduceMotion ? '' : 'animate-in fade-in duration-300'
+      }`}
     >
       
       {/* Dynamic Cinematic Background */}
@@ -95,7 +98,7 @@ export const LaunchCinematic: React.FC<LaunchCinematicProps> = ({
           // Mars atmosphere launch view
           <div className="w-full h-full bg-gradient-to-t from-[#83341d] via-[#38160d] to-[#04060d]">
             {phase === 2 && (
-              <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 w-32 h-64 bg-gradient-to-t from-amber-400 via-orange-500 to-transparent blur-md animate-pulse" />
+              <div className={`absolute bottom-1/4 left-1/2 -translate-x-1/2 w-32 h-64 bg-gradient-to-t from-amber-400 via-orange-500 to-transparent blur-md ${reduceMotion ? '' : 'animate-pulse'}`} />
             )}
           </div>
         ) : (
@@ -104,7 +107,7 @@ export const LaunchCinematic: React.FC<LaunchCinematicProps> = ({
             {/* Distant Mars receding */}
             <div className="absolute top-1/4 left-1/4 w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-orange-500 to-red-900 shadow-xl opacity-60" />
             {/* Earth glowing in front */}
-            <div className="w-40 h-40 sm:w-64 sm:h-64 rounded-full bg-gradient-to-tr from-sky-950 via-blue-700 to-cyan-500 shadow-[0_0_80px_rgba(56,189,248,0.4)] animate-in zoom-in-75 duration-1000" />
+            <div className={`w-40 h-40 sm:w-64 sm:h-64 rounded-full bg-gradient-to-tr from-sky-950 via-blue-700 to-cyan-500 shadow-[0_0_80px_rgba(56,189,248,0.4)] ${reduceMotion ? '' : 'animate-in zoom-in-75 duration-1000'}`} />
           </div>
         )}
       </div>
@@ -112,7 +115,7 @@ export const LaunchCinematic: React.FC<LaunchCinematicProps> = ({
       {/* Top Header with Skip Button */}
       <div className="relative z-10 flex items-center justify-between w-full">
         <div className="flex items-center gap-2 text-[11px] sm:text-xs font-mono text-cyan-400">
-          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+          <span className={`w-2 h-2 rounded-full bg-cyan-400 ${reduceMotion ? '' : 'animate-ping'}`} />
           <span>RETURN ASCENT // ORBITAL INJECTION</span>
         </div>
 

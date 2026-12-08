@@ -4,6 +4,7 @@ import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { NovaAvatar } from '../NovaAvatar';
 import { DID_YOU_KNOW } from '../../data/didYouKnow';
 import { isDebugMode } from '../../systems/debug';
+import { useModalA11y } from '../../systems/useModalA11y';
 import { X, Sparkles, Award, Star, RotateCcw } from 'lucide-react';
 
 export interface MiniGameShellRenderProps {
@@ -129,18 +130,7 @@ export const MiniGameShell: React.FC<MiniGameShellProps> = ({
     }
   }, [hasWon, onWin, onExit]);
 
-  // Esc key listener
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        handleExitOrClaim();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleExitOrClaim]);
+  const { dialogRef, titleId } = useModalA11y({ onClose: handleExitOrClaim });
 
   const showAssistButton = !hasWon && (failCount >= 3 || assistRequested);
 
@@ -177,9 +167,14 @@ export const MiniGameShell: React.FC<MiniGameShellProps> = ({
       style={{ touchAction: 'none' }}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         className={`relative flex flex-col bg-slate-950 border ${
           hasWon ? 'border-emerald-500/50' : 'border-cyan-500/40'
-        } rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200 transition-colors duration-300 w-[calc(100vw-12px)] h-[calc(100dvh-16px)] sm:w-[min(94vw,1000px)] sm:h-[min(86vh,640px)] max-w-[1000px]`}
+        } rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200 transition-colors duration-300 w-[calc(100vw-12px)] h-[calc(100dvh-16px)] sm:w-[min(94vw,1000px)] sm:h-[min(86vh,640px)] max-w-[1000px] focus:outline-none`}
         style={{
           imageRendering: 'pixelated',
         }}
@@ -188,7 +183,7 @@ export const MiniGameShell: React.FC<MiniGameShellProps> = ({
         <div className="flex items-center justify-between px-4 py-2 sm:py-2.5 border-b border-slate-800 bg-slate-900/60 shrink-0">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
-            <h2 className="text-sm sm:text-base font-bold text-cyan-300 font-mono tracking-wide uppercase truncate max-w-[240px] sm:max-w-xs">
+            <h2 id={titleId} className="text-sm sm:text-base font-bold text-cyan-300 font-mono tracking-wide uppercase truncate max-w-[240px] sm:max-w-xs">
               {title}
             </h2>
           </div>

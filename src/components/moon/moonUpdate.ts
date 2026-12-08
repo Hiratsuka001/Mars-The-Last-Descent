@@ -9,6 +9,7 @@ import type {
   SecretDef,
 } from '../../data/moonMap';
 import { sound } from '../../systems/audio';
+import { isReduceMotionEnabled } from '../../systems/saveManager';
 import type { TouchDirectionalState } from '../../systems/useDirectionalInput';
 import type {
   DustParticle,
@@ -470,8 +471,9 @@ export function updateMoonFrame(params: MoonUpdateParams): void {
     setCurrentTile(`${currentTx},${currentTy}`);
   }
 
-  cameraRef.current.x += (player.x - cameraRef.current.x) * 0.1;
-  cameraRef.current.y += (player.y - cameraRef.current.y) * 0.1;
+  const camSmooth = isReduceMotionEnabled() ? 1 : 0.1;
+  cameraRef.current.x += (player.x - cameraRef.current.x) * camSmooth;
+  cameraRef.current.y += (player.y - cameraRef.current.y) * camSmooth;
 
   // Nova companion 1/6th G logic (on foot)
   if (!rover.isDriving) {

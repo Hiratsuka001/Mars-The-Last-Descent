@@ -14,7 +14,7 @@ import {
   Wrench,
   AlertOctagon,
 } from 'lucide-react';
-import crashBackdropImg from '../assets/images/mars_spacecraft_crash_1791205842480.jpg';
+import crashBackdropImg from '../assets/images/mars_spacecraft_crash.webp';
 
 interface CrashInterludeProps {
   onComplete: () => void;

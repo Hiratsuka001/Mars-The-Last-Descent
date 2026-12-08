@@ -79,14 +79,12 @@ The following files in `src/assets/` and `public/` are pending source verificati
 
 | Asset Path | Description / Role | Source / License |
 | :--- | :--- | :--- |
-| `src/assets/images/earth_deep_borehole_1791205870198.jpg` | Educational Borehole Illustration | UNKNOWN: owner must confirm before public release |
-| `src/assets/images/mars_spacecraft_crash_1791205842480.jpg` | Crash Interlude Cinematic Backdrop | UNKNOWN: owner must confirm before public release |
-| `src/assets/images/nasa_mars_missions_1791205882072.jpg` | Educational NASA Missions Photo | UNKNOWN: owner must confirm before public release |
-| `src/assets/images/nova_robotic_cat_1791205855725.jpg` | Nova Companion Illustration | UNKNOWN: owner must confirm before public release |
+| `src/assets/images/earth_deep_borehole.webp` | Educational Borehole Illustration | UNKNOWN: owner must confirm before public release |
+| `src/assets/images/mars_spacecraft_crash.webp` | Crash Interlude Cinematic Backdrop | UNKNOWN: owner must confirm before public release |
+| `src/assets/images/nasa_mars_missions.webp` | Educational NASA Missions Photo | UNKNOWN: owner must confirm before public release |
 | `src/assets/nova_astronaut.png` | Nova Sprite Fallback | UNKNOWN: owner must confirm before public release |
 | `src/assets/characters.png` | Sliced Character Atlas | UNKNOWN: owner must confirm before public release |
 | `public/favicon.svg` | Site Favicon Vector | UNKNOWN: owner must confirm before public release |
-| `public/assets/characters.png` | Sliced Character Atlas (Public Asset) | UNKNOWN: owner must confirm before public release |
 
 ---
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { sound } from '../systems/audio';
+import { useModalA11y } from '../systems/useModalA11y';
 import { X, Gamepad2, Search, Wrench, Rocket, Zap, Radio, Heart } from 'lucide-react';
 
 interface HowToPlayModalProps {
@@ -7,6 +8,8 @@ interface HowToPlayModalProps {
 }
 
 export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
+  const { dialogRef, titleId } = useModalA11y({ onClose });
+
   return (
     <div
       data-testid="how-to-play-modal"
@@ -14,19 +17,25 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150 select-none cursor-pointer"
     >
       <div
-        className="relative w-full max-w-lg bg-slate-950 border border-cyan-500/40 rounded-2xl shadow-[0_0_50px_rgba(6,182,212,0.25)] overflow-hidden text-slate-100 flex flex-col max-h-[90vh] cursor-default"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-lg bg-slate-950 border border-cyan-500/40 rounded-2xl shadow-[0_0_50px_rgba(6,182,212,0.25)] overflow-hidden text-slate-100 flex flex-col max-h-[90vh] cursor-default focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <Gamepad2 className="w-5 h-5 text-cyan-400" />
-            <h3 className="text-base font-bold font-display tracking-wider text-white">
+            <h3 id={titleId} className="text-base font-bold font-display tracking-wider text-white">
               MISSION BRIEFING & CONTROLS
             </h3>
           </div>
           <button
             data-testid="how-to-play-close-btn"
+            aria-label="Close mission briefing and controls"
             onClick={() => {
               sound.playClick();
               onClose();

@@ -1,6 +1,7 @@
 import React from 'react';
 import { MissionDiscovery } from '../data/missions';
 import { sound } from '../systems/audio';
+import { useModalA11y } from '../systems/useModalA11y';
 import { X, Award, ExternalLink, Cpu, Compass, Sparkles } from 'lucide-react';
 import { NovaAvatar } from './NovaAvatar';
 
@@ -17,9 +18,18 @@ export const DiscoveryModal: React.FC<DiscoveryModalProps> = ({
   onStartActivity,
   activityLabel = 'Test Your Understanding'
 }) => {
+  const { dialogRef, titleId } = useModalA11y({ onClose });
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-3xl max-h-[92vh] flex flex-col bg-slate-950 border border-cyan-500/40 rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-3xl max-h-[92vh] flex flex-col bg-slate-950 border border-cyan-500/40 rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200 focus:outline-none"
+      >
         
         {/* Header Ribbon */}
         <div className="shrink-0 px-6 py-4 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
@@ -35,7 +45,7 @@ export const DiscoveryModal: React.FC<DiscoveryModalProps> = ({
                 <span aria-hidden="true">·</span>
                 <span className="text-emerald-400 font-semibold">{discovery.status}</span>
               </div>
-              <h2 className="text-xl md:text-2xl font-bold font-display text-white mt-0.5">
+              <h2 id={titleId} className="text-xl md:text-2xl font-bold font-display text-white mt-0.5">
                 {discovery.name}
               </h2>
             </div>

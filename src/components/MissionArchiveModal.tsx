@@ -8,6 +8,7 @@ import { X, Award, ExternalLink, Cpu, Compass, Sparkles, CheckCircle2, ChevronDo
 import { MOON_RELICS, MOON_SECRETS, MOON_MONUMENTS, MOON_ROCKS, MOON_SEISMIC_THUMPER } from '../data/moonMap';
 import { DID_YOU_KNOW } from '../data/didYouKnow';
 import { getSavedProgress } from '../systems/saveManager';
+import { useModalA11y } from '../systems/useModalA11y';
 import { NovaAvatar } from './NovaAvatar';
 
 export interface CodexEntry {
@@ -146,6 +147,7 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
   );
   const [isLearnMoreOpen, setIsLearnMoreOpen] = useState<boolean>(false);
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
+  const { dialogRef, titleId } = useModalA11y({ onClose });
 
   const toggleCardExpanded = (id: string) => {
     setExpandedCards((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -192,7 +194,12 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none cursor-pointer"
     >
       <div
-        className="relative w-full max-w-4xl bg-slate-950 border border-cyan-500/40 rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200 flex flex-col max-h-[92vh] cursor-default"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-4xl bg-slate-950 border border-cyan-500/40 rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden text-slate-200 flex flex-col max-h-[92vh] cursor-default focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         
@@ -206,7 +213,7 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
               <div className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest font-semibold">
                 PLANETARY EXPLORATION CODEX
               </div>
-              <h3 className="text-base font-semibold text-white font-display">
+              <h3 id={titleId} className="text-base font-semibold text-white font-display">
                 Field Discoveries & Machine Lore
               </h3>
             </div>
@@ -227,6 +234,7 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
             </div>
             <button
               data-testid="codex-close-btn"
+              aria-label="Close Mission Codex"
               onClick={() => {
                 sound.playClick();
                 onClose();

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MissionDiscovery } from '../data/missions';
 import { sound } from '../systems/audio';
+import { useModalA11y } from '../systems/useModalA11y';
 import { NovaAvatar } from './NovaAvatar';
 import { CheckCircle2, HelpCircle, AlertCircle, Award } from 'lucide-react';
 
@@ -20,6 +21,7 @@ export const QuizModal: React.FC<QuizModalProps> = ({
   const [isCorrect, setIsCorrect] = useState(false);
   const [shake, setShake] = useState(false);
   const [showHint, setShowHint] = useState(false);
+  const { dialogRef, titleId } = useModalA11y({ onClose });
 
   const { quiz } = discovery;
 
@@ -42,7 +44,14 @@ export const QuizModal: React.FC<QuizModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className={`relative w-full max-w-xl bg-slate-950 border ${isCorrect ? 'border-emerald-500/50' : 'border-cyan-500/30'} rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden transition-all duration-300 ${shake ? 'animate-shake' : ''}`}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`relative w-full max-w-xl bg-slate-950 border ${isCorrect ? 'border-emerald-500/50' : 'border-cyan-500/30'} rounded-2xl shadow-[0_16px_60px_rgba(0,0,0,0.8)] overflow-hidden transition-all duration-300 focus:outline-none ${shake ? 'animate-shake' : ''}`}
+      >
         
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
@@ -52,7 +61,7 @@ export const QuizModal: React.FC<QuizModalProps> = ({
               <div className="text-[11px] font-mono text-cyan-400 uppercase tracking-wider">
                 SCIENCE VERIFICATION · {discovery.name}
               </div>
-              <h3 className="text-base md:text-lg font-semibold text-white font-display">
+              <h3 id={titleId} className="text-base md:text-lg font-semibold text-white font-display">
                 Field Knowledge Check
               </h3>
             </div>

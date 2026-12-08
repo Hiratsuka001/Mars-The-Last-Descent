@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { sound } from '../systems/audio';
 import { resetProgress, isReduceMotionEnabled, setReduceMotionEnabled } from '../systems/saveManager';
+import { useModalA11y } from '../systems/useModalA11y';
 import { X, Volume2, VolumeX, RotateCcw, Keyboard, Sliders, Eye } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -14,6 +15,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
   const [sfxVol, setSfxVol] = useState(sound.getSfxVolume());
   const [reduceMotion, setReduceMotion] = useState(isReduceMotionEnabled());
   const [confirmReset, setConfirmReset] = useState(false);
+  const { dialogRef, titleId } = useModalA11y({ onClose });
 
   const toggleSound = () => {
     const muted = sound.toggleMute();
@@ -54,7 +56,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none cursor-pointer"
     >
       <div
-        className="relative w-full max-w-lg bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden text-slate-200 cursor-default"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-lg bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden text-slate-200 cursor-default focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         
@@ -62,7 +69,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
         <div className="px-6 py-4 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sliders className="w-5 h-5 text-cyan-400" />
-            <h3 className="text-base font-semibold font-display text-white">
+            <h3 id={titleId} className="text-base font-semibold font-display text-white">
               Mission Control Settings
             </h3>
           </div>
@@ -71,6 +78,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
               sound.playClick();
               onClose();
             }}
+            aria-label="Close settings"
             className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -91,6 +99,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
               </div>
               <button
                 onClick={toggleSound}
+                aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+                aria-pressed={isMuted}
                 className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
                   isMuted
                     ? 'bg-slate-900 border-slate-800 text-slate-500'
@@ -114,6 +124,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
                 max="1"
                 step="0.05"
                 value={musicVol}
+                aria-label="Music and biome wind volume"
                 onChange={(e) => handleMusicChange(parseFloat(e.target.value))}
                 className="w-full accent-cyan-400 cursor-pointer"
               />
@@ -128,6 +139,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
                 max="1"
                 step="0.05"
                 value={sfxVol}
+                aria-label="Sound effects and footsteps volume"
                 onChange={(e) => handleSfxChange(parseFloat(e.target.value))}
                 className="w-full accent-cyan-400 cursor-pointer"
               />
@@ -164,11 +176,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
                 <span className="text-sm font-semibold text-white">Reduce Motion</span>
               </div>
               <div className="text-slate-400 mt-0.5">
-                Disable camera shake, nudges, and intense visual tremors
+                Reduce screen shake, particle density, and cinematic camera movement
               </div>
             </div>
             <button
               data-testid="reduce-motion-toggle"
+              aria-pressed={reduceMotion}
               onClick={handleToggleReduceMotion}
               className={`px-3 py-1.5 rounded-lg border font-mono font-bold text-xs transition-colors cursor-pointer shrink-0 ${
                 reduceMotion
