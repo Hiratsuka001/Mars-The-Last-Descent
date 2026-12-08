@@ -1,0 +1,987 @@
+import type React from 'react';
+import { SHIP_PARTS } from '../../data/equipment';
+import { GAME_CONSTANTS } from '../../data/gameFacts';
+import { atlas } from '../../render/atlas';
+import { drawLandmark } from '../../render/landmarkRender';
+import {
+  FogOfWarSystem,
+  MINIMAP_VIEW_RADIUS,
+  MinimapRenderer,
+  REVEAL_RADIUS_TILES,
+} from '../../render/minimap';
+import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers';
+import type { PlayerUpgrades } from '../../systems/saveManager';
+import { CHUNK_PIXEL_SIZE, type WorldChunkManager, type WorldProp } from '../../world/chunk';
+import type { PlacedEquipment, PlacedLandmark, PlacedSample } from '../../world/placement';
+import type {
+  CompassPointerSnapshot,
+  FootprintDecal,
+  RenderEntity,
+  WorldDebugInfo,
+  WorldNovaState,
+  WorldParticle,
+  WorldPlayerState,
+  WorldShipPosition,
+} from './worldTypes';
+import type { WorldUpdateResult } from './worldUpdate';
+
+export interface WorldRenderParams {
+  ctx: CanvasRenderingContext2D;
+  canvas: HTMLCanvasElement;
+  time: number;
+  cameraScale: number;
+  seed: number | string;
+  currentFps: number;
+  showDebug: boolean;
+  update: WorldUpdateResult;
+  player: WorldPlayerState;
+  nova: WorldNovaState;
+  ship: WorldShipPosition;
+  world: WorldChunkManager;
+  equipmentList: PlacedEquipment[];
+  footprintsRef: React.MutableRefObject<FootprintDecal[]>;
+  particlesRef: React.MutableRefObject<WorldParticle[]>;
+  samplesListRef: React.MutableRefObject<PlacedSample[]>;
+  collectedSamplesRef: React.MutableRefObject<string[]>;
+  nearbySampleRef: React.MutableRefObject<PlacedSample | null>;
+  landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
+  discoveredLandmarksRef: React.MutableRefObject<string[]>;
+  completedRef: React.MutableRefObject<string[]>;
+  collectedPartIdsRef: React.MutableRefObject<string[]>;
+  isShipRepairedRef: React.MutableRefObject<boolean>;
+  debugSpritesRef: React.MutableRefObject<{ playerSprite: string; novaSprite: string }>;
+  solTimeRef: React.MutableRefObject<number>;
+  lightCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
+  sonarWaveRef: React.MutableRefObject<{
+    active: boolean;
+    x: number;
+    y: number;
+    radius: number;
+    maxRadius: number;
+  } | null>;
+  compassTimerRef: React.MutableRefObject<number>;
+  lastCompassPointersRef: React.MutableRefObject<CompassPointerSnapshot[]>;
+  upgradesRef: React.MutableRefObject<PlayerUpgrades>;
+  fogRef: React.MutableRefObject<FogOfWarSystem>;
+  sampleGlintTimerRef: React.MutableRefObject<number>;
+  minimapCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
+  overlayCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
+  isMapOpenRef: React.MutableRefObject<boolean>;
+  minimapRendererRef: React.MutableRefObject<MinimapRenderer>;
+  novaBubbleElementRef: React.MutableRefObject<HTMLDivElement | null>;
+  heldKeysRef: React.MutableRefObject<Set<string>>;
+  setDebugInfo: (info: WorldDebugInfo) => void;
+}
+
+export function renderWorldFrame(params: WorldRenderParams): void {
+  const {
+    ctx,
+    canvas,
+    time,
+    cameraScale,
+    seed,
+    currentFps,
+    showDebug,
+    update,
+    player,
+    nova,
+    ship,
+    world,
+    equipmentList,
+    footprintsRef,
+    particlesRef,
+    samplesListRef,
+    collectedSamplesRef,
+    nearbySampleRef,
+    landmarksListRef,
+    discoveredLandmarksRef,
+    completedRef,
+    collectedPartIdsRef,
+    isShipRepairedRef,
+    debugSpritesRef,
+    solTimeRef,
+    lightCanvasRef,
+    sonarWaveRef,
+    compassTimerRef,
+    lastCompassPointersRef,
+    upgradesRef,
+    fogRef,
+    sampleGlintTimerRef,
+    minimapCanvasRef,
+    overlayCanvasRef,
+    isMapOpenRef,
+    minimapRendererRef,
+    novaBubbleElementRef,
+    heldKeysRef,
+    setDebugInfo,
+  } = params;
+
+  const { currentTileX, currentTileY, biomeType, camRenderX, camRenderY, nearestActive } = update;
+
+  ctx.save();
+  ctx.fillStyle = '#060a12';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const viewCenterW = canvas.width / 2;
+  const viewCenterH = canvas.height / 2;
+
+  ctx.translate(viewCenterW, viewCenterH);
+  ctx.scale(cameraScale, cameraScale);
+  ctx.translate(-camRenderX, -camRenderY);
+
+  const halfViewW = viewCenterW / cameraScale;
+  const halfViewH = viewCenterH / cameraScale;
+  const minWorldX = camRenderX - halfViewW - 48;
+  const maxWorldX = camRenderX + halfViewW + 48;
+  const minWorldY = camRenderY - halfViewH - 48;
+  const maxWorldY = camRenderY + halfViewH + 48;
+
+  const minCx = Math.floor(minWorldX / CHUNK_PIXEL_SIZE);
+  const maxCx = Math.floor(maxWorldX / CHUNK_PIXEL_SIZE);
+  const minCy = Math.floor(minWorldY / CHUNK_PIXEL_SIZE);
+  const maxCy = Math.floor(maxWorldY / CHUNK_PIXEL_SIZE);
+
+  const visibleProps: WorldProp[] = [];
+
+  // Pass 1: Chunk Terrains
+  for (let cy = minCy; cy <= maxCy; cy++) {
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      const chunk = world.getChunk(cx, cy);
+      const chunkCanvas = world.prerenderChunk(chunk);
+      ctx.drawImage(chunkCanvas, cx * CHUNK_PIXEL_SIZE, cy * CHUNK_PIXEL_SIZE);
+
+      for (let i = 0; i < chunk.props.length; i++) {
+        const p = chunk.props[i];
+        if (p.x >= minWorldX && p.x <= maxWorldX && p.y >= minWorldY && p.y <= maxWorldY) {
+          visibleProps.push(p);
+        }
+      }
+    }
+  }
+
+  // Pass 1b: Subtle Water Shimmer Effect on visible water tiles
+  const startTileX = Math.floor(minWorldX / 16);
+  const endTileX = Math.ceil(maxWorldX / 16);
+  const startTileY = Math.floor(minWorldY / 16);
+  const endTileY = Math.ceil(maxWorldY / 16);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+  for (let ty = startTileY; ty <= endTileY; ty++) {
+    for (let tx = startTileX; tx <= endTileX; tx++) {
+      if (world.getTileBiome(tx, ty) === 'water') {
+        const shimmer = Math.sin(time * 0.003 + tx * 1.5 + ty * 2.3);
+        if (shimmer > 0.72) {
+          const sx = tx * 16 + 4 + Math.floor((shimmer - 0.72) * 12);
+          const sy = ty * 16 + 7;
+          ctx.fillRect(sx, sy, 3, 1);
+        }
+      }
+    }
+  }
+
+  // Pass 1c: Footprints
+  for (let fIdx = 0; fIdx < footprintsRef.current.length; fIdx++) {
+    const fp = footprintsRef.current[fIdx];
+    if (fp.x >= minWorldX && fp.x <= maxWorldX && fp.y >= minWorldY && fp.y <= maxWorldY) {
+      ctx.save();
+      ctx.translate(fp.x, fp.y);
+      ctx.rotate(fp.angle);
+      ctx.globalAlpha = Math.max(0, fp.alpha * (fp.lifetime / fp.maxLifetime));
+      ctx.fillStyle = fp.color;
+      if (fp.type === 'boot') {
+        ctx.fillRect(-2, -3, 4, 2);
+        ctx.fillRect(-1.5, 0, 3, 3);
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Pass 2: Y-Sorted Entities
+  const renderList: RenderEntity[] = [];
+
+  for (let i = 0; i < visibleProps.length; i++) {
+    const prop = visibleProps[i];
+    renderList.push({
+      type: 'prop',
+      sortY: prop.y,
+      render: (c) => {
+        const drawX = Math.round(prop.x - prop.width / 2);
+        const drawY = Math.round(prop.y - prop.height);
+        atlas.drawSprite(c, prop.spriteKey, drawX, drawY, prop.width, prop.height);
+      },
+    });
+  }
+
+  // Placed Science Samples
+  const visibleSamples = samplesListRef.current;
+  const activeNearbySample = nearbySampleRef.current;
+  for (let sIdx = 0; sIdx < visibleSamples.length; sIdx++) {
+    const s = visibleSamples[sIdx];
+    if (collectedSamplesRef.current.includes(s.id)) continue;
+    if (s.worldX >= minWorldX && s.worldX <= maxWorldX && s.worldY >= minWorldY && s.worldY <= maxWorldY) {
+      renderList.push({
+        type: 'sample',
+        sortY: s.worldY,
+        render: (c) => {
+          drawEllipseShadow(c, s.worldX, s.worldY - 2, 7, 3, 0.45);
+          const pulse = (Math.sin(time * 0.007 + sIdx * 1.5) + 1) * 0.5;
+          atlas.drawSprite(c, s.def.spriteKey, Math.round(s.worldX - 8), Math.round(s.worldY - 14), 16, 16);
+
+          c.fillStyle = `rgba(56, 189, 248, ${0.4 + pulse * 0.5})`;
+          c.beginPath();
+          c.arc(s.worldX, s.worldY - 7, 1.5 + pulse * 1.2, 0, Math.PI * 2);
+          c.fill();
+
+          if (activeNearbySample?.id === s.id) {
+            const tagY = s.worldY - 22;
+            drawLabelBox(c, s.worldX, tagY, `${s.def.name} [E]`, '#38bdf8', '#38bdf8', 12, 14, '8px monospace');
+            atlas.drawSprite(c, 'key_e', s.worldX - 6, tagY - 15, 12, 12);
+          }
+        },
+      });
+    }
+  }
+
+  // Procedural Natural Landmarks
+  const visibleLandmarks = landmarksListRef.current;
+  for (let lIdx = 0; lIdx < visibleLandmarks.length; lIdx++) {
+    const lm = visibleLandmarks[lIdx];
+    const halfW = (lm.def.widthTiles * 16) / 2;
+    const h = lm.def.heightTiles * 16;
+    if (
+      lm.worldX + halfW >= minWorldX - 100 &&
+      lm.worldX - halfW <= maxWorldX + 100 &&
+      lm.worldY >= minWorldY - 100 &&
+      lm.worldY - h <= maxWorldY + 100
+    ) {
+      renderList.push({
+        type: 'landmark',
+        sortY: lm.worldY,
+        render: (c) => {
+          drawLandmark(c, lm, time);
+
+          const isDiscovered = discoveredLandmarksRef.current.includes(lm.id);
+          const distToPlayer = Math.hypot(player.x - lm.worldX, player.y - lm.worldY);
+          const maxDist = 8 * 16;
+          const fadeStartDist = 6 * 16;
+          if (isDiscovered && distToPlayer <= maxDist) {
+            const tagAlpha =
+              distToPlayer <= fadeStartDist
+                ? 1.0
+                : Math.max(0, 1.0 - (distToPlayer - fadeStartDist) / (maxDist - fadeStartDist));
+            c.save();
+            c.globalAlpha = tagAlpha;
+            c.font = 'bold 8px monospace';
+            c.textAlign = 'center';
+
+            const tagText = lm.def.name;
+            const tagW = c.measureText(tagText).width + 12;
+
+            const naturalTagY = Math.round(lm.worldY - h - 14);
+            const minTagY = camRenderY + (62 - viewCenterH) / cameraScale + 8;
+            const maxTagY = camRenderY + (canvas.height - 24 - viewCenterH) / cameraScale - 5;
+            const tagY = Math.max(minTagY, Math.min(maxTagY, naturalTagY));
+
+            const minTagX = camRenderX + (16 - viewCenterW) / cameraScale + tagW / 2;
+            const maxTagX = camRenderX + (canvas.width - 16 - viewCenterW) / cameraScale - tagW / 2;
+            const tagX = Math.max(minTagX, Math.min(maxTagX, lm.worldX));
+
+            c.fillStyle = 'rgba(2, 6, 23, 0.85)';
+            c.strokeStyle = lm.def.iconColor || '#38bdf8';
+            c.lineWidth = 1;
+            c.fillRect(tagX - tagW / 2, tagY - 8, tagW, 13);
+            c.strokeRect(tagX - tagW / 2, tagY - 8, tagW, 13);
+            c.fillStyle = '#f8fafc';
+            c.fillText(tagText, tagX, tagY + 2);
+            c.restore();
+          }
+        },
+      });
+    }
+  }
+
+  // Crashed Ship Landmark
+  renderList.push({
+    type: 'ship',
+    sortY: ship.y,
+    render: (c) => {
+      c.fillStyle = 'rgba(24, 7, 3, 0.7)';
+      c.beginPath();
+      c.ellipse(ship.x, ship.y - 4, 38, 16, 0, 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = 'rgba(10, 3, 1, 0.8)';
+      c.beginPath();
+      c.ellipse(ship.x, ship.y - 3, 26, 10, 0, 0, Math.PI * 2);
+      c.fill();
+
+      drawEllipseShadow(c, ship.x, ship.y - 1, 30, 8, 0.7);
+
+      const drawX = Math.round(ship.x - 32);
+      const drawY = Math.round(ship.y - 58);
+      const isRepaired = isShipRepairedRef.current;
+      const parts = collectedPartIdsRef.current;
+
+      if (isRepaired) {
+        atlas.drawSprite(c, 'ship_repaired', drawX, drawY, 64, 64);
+
+        const plumeH = 8 + Math.sin(time * 0.015) * 3;
+        c.fillStyle = 'rgba(56, 189, 248, 0.9)';
+        c.beginPath();
+        c.moveTo(drawX + 18, drawY + 56);
+        c.lineTo(drawX + 24, drawY + 56);
+        c.lineTo(drawX + 21, drawY + 56 + plumeH);
+        c.closePath();
+        c.fill();
+
+        c.beginPath();
+        c.moveTo(drawX + 40, drawY + 56);
+        c.lineTo(drawX + 46, drawY + 56);
+        c.lineTo(drawX + 43, drawY + 56 + plumeH);
+        c.closePath();
+        c.fill();
+
+        const shieldAlpha = 0.25 + Math.sin(time * 0.005) * 0.15;
+        c.strokeStyle = `rgba(56, 189, 248, ${shieldAlpha})`;
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.ellipse(ship.x, ship.y - 26, 36, 26, 0, 0, Math.PI * 2);
+        c.stroke();
+      } else {
+        atlas.drawSprite(c, 'ship_broken', drawX, drawY, 64, 64);
+
+        const smokeAlpha = 0.35 + Math.sin(time * 0.004) * 0.2;
+        c.fillStyle = `rgba(249, 115, 22, ${smokeAlpha})`;
+        c.beginPath();
+        c.arc(drawX + 46, drawY + 36 + Math.sin(time * 0.006) * 3, 4, 0, Math.PI * 2);
+        c.fill();
+
+        const partOffsets: Record<string, { x: number; y: number }> = {
+          part_solar_cell: { x: drawX + 46, y: drawY + 12 },
+          part_antenna: { x: drawX + 27, y: drawY - 2 },
+          part_battery_pack: { x: drawX + 6, y: drawY + 36 },
+          part_drive_motor: { x: drawX + 42, y: drawY + 38 },
+          part_gyroscope: { x: drawX + 27, y: drawY + 10 },
+          part_thermal_core: { x: drawX + 8, y: drawY + 16 },
+          part_drill_bit: { x: drawX + 44, y: drawY + 24 },
+          part_camera: { x: drawX + 16, y: drawY + 4 },
+        };
+
+        for (let pIdx = 0; pIdx < parts.length; pIdx++) {
+          const pid = parts[pIdx];
+          const offset = partOffsets[pid];
+          if (offset) {
+            const defPart = SHIP_PARTS[pid];
+            if (defPart) {
+              atlas.drawSprite(c, defPart.iconKey, offset.x, offset.y, 10, 10);
+            }
+          }
+        }
+
+        if (parts.length >= 8) {
+          const ringPulse = (Math.sin(time * 0.008) + 1) * 0.5;
+          c.strokeStyle = `rgba(34, 197, 94, ${0.4 + ringPulse * 0.5})`;
+          c.lineWidth = 1.5;
+          c.beginPath();
+          c.arc(ship.x, ship.y - 24, 30 + ringPulse * 2, 0, Math.PI * 2);
+          c.stroke();
+        }
+      }
+
+      const distToPlayer = Math.hypot(player.x - ship.x, player.y - ship.y);
+      if (distToPlayer < 75) {
+        const tagY = drawY - 14;
+        const isReadyToRepair = parts.length >= 8 && !isRepaired;
+
+        c.fillStyle = 'rgba(2, 6, 23, 0.92)';
+        c.strokeStyle = isRepaired ? '#38bdf8' : isReadyToRepair ? '#22c55e' : '#f97316';
+        c.lineWidth = 1;
+        c.font = 'bold 8px monospace';
+        c.textAlign = 'center';
+
+        const label = isRepaired
+          ? 'READY FOR LAUNCH! [E]'
+          : isReadyToRepair
+            ? 'READY TO REPAIR! [E]'
+            : `CRASHED ESCAPE MODULE (${parts.length}/8 PARTS)`;
+
+        const boxW = c.measureText(label).width + 16;
+        c.fillRect(ship.x - boxW / 2, tagY, boxW, 14);
+        c.strokeRect(ship.x - boxW / 2, tagY, boxW, 14);
+
+        c.fillStyle = isRepaired ? '#38bdf8' : isReadyToRepair ? '#4ade80' : '#fdba74';
+        c.fillText(label, ship.x, tagY + 10);
+
+        atlas.drawSprite(c, 'key_e', ship.x - 6, tagY - 15, 12, 12);
+      }
+    },
+  });
+
+  // Placed Equipment Wrecks
+  for (let i = 0; i < equipmentList.length; i++) {
+    const eq = equipmentList[i];
+    if (eq.worldX >= minWorldX && eq.worldX <= maxWorldX && eq.worldY >= minWorldY && eq.worldY <= maxWorldY) {
+      const isCompleted = completedRef.current.includes(eq.def.id);
+      const spriteKey = isCompleted ? eq.def.strippedSpriteKey : eq.def.spriteKey;
+
+      renderList.push({
+        type: 'equipment',
+        sortY: eq.worldY,
+        render: (c) => {
+          const def = eq.def;
+          const w = 36;
+          const h = 36;
+          const drawX = Math.round(eq.worldX - w / 2);
+          const drawY = Math.round(eq.worldY - h);
+
+          if (eq.debris) {
+            for (const d of eq.debris) {
+              atlas.drawSprite(c, d.spriteKey, Math.round(eq.worldX + d.relX), Math.round(eq.worldY + d.relY), 16, 16);
+            }
+          }
+
+          c.fillStyle = 'rgba(28, 8, 4, 0.55)';
+          c.beginPath();
+          c.ellipse(eq.worldX, eq.worldY - 3, 18, 7, 0, 0, Math.PI * 2);
+          c.fill();
+
+          drawEllipseShadow(c, eq.worldX, eq.worldY - 1, 15, 4.5, 0.65);
+          atlas.drawSprite(c, spriteKey, drawX, drawY, w, h);
+
+          if (!isCompleted) {
+            const pulse = (Math.sin(time * 0.007 + i) + 1) * 0.5;
+            c.fillStyle = `rgba(56, 189, 248, ${0.4 + pulse * 0.6})`;
+            c.beginPath();
+            c.arc(drawX + w - 8, drawY + 6, 2 + pulse * 1.5, 0, Math.PI * 2);
+            c.fill();
+          } else {
+            const smokeAlpha = 0.2 + Math.sin(time * 0.005 + i) * 0.15;
+            c.fillStyle = `rgba(148, 163, 184, ${smokeAlpha})`;
+            c.beginPath();
+            c.arc(drawX + 10, drawY + 8 + Math.sin(time * 0.004) * 2, 2.5, 0, Math.PI * 2);
+            c.fill();
+          }
+
+          if (nearestActive?.def.id === def.id) {
+            const tagY = drawY - 14;
+            const labelText = isCompleted ? `${def.name} [SALVAGED]` : def.name;
+            drawLabelBox(
+              c,
+              eq.worldX,
+              tagY,
+              labelText,
+              isCompleted ? '#64748b' : '#06b6d4',
+              isCompleted ? '#94a3b8' : '#38bdf8',
+              14,
+              14,
+              '8px monospace',
+            );
+            if (!isCompleted) {
+              atlas.drawSprite(c, 'key_e', eq.worldX - 6, tagY - 15, 12, 12);
+            }
+          }
+        },
+      });
+    }
+  }
+
+  // Nova Companion
+  renderList.push({
+    type: 'nova',
+    sortY: nova.y,
+    render: (c) => {
+      const frameIdx = nova.isMoving ? Math.floor(nova.walkFrame) % 4 : 0;
+      const spriteKey = nova.isMoving ? `nova_walk_${nova.facing}_${frameIdx}` : `nova_idle_${nova.facing}`;
+      debugSpritesRef.current.novaSprite = spriteKey;
+
+      drawEllipseShadow(c, Math.round(nova.x), Math.round(nova.y), 7, 3, 0.32);
+      atlas.drawSprite(c, spriteKey, Math.round(nova.x - 13), Math.round(nova.y - 24), 26, 26);
+    },
+  });
+
+  // Astronaut Player
+  renderList.push({
+    type: 'player',
+    sortY: player.y,
+    render: (c) => {
+      const frameIdx = player.isMoving ? Math.floor(player.walkFrame) % 4 : 0;
+      const spriteKey = player.isMoving ? `player_walk_${player.facing}_${frameIdx}` : `player_idle_${player.facing}`;
+      debugSpritesRef.current.playerSprite = spriteKey;
+
+      drawEllipseShadow(c, Math.round(player.x), Math.round(player.y), 8, 3.5, 0.35);
+      atlas.drawSprite(c, spriteKey, Math.round(player.x - 10), Math.round(player.y - 27), 20, 28);
+    },
+  });
+
+  renderList.sort((a, b) => a.sortY - b.sortY);
+  for (let i = 0; i < renderList.length; i++) {
+    renderList[i].render(ctx);
+  }
+
+  // Pass 2b: World Particles
+  for (let pIdx = 0; pIdx < particlesRef.current.length; pIdx++) {
+    const p = particlesRef.current[pIdx];
+    if (p.x >= minWorldX && p.x <= maxWorldX && p.y >= minWorldY && p.y <= maxWorldY) {
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      if (p.shape === 'heart') {
+        ctx.font = '10px sans-serif';
+        ctx.fillStyle = p.color;
+        ctx.fillText('❤️', p.x - 5, p.y);
+      } else if (p.shape === 'spark') {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+
+  // ==========================================
+  // PASS 3: DYNAMIC MARTIAN SOL DAY/NIGHT & LIGHTING OVERLAY
+  // ==========================================
+  const sol = solTimeRef.current;
+  let darkness = 0;
+  let ambR = 6;
+  let ambG = 8;
+  let ambB = 20;
+
+  if (sol >= 0.22 && sol <= 0.65) {
+    darkness = 0;
+  } else if (sol > 0.65 && sol <= 0.78) {
+    const t = (sol - 0.65) / 0.13;
+    darkness = t * 0.76;
+    ambR = Math.round(28 * (1 - t) + 4 * t);
+    ambG = Math.round(12 * (1 - t) + 6 * t);
+    ambB = Math.round(24 * (1 - t) + 24 * t);
+  } else if (sol > 0.78 && sol <= 0.95) {
+    darkness = 0.8;
+    ambR = 4;
+    ambG = 6;
+    ambB = 22;
+  } else {
+    const t = sol > 0.95 ? (sol - 0.95) / 0.27 : (sol + 0.05) / 0.27;
+    darkness = (1 - t) * 0.76;
+    ambR = Math.round(32 * t + 6 * (1 - t));
+    ambG = Math.round(18 * t + 8 * (1 - t));
+    ambB = Math.round(8 * t + 22 * (1 - t));
+  }
+
+  if (darkness > 0.04) {
+    if (!lightCanvasRef.current) {
+      lightCanvasRef.current = document.createElement('canvas');
+    }
+    const lc = lightCanvasRef.current;
+    if (lc.width !== canvas.width || lc.height !== canvas.height) {
+      lc.width = canvas.width;
+      lc.height = canvas.height;
+    }
+    const lCtx = lc.getContext('2d');
+    if (lCtx) {
+      lCtx.clearRect(0, 0, lc.width, lc.height);
+      lCtx.fillStyle = `rgba(${ambR}, ${ambG}, ${ambB}, ${darkness})`;
+      lCtx.fillRect(0, 0, lc.width, lc.height);
+
+      lCtx.globalCompositeOperation = 'destination-out';
+
+      const playerScreenX = viewCenterW + (player.x - camRenderX) * cameraScale;
+      const playerScreenY = viewCenterH + (player.y - 14 - camRenderY) * cameraScale;
+      const coneRadius = 150 * (cameraScale / 3);
+      let coneAngle = Math.PI / 2;
+      if (player.facing === 'up') coneAngle = -Math.PI / 2;
+      else if (player.facing === 'left') coneAngle = Math.PI;
+      else if (player.facing === 'right') coneAngle = 0;
+
+      const pGrad = lCtx.createRadialGradient(playerScreenX, playerScreenY, 6, playerScreenX, playerScreenY, coneRadius);
+      pGrad.addColorStop(0, 'rgba(0, 0, 0, 0.95)');
+      pGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.85)');
+      pGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+      lCtx.fillStyle = pGrad;
+      lCtx.beginPath();
+      lCtx.moveTo(playerScreenX, playerScreenY);
+      lCtx.arc(playerScreenX, playerScreenY, coneRadius, coneAngle - 0.58, coneAngle + 0.58);
+      lCtx.closePath();
+      lCtx.fill();
+
+      const bodyGrad = lCtx.createRadialGradient(playerScreenX, playerScreenY, 2, playerScreenX, playerScreenY, 46);
+      bodyGrad.addColorStop(0, 'rgba(0, 0, 0, 0.9)');
+      bodyGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      lCtx.fillStyle = bodyGrad;
+      lCtx.beginPath();
+      lCtx.arc(playerScreenX, playerScreenY, 46, 0, Math.PI * 2);
+      lCtx.fill();
+
+      const novaScreenX = viewCenterW + (nova.x - camRenderX) * cameraScale;
+      const novaScreenY = viewCenterH + (nova.y - 10 - camRenderY) * cameraScale;
+      const novaGrad = lCtx.createRadialGradient(novaScreenX, novaScreenY, 4, novaScreenX, novaScreenY, 70);
+      novaGrad.addColorStop(0, 'rgba(0, 0, 0, 0.9)');
+      novaGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      lCtx.fillStyle = novaGrad;
+      lCtx.beginPath();
+      lCtx.arc(novaScreenX, novaScreenY, 70, 0, Math.PI * 2);
+      lCtx.fill();
+
+      const shipScreenX = viewCenterW + (ship.x - camRenderX) * cameraScale;
+      const shipScreenY = viewCenterH + (ship.y - 20 - camRenderY) * cameraScale;
+      const shipGrad = lCtx.createRadialGradient(shipScreenX, shipScreenY, 15, shipScreenX, shipScreenY, 125);
+      shipGrad.addColorStop(0, 'rgba(0, 0, 0, 0.95)');
+      shipGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.7)');
+      shipGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      lCtx.fillStyle = shipGrad;
+      lCtx.beginPath();
+      lCtx.arc(shipScreenX, shipScreenY, 125, 0, Math.PI * 2);
+      lCtx.fill();
+
+      for (let i = 0; i < equipmentList.length; i++) {
+        const eq = equipmentList[i];
+        const eqScreenX = viewCenterW + (eq.worldX - camRenderX) * cameraScale;
+        const eqScreenY = viewCenterH + (eq.worldY - 18 - camRenderY) * cameraScale;
+        if (eqScreenX >= -70 && eqScreenX <= canvas.width + 70 && eqScreenY >= -70 && eqScreenY <= canvas.height + 70) {
+          const eqGrad = lCtx.createRadialGradient(eqScreenX, eqScreenY, 6, eqScreenX, eqScreenY, 70);
+          eqGrad.addColorStop(0, 'rgba(0, 0, 0, 0.88)');
+          eqGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          lCtx.fillStyle = eqGrad;
+          lCtx.beginPath();
+          lCtx.arc(eqScreenX, eqScreenY, 70, 0, Math.PI * 2);
+          lCtx.fill();
+        }
+      }
+
+      const samples = samplesListRef.current;
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        if (collectedSamplesRef.current.includes(s.id)) continue;
+        const sScreenX = viewCenterW + (s.worldX - camRenderX) * cameraScale;
+        const sScreenY = viewCenterH + (s.worldY - 8 - camRenderY) * cameraScale;
+        if (sScreenX >= -40 && sScreenX <= canvas.width + 40 && sScreenY >= -40 && sScreenY <= canvas.height + 40) {
+          const sGrad = lCtx.createRadialGradient(sScreenX, sScreenY, 4, sScreenX, sScreenY, 40);
+          sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.82)');
+          sGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          lCtx.fillStyle = sGrad;
+          lCtx.beginPath();
+          lCtx.arc(sScreenX, sScreenY, 40, 0, Math.PI * 2);
+          lCtx.fill();
+        }
+      }
+
+      ctx.drawImage(lc, 0, 0);
+    }
+  }
+
+  // ==========================================
+  // PASS 3b: SONAR RADAR EXPANDING WAVE
+  // ==========================================
+  if (sonarWaveRef.current && sonarWaveRef.current.active) {
+    const sw = sonarWaveRef.current;
+    const swScreenX = viewCenterW + (sw.x - camRenderX) * cameraScale;
+    const swScreenY = viewCenterH + (sw.y - camRenderY) * cameraScale;
+    const progress = sw.radius / sw.maxRadius;
+    const waveAlpha = Math.max(0, 1 - progress);
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(34, 211, 238, ${waveAlpha * 0.85})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(swScreenX, swScreenY, sw.radius * cameraScale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (sw.radius > 35) {
+      ctx.strokeStyle = `rgba(56, 189, 248, ${waveAlpha * 0.45})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(swScreenX, swScreenY, (sw.radius - 25) * cameraScale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ==========================================
+  // PASS 4: HOLOGRAPHIC DIRECTIONAL COMPASS VECTORS
+  // ==========================================
+  if (compassTimerRef.current > 0) {
+    const uncompleted = equipmentList.filter((e) => !completedRef.current.includes(e.def.id));
+    const margin = 55;
+
+    interface EdgePointerItem {
+      borderX: number;
+      borderY: number;
+      angle: number;
+      distTiles: number;
+      labelText?: string;
+      labelW?: number;
+      labelH?: number;
+      labelX?: number;
+      labelY?: number;
+    }
+
+    const offscreenPointers: EdgePointerItem[] = [];
+    ctx.font = 'bold 9px monospace';
+
+    for (let i = 0; i < uncompleted.length; i++) {
+      const eq = uncompleted[i];
+      const dx = (eq.worldX - camRenderX) * cameraScale;
+      const dy = (eq.worldY - camRenderY) * cameraScale;
+      const distTiles = Math.round(Math.hypot(player.x - eq.worldX, player.y - eq.worldY) / 16);
+
+      const screenTargetX = viewCenterW + dx;
+      const screenTargetY = viewCenterH + dy;
+      const isOffscreen =
+        screenTargetX < margin ||
+        screenTargetX > canvas.width - margin ||
+        screenTargetY < margin ||
+        screenTargetY > canvas.height - margin;
+
+      if (isOffscreen) {
+        const angle = Math.atan2(dy, dx);
+        const borderX = Math.max(margin, Math.min(canvas.width - margin, viewCenterW + Math.cos(angle) * (viewCenterW - margin)));
+        const borderY = Math.max(margin, Math.min(canvas.height - margin, viewCenterH + Math.sin(angle) * (viewCenterH - margin)));
+
+        const item: EdgePointerItem = { borderX, borderY, angle, distTiles };
+
+        if (distTiles <= 150) {
+          const shortName = eq.def.name.split('(')[0].trim();
+          const labelText = `${shortName} [${distTiles}m]`;
+          const labelW = ctx.measureText(labelText).width;
+          const labelH = 12;
+
+          const inwardDist = 20;
+          const inwardX = borderX - Math.cos(angle) * inwardDist;
+          const inwardY = borderY - Math.sin(angle) * inwardDist;
+          item.labelText = labelText;
+          item.labelW = labelW;
+          item.labelH = labelH;
+          item.labelX = Math.max(labelW / 2 + 10, Math.min(canvas.width - labelW / 2 - 10, inwardX));
+          item.labelY = Math.max(22, Math.min(canvas.height - 16, inwardY));
+        }
+
+        offscreenPointers.push(item);
+      } else {
+        ctx.save();
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.5;
+        const bPulse = (Math.sin(time * 0.01) + 1) * 3;
+        ctx.strokeRect(screenTargetX - 22 - bPulse, screenTargetY - 26 - bPulse, 44 + bPulse * 2, 44 + bPulse * 2);
+        ctx.restore();
+      }
+    }
+
+    const labeledItems = offscreenPointers.filter(
+      (p) => p.labelText && p.labelX !== undefined && p.labelY !== undefined,
+    );
+    for (let pass = 0; pass < 3; pass++) {
+      for (let a = 0; a < labeledItems.length; a++) {
+        for (let b = a + 1; b < labeledItems.length; b++) {
+          const pA = labeledItems[a];
+          const pB = labeledItems[b];
+          const overlapX = Math.abs(pA.labelX! - pB.labelX!) < (pA.labelW! + pB.labelW!) / 2 + 6;
+          const overlapY = Math.abs(pA.labelY! - pB.labelY!) < (pA.labelH! + pB.labelH!) / 2 + 2;
+
+          if (overlapX && overlapY) {
+            const reqSeparation = (pA.labelH! + pB.labelH!) / 2 + 2;
+            if (pA.labelY! <= pB.labelY!) {
+              pA.labelY = Math.max(20, pA.labelY! - reqSeparation / 2);
+              pB.labelY = Math.min(canvas.height - 12, pB.labelY! + reqSeparation / 2);
+            } else {
+              pB.labelY = Math.max(20, pB.labelY! - reqSeparation / 2);
+              pA.labelY = Math.min(canvas.height - 12, pA.labelY! + reqSeparation / 2);
+            }
+          }
+        }
+      }
+    }
+
+    lastCompassPointersRef.current = labeledItems.map((item) => ({
+      labelText: item.labelText,
+      x: item.labelX,
+      y: item.labelY,
+      w: item.labelW,
+      h: item.labelH,
+      distTiles: item.distTiles,
+    }));
+
+    for (const p of offscreenPointers) {
+      ctx.save();
+      ctx.translate(p.borderX, p.borderY);
+      ctx.rotate(p.angle);
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-6, -7);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-6, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const p of labeledItems) {
+      if (p.labelText && p.labelX !== undefined && p.labelY !== undefined && p.labelW !== undefined) {
+        ctx.save();
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+        ctx.strokeStyle = 'rgba(6, 182, 212, 0.4)';
+        ctx.lineWidth = 1;
+        const bgW = p.labelW + 8;
+        const bgH = 13;
+        ctx.fillRect(p.labelX - bgW / 2, p.labelY - 9, bgW, bgH);
+        ctx.strokeRect(p.labelX - bgW / 2, p.labelY - 9, bgW, bgH);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillText(p.labelText, p.labelX, p.labelY + 1);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Reveal fog of war around player
+  const minimapLvl =
+    typeof upgradesRef.current.minimap === 'number'
+      ? upgradesRef.current.minimap
+      : upgradesRef.current.minimap
+        ? 1
+        : 0;
+  const currentReveal =
+    minimapLvl === 0
+      ? REVEAL_RADIUS_TILES
+      : GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[minimapLvl] ?? REVEAL_RADIUS_TILES;
+  fogRef.current.revealArea(currentTileX, currentTileY, currentReveal);
+
+  // Render Sonar Sample Glints
+  if (sampleGlintTimerRef.current > 0) {
+    const samples = samplesListRef.current;
+    const scanLvl =
+      typeof upgradesRef.current.scan === 'number'
+        ? upgradesRef.current.scan
+        : upgradesRef.current.scan
+          ? 1
+          : 0;
+    const currentScanRadius = GAME_CONSTANTS.SONAR.RADIUS_PX[scanLvl] ?? GAME_CONSTANTS.SONAR.RADIUS_PX[0];
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      if (collectedSamplesRef.current.includes(s.id)) continue;
+      if (Math.hypot(player.x - s.worldX, player.y - s.worldY) <= currentScanRadius) {
+        const sx = viewCenterW + (s.worldX - camRenderX) * cameraScale;
+        const sy = viewCenterH + (s.worldY - 8 - camRenderY) * cameraScale;
+        const shimmer = (Math.sin(time * 0.015 + i * 2) + 1) * 0.5;
+
+        ctx.save();
+        const grad = ctx.createRadialGradient(sx, sy, 2, sx, sy, 22 * (cameraScale / 3));
+        grad.addColorStop(0, `rgba(34, 211, 238, ${0.9 * shimmer})`);
+        grad.addColorStop(0.5, `rgba(56, 189, 248, ${0.4 * shimmer})`);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 22 * (cameraScale / 3), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        const arm = (8 + shimmer * 4) * (cameraScale / 3);
+        ctx.beginPath();
+        ctx.moveTo(sx - arm, sy);
+        ctx.lineTo(sx + arm, sy);
+        ctx.moveTo(sx, sy - arm);
+        ctx.lineTo(sx, sy + arm);
+        ctx.stroke();
+
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = '#22d3ee';
+        ctx.textAlign = 'center';
+        const catLabel = (s.def.category === 'fossil' ? 'Mineral' : s.def.category).toUpperCase();
+        ctx.fillText(`★ ${catLabel}`, sx, sy - 14);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Render HUD Circular Minimap
+  if (minimapCanvasRef.current) {
+    const mCtx = minimapCanvasRef.current.getContext('2d');
+    if (mCtx) {
+      minimapRendererRef.current.renderHudMinimap(
+        mCtx,
+        world,
+        fogRef.current,
+        player.x,
+        player.y,
+        player.facing,
+        ship.x,
+        ship.y,
+        equipmentList,
+        completedRef.current,
+        time,
+        samplesListRef.current,
+        collectedSamplesRef.current,
+        sampleGlintTimerRef.current > 0,
+        landmarksListRef.current,
+        discoveredLandmarksRef.current,
+      );
+    }
+  }
+
+  // Render Enlarged Full Map Overlay if open
+  if (isMapOpenRef.current && overlayCanvasRef.current) {
+    const oCtx = overlayCanvasRef.current.getContext('2d');
+    if (oCtx) {
+      minimapRendererRef.current.renderOverlayMap(
+        oCtx,
+        world,
+        fogRef.current,
+        player.x,
+        player.y,
+        player.facing,
+        ship.x,
+        ship.y,
+        equipmentList,
+        completedRef.current,
+        time,
+        samplesListRef.current,
+        collectedSamplesRef.current,
+        sampleGlintTimerRef.current > 0,
+        landmarksListRef.current,
+        discoveredLandmarksRef.current,
+      );
+    }
+  }
+
+  // Update Nova speech bubble position smoothly
+  if (novaBubbleElementRef.current) {
+    const nx = viewCenterW + (nova.x - camRenderX) * cameraScale;
+    const ny = viewCenterH + (nova.y - 24 - camRenderY) * cameraScale;
+    novaBubbleElementRef.current.style.transform = `translate3d(${Math.round(nx)}px, ${Math.round(ny)}px, 0)`;
+  }
+
+  if (showDebug) {
+    setDebugInfo({
+      fps: currentFps,
+      seed,
+      tileX: currentTileX,
+      tileY: currentTileY,
+      biome: biomeType,
+      chunksLoaded: (maxCx - minCx + 1) * (maxCy - minCy + 1),
+      playerFacing: player.facing,
+      playerSprite: debugSpritesRef.current.playerSprite,
+      novaFacing: nova.facing,
+      novaSprite: debugSpritesRef.current.novaSprite,
+      heldKeysList: Array.from(heldKeysRef.current).join(', ') || 'none',
+      exploredTiles: fogRef.current.getExploredTilesCount(),
+      exploredChunks: fogRef.current.getExploredChunksCount(),
+      viewRadius: MINIMAP_VIEW_RADIUS,
+      revealRadius: REVEAL_RADIUS_TILES,
+    });
+  }
+}

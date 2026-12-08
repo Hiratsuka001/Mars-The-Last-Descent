@@ -1,0 +1,838 @@
+import type React from 'react';
+import { GAME_CONSTANTS } from '../../data/gameFacts';
+import { pushNovaEvent } from '../../data/novaContext';
+import { sound } from '../../systems/audio';
+import { isReduceMotionEnabled } from '../../systems/saveManager';
+import { readMovementVector, type TouchDirectionalState } from '../../systems/useDirectionalInput';
+import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
+import type { WorldChunkManager } from '../../world/chunk';
+import type { CollisionSystem } from '../../world/collision';
+import type { PlacedEquipment, PlacedLandmark, PlacedSample } from '../../world/placement';
+import type { PlayerUpgrades } from '../../systems/saveManager';
+import type {
+  FootprintDecal,
+  SolTimeDisplay,
+  WorldNovaDialogue,
+  WorldNovaState,
+  WorldParticle,
+  WorldPlayerState,
+  WorldShipPosition,
+} from './worldTypes';
+
+export interface WorldUpdateParams {
+  dt: number;
+  time: number;
+  player: WorldPlayerState;
+  nova: WorldNovaState;
+  camera: { x: number; y: number };
+  ship: WorldShipPosition;
+  world: WorldChunkManager;
+  collision: CollisionSystem;
+  equipmentList: PlacedEquipment[];
+  isPaused: boolean;
+  isLaunching: boolean;
+  showEnding: boolean;
+  heldKeysRef: React.MutableRefObject<Set<string>>;
+  touchStateRef: React.MutableRefObject<TouchDirectionalState>;
+  upgradesRef: React.MutableRefObject<PlayerUpgrades>;
+  sprintEnergyRef: React.MutableRefObject<number>;
+  isSprintingRef: React.MutableRefObject<boolean>;
+  boostSoundCooldownRef: React.MutableRefObject<number>;
+  moraleBoostTimerRef: React.MutableRefObject<number>;
+  footprintsRef: React.MutableRefObject<FootprintDecal[]>;
+  particlesRef: React.MutableRefObject<WorldParticle[]>;
+  novaTrotTargetRef: React.MutableRefObject<{ x: number; y: number; timer: number } | null>;
+  novaBubbleTimerRef: React.MutableRefObject<number>;
+  sampleBubbleCooldownRef: React.MutableRefObject<number>;
+  generalBubbleCooldownRef: React.MutableRefObject<number>;
+  sampleGlintTimerRef: React.MutableRefObject<number>;
+  lastPlayerTileRef: React.MutableRefObject<{ x: number; y: number } | null>;
+  visitedBiomesRef: React.MutableRefObject<Set<string>>;
+  approachedWrecksRef: React.MutableRefObject<Set<string>>;
+  novaDialogueRef: React.MutableRefObject<WorldNovaDialogue | null>;
+  samplesListRef: React.MutableRefObject<PlacedSample[]>;
+  collectedSamplesRef: React.MutableRefObject<string[]>;
+  landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
+  discoveredLandmarksRef: React.MutableRefObject<string[]>;
+  soundedLandmarksRef: React.MutableRefObject<string[]>;
+  completedRef: React.MutableRefObject<string[]>;
+  researchPointsRef: React.MutableRefObject<number>;
+  playTimeRef: React.MutableRefObject<number>;
+  nearbyEquipmentRef: React.MutableRefObject<PlacedEquipment | null>;
+  isNearShipRef: React.MutableRefObject<boolean>;
+  nearbySampleRef: React.MutableRefObject<PlacedSample | null>;
+  canProbeCanyonRef: React.MutableRefObject<boolean>;
+  solTimeRef: React.MutableRefObject<number>;
+  sonarCooldownRef: React.MutableRefObject<number>;
+  compassTimerRef: React.MutableRefObject<number>;
+  sonarWaveRef: React.MutableRefObject<{
+    active: boolean;
+    x: number;
+    y: number;
+    radius: number;
+    maxRadius: number;
+  } | null>;
+  cameraShakeRef: React.MutableRefObject<{ time: number; duration: number; intensity: number }>;
+  setSprintEnergy: (v: number) => void;
+  setNovaBubble: (v: { text: string; mood?: string } | null) => void;
+  setDiscoveredLandmarkIds: (v: string[]) => void;
+  setResearchPoints: (v: number) => void;
+  setLandmarkToast: (v: { name: string; fact: string } | null) => void;
+  setNearbyEquipment: (v: PlacedEquipment | null) => void;
+  setIsNearShip: (v: boolean) => void;
+  setNearbySample: (v: PlacedSample | null) => void;
+  setCanProbeCanyon: (v: boolean) => void;
+  setSolTimeDisplay: (v: SolTimeDisplay) => void;
+  setSonarCooldown: (v: number) => void;
+  triggerCameraShake: (intensity?: number, duration?: number) => void;
+  triggerAutoSave: (force?: boolean) => void;
+  triggerEquipmentInteract: (eq: PlacedEquipment) => void;
+  triggerShipInteract: () => void;
+  triggerSampleCollect: (s: PlacedSample) => void;
+  triggerCanyonProbe: () => void;
+  triggerSonarScan: () => void;
+}
+
+export interface WorldUpdateResult {
+  currentTileX: number;
+  currentTileY: number;
+  biomeType: string;
+  camRenderX: number;
+  camRenderY: number;
+  nearestActive: PlacedEquipment | null;
+}
+
+export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
+  const {
+    dt,
+    time,
+    player,
+    nova,
+    camera,
+    ship,
+    world,
+    collision,
+    equipmentList,
+    isPaused,
+    isLaunching,
+    showEnding,
+    heldKeysRef,
+    touchStateRef,
+    upgradesRef,
+    sprintEnergyRef,
+    isSprintingRef,
+    boostSoundCooldownRef,
+    moraleBoostTimerRef,
+    footprintsRef,
+    particlesRef,
+    novaTrotTargetRef,
+    novaBubbleTimerRef,
+    sampleBubbleCooldownRef,
+    generalBubbleCooldownRef,
+    sampleGlintTimerRef,
+    lastPlayerTileRef,
+    visitedBiomesRef,
+    approachedWrecksRef,
+    novaDialogueRef,
+    samplesListRef,
+    collectedSamplesRef,
+    landmarksListRef,
+    discoveredLandmarksRef,
+    soundedLandmarksRef,
+    completedRef,
+    researchPointsRef,
+    playTimeRef,
+    nearbyEquipmentRef,
+    isNearShipRef,
+    nearbySampleRef,
+    canProbeCanyonRef,
+    solTimeRef,
+    sonarCooldownRef,
+    compassTimerRef,
+    sonarWaveRef,
+    cameraShakeRef,
+    setSprintEnergy,
+    setNovaBubble,
+    setDiscoveredLandmarkIds,
+    setResearchPoints,
+    setLandmarkToast,
+    setNearbyEquipment,
+    setIsNearShip,
+    setNearbySample,
+    setCanProbeCanyon,
+    setSolTimeDisplay,
+    setSonarCooldown,
+    triggerCameraShake,
+    triggerAutoSave,
+    triggerEquipmentInteract,
+    triggerShipInteract,
+    triggerSampleCollect,
+    triggerCanyonProbe,
+    triggerSonarScan,
+  } = params;
+
+  const isMobileDevice = isCoarseOrMobileDevice();
+
+  // ==========================================
+  // 1. INPUT & PLAYER MOVEMENT
+  // ==========================================
+  let inputX = 0;
+  let inputY = 0;
+  if (!isPaused) {
+    ({ inputX, inputY } = readMovementVector(heldKeysRef.current, touchStateRef.current));
+  }
+
+  const isMoving = inputX !== 0 || inputY !== 0;
+  player.isMoving = isMoving;
+
+  if (inputY > 0) player.facing = 'down';
+  else if (inputY < 0) player.facing = 'up';
+  else if (inputX < 0) player.facing = 'left';
+  else if (inputX > 0) player.facing = 'right';
+
+  const currentTileX = Math.floor(player.x / 16);
+  const currentTileY = Math.floor(player.y / 16);
+  const biomeType = world.getTileBiome(currentTileX, currentTileY);
+
+  // Check Sprint / Thruster Boost
+  const keys = heldKeysRef.current;
+  const touch = touchStateRef.current;
+  const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.boost) && isMoving;
+  let isSprinting = false;
+
+  if (wantsSprint && sprintEnergyRef.current > GAME_CONSTANTS.SPRINT.MIN_TO_START) {
+    isSprinting = true;
+    const jetpackLvl =
+      typeof upgradesRef.current.jetpack === 'number'
+        ? upgradesRef.current.jetpack
+        : upgradesRef.current.jetpack
+          ? 1
+          : 0;
+    const drainRate = GAME_CONSTANTS.SPRINT.DRAIN_PER_S[jetpackLvl] ?? GAME_CONSTANTS.SPRINT.DRAIN_PER_S[0];
+    sprintEnergyRef.current = Math.max(0, sprintEnergyRef.current - dt * drainRate);
+  } else {
+    sprintEnergyRef.current = Math.min(
+      GAME_CONSTANTS.SPRINT.MAX,
+      sprintEnergyRef.current + dt * GAME_CONSTANTS.SPRINT.REGEN_PER_S,
+    );
+  }
+  isSprintingRef.current = isSprinting;
+  setSprintEnergy(Math.round(sprintEnergyRef.current));
+
+  // Morale boost from Petting NOVA
+  if (moraleBoostTimerRef.current > 0) {
+    moraleBoostTimerRef.current = Math.max(0, moraleBoostTimerRef.current - dt);
+  }
+  const moraleMult = moraleBoostTimerRef.current > 0 ? GAME_CONSTANTS.PET.SPEED_MULT : 1.0;
+  const sprintMult = isSprinting ? GAME_CONSTANTS.SPRINT_MULT : 1.0;
+  const biomeMult = GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
+  const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult;
+
+  if (isMoving && !isPaused) {
+    const length = Math.hypot(inputX, inputY) || 1;
+    const vx = (inputX / length) * baseSpeed * dt;
+    const vy = (inputY / length) * baseSpeed * dt;
+
+    const moveResult = collision.resolveMovement(player.x, player.y, vx, vy, 6, 4);
+    player.x = moveResult.x;
+    player.y = moveResult.y;
+
+    if (isSprinting) {
+      boostSoundCooldownRef.current -= dt;
+      if (boostSoundCooldownRef.current <= 0) {
+        sound.playJetpackBoost();
+        boostSoundCooldownRef.current = 0.28;
+      }
+
+      const fx = player.facing === 'left' ? player.x + 8 : player.facing === 'right' ? player.x - 8 : player.x;
+      const fy = player.facing === 'up' ? player.y + 2 : player.y - 14;
+      particlesRef.current.push({
+        x: fx + (Math.random() - 0.5) * 6,
+        y: fy + (Math.random() - 0.5) * 4,
+        vx: (Math.random() - 0.5) * 20,
+        vy: Math.random() * 20 + 10,
+        alpha: 0.9,
+        size: 2.5,
+        color: Math.random() > 0.4 ? '#38bdf8' : '#f97316',
+        life: 0,
+        maxLife: 0.25,
+        shape: 'spark',
+      });
+
+      if (Math.random() < 0.65) {
+        const currentDustPuffs = isMobileDevice ? particlesRef.current.filter((p) => p.shape === 'circle').length : 0;
+        if (!isMobileDevice || currentDustPuffs < 8) {
+          const dustColor =
+            biomeType === 'snow'
+              ? 'rgba(226, 232, 240, 0.65)'
+              : biomeType === 'desert'
+                ? 'rgba(217, 119, 6, 0.65)'
+                : biomeType === 'grassland'
+                  ? 'rgba(180, 83, 9, 0.55)'
+                  : 'rgba(194, 65, 12, 0.65)';
+          const puffAngle = Math.random() * Math.PI * 2;
+          const puffSpeed = 10 + Math.random() * 22;
+          particlesRef.current.push({
+            x: player.x + (Math.random() - 0.5) * 8,
+            y: player.y + 2 + (Math.random() - 0.5) * 4,
+            vx: Math.cos(puffAngle) * puffSpeed,
+            vy: Math.sin(puffAngle) * puffSpeed * 0.4 - 3,
+            alpha: 0.65,
+            size: 2.2 + Math.random() * 1.8,
+            color: dustColor,
+            life: 0,
+            maxLife: 0.35 + Math.random() * 0.25,
+            shape: 'circle',
+          });
+        }
+      }
+    }
+
+    player.walkFrame += dt * (isSprinting ? 12 : 8);
+    player.stepTimer += dt;
+    const stepInterval = isSprinting ? 0.22 : 0.35;
+
+    if (player.stepTimer >= stepInterval) {
+      player.stepTimer = 0;
+      const distToShip = Math.hypot(player.x - ship.x, player.y - ship.y);
+      if (distToShip < 36) {
+        sound.playFootstep('metal');
+      } else if (biomeType === 'desert') {
+        sound.playFootstep('sand');
+      } else if (biomeType === 'snow') {
+        sound.playFootstep('snow');
+      } else if (biomeType === 'grassland') {
+        sound.playFootstep('grass');
+      } else {
+        sound.playFootstep('regolith');
+      }
+
+      if (biomeType !== 'water') {
+        const fpColor =
+          biomeType === 'snow'
+            ? 'rgba(148, 163, 184, 0.45)'
+            : biomeType === 'desert'
+              ? 'rgba(180, 83, 9, 0.35)'
+              : biomeType === 'grassland'
+                ? 'rgba(113, 41, 13, 0.42)'
+                : 'rgba(124, 45, 18, 0.4)';
+        footprintsRef.current.push({
+          x: player.x,
+          y: player.y,
+          angle:
+            player.facing === 'right'
+              ? 0
+              : player.facing === 'down'
+                ? Math.PI / 2
+                : player.facing === 'left'
+                  ? Math.PI
+                  : -Math.PI / 2,
+          alpha: 0.6,
+          type: 'boot',
+          color: fpColor,
+          lifetime: 4.0,
+          maxLifetime: 4.0,
+        });
+        const maxFp = isMobileDevice ? 12 : 200;
+        while (footprintsRef.current.length > maxFp) {
+          footprintsRef.current.shift();
+        }
+      }
+    }
+
+    const lastTrail = nova.trail[nova.trail.length - 1];
+    if (!lastTrail || Math.hypot(player.x - lastTrail.x, player.y - lastTrail.y) > 4) {
+      nova.trail.push({ x: player.x, y: player.y, facing: player.facing });
+      if (nova.trail.length > 30) {
+        nova.trail.shift();
+      }
+    }
+  }
+
+  if (!isPaused && !isLaunching && !showEnding) {
+    sound.startBiomeWind(biomeType);
+  }
+
+  const currentCx = Math.floor(currentTileX / 32);
+  const currentCy = Math.floor(currentTileY / 32);
+  world.cleanupDistantChunks(currentCx, currentCy, 4);
+
+  // ==========================================
+  // 2. NOVA COMPANION FOLLOWING LOGIC
+  // ==========================================
+  const distToPlayer = Math.hypot(player.x - nova.x, player.y - nova.y);
+
+  if (player.isMoving) {
+    const lastPoint = nova.trail[nova.trail.length - 1];
+    if (!lastPoint || Math.hypot(player.x - lastPoint.x, player.y - lastPoint.y) >= 6) {
+      nova.trail.push({ x: player.x, y: player.y, facing: player.facing });
+      if (nova.trail.length > 25) {
+        nova.trail.shift();
+      }
+    }
+  }
+
+  const FOLLOW_START_DIST = 28;
+  const FOLLOW_STOP_DIST = 18;
+
+  if (!isPaused) {
+    if (distToPlayer > 120) {
+      nova.x = player.x - 20;
+      nova.y = player.y;
+      nova.trail = [{ x: nova.x, y: nova.y, facing: player.facing }];
+      nova.isMoving = false;
+    } else if (nova.isMoving ? distToPlayer > FOLLOW_STOP_DIST : distToPlayer > FOLLOW_START_DIST) {
+      nova.isMoving = true;
+
+      while (nova.trail.length > 1 && Math.hypot(nova.trail[0].x - nova.x, nova.trail[0].y - nova.y) < 6) {
+        nova.trail.shift();
+      }
+
+      const target = nova.trail.length > 0 ? nova.trail[0] : player;
+      const tdx = target.x - nova.x;
+      const tdy = target.y - nova.y;
+      const tDist = Math.hypot(tdx, tdy);
+
+      if (tDist > 0.5) {
+        const followSpeed = distToPlayer > 50 ? 95 : 78;
+        const step = Math.min(tDist, followSpeed * dt);
+        nova.x += (tdx / tDist) * step;
+        nova.y += (tdy / tDist) * step;
+
+        const absX = Math.abs(tdx);
+        const absY = Math.abs(tdy);
+        const isHoriz = nova.facing === 'left' || nova.facing === 'right';
+
+        if (isHoriz) {
+          if (absY > absX * 1.35 && absY > 1.5) {
+            nova.facing = tdy > 0 ? 'down' : 'up';
+          } else if (absX > 0.5) {
+            nova.facing = tdx > 0 ? 'right' : 'left';
+          }
+        } else {
+          if (absX > absY * 1.35 && absX > 1.5) {
+            nova.facing = tdx > 0 ? 'right' : 'left';
+          } else if (absY > 0.5) {
+            nova.facing = tdy > 0 ? 'down' : 'up';
+          }
+        }
+
+        nova.walkFrame += dt * 6.5;
+
+        if (Math.random() < 0.22 && biomeType !== 'water') {
+          const fpColor =
+            biomeType === 'snow'
+              ? 'rgba(148, 163, 184, 0.35)'
+              : biomeType === 'desert'
+                ? 'rgba(180, 83, 9, 0.28)'
+                : biomeType === 'grassland'
+                  ? 'rgba(113, 41, 13, 0.32)'
+                  : 'rgba(124, 45, 18, 0.3)';
+          footprintsRef.current.push({
+            x: nova.x,
+            y: nova.y,
+            angle: 0,
+            alpha: 0.45,
+            type: 'paw',
+            color: fpColor,
+            lifetime: 4.0,
+            maxLifetime: 4.0,
+          });
+          const maxFp = isMobileDevice ? 12 : 200;
+          while (footprintsRef.current.length > maxFp) {
+            footprintsRef.current.shift();
+          }
+        }
+      }
+    } else {
+      nova.isMoving = false;
+      nova.walkFrame = 0;
+      if (nova.trail.length > 2) {
+        nova.trail = nova.trail.slice(-2);
+      }
+
+      if (novaTrotTargetRef.current && novaTrotTargetRef.current.timer > 0) {
+        const trot = novaTrotTargetRef.current;
+        trot.timer -= dt;
+        const tdx = trot.x - nova.x;
+        const tdy = trot.y - nova.y;
+        const tDist = Math.hypot(tdx, tdy);
+        if (tDist > 2) {
+          nova.isMoving = true;
+          nova.walkFrame += dt * 6.0;
+          nova.x += (tdx / tDist) * Math.min(tDist, 35 * dt);
+          nova.y += (tdy / tDist) * Math.min(tDist, 35 * dt);
+          const absX = Math.abs(tdx);
+          const absY = Math.abs(tdy);
+          if (absX > absY * 1.3) {
+            nova.facing = tdx > 0 ? 'right' : 'left';
+          } else if (absY > absX * 1.3) {
+            nova.facing = tdy > 0 ? 'down' : 'up';
+          }
+        } else {
+          novaTrotTargetRef.current = null;
+        }
+      }
+    }
+  }
+
+  // Decrement bubble and cooldown timers
+  if (novaBubbleTimerRef.current > 0 && !novaDialogueRef.current) {
+    novaBubbleTimerRef.current -= dt;
+    if (novaBubbleTimerRef.current <= 0) {
+      setNovaBubble(null);
+    }
+  }
+  if (sampleBubbleCooldownRef.current > 0 && !novaDialogueRef.current) sampleBubbleCooldownRef.current -= dt;
+  if (generalBubbleCooldownRef.current > 0 && !novaDialogueRef.current) generalBubbleCooldownRef.current -= dt;
+  if (sampleGlintTimerRef.current > 0) sampleGlintTimerRef.current -= dt;
+
+  // Clear pending biome-comment bubble on large teleport / jump
+  if (lastPlayerTileRef.current) {
+    const dTilesX = Math.abs(currentTileX - lastPlayerTileRef.current.x);
+    const dTilesY = Math.abs(currentTileY - lastPlayerTileRef.current.y);
+    if (dTilesX > 10 || dTilesY > 10) {
+      setNovaBubble(null);
+      novaBubbleTimerRef.current = 0;
+    }
+  }
+  lastPlayerTileRef.current = { x: currentTileX, y: currentTileY };
+
+  // Nova trot toward nearby uncollected sample
+  if (sampleBubbleCooldownRef.current <= 0 && !isPaused && !novaDialogueRef.current) {
+    const samples = samplesListRef.current;
+    let nearSample: PlacedSample | null = null;
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      if (collectedSamplesRef.current.includes(s.id)) continue;
+      if (Math.hypot(player.x - s.worldX, player.y - s.worldY) <= 320) {
+        nearSample = s;
+        break;
+      }
+    }
+    if (nearSample) {
+      const angle = Math.atan2(nearSample.worldY - nova.y, nearSample.worldX - nova.x);
+      novaTrotTargetRef.current = {
+        x: nova.x + Math.cos(angle) * 36,
+        y: nova.y + Math.sin(angle) * 36,
+        timer: 1.5,
+      };
+      setNovaBubble({
+        text: '? Chirp! Mineral glint detected nearby...',
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 4.0;
+      sampleBubbleCooldownRef.current = 25.0;
+      generalBubbleCooldownRef.current = 15.0;
+      sound.playHover();
+    }
+  }
+
+  // One-line comment on entering a new biome
+  if (!visitedBiomesRef.current.has(biomeType)) {
+    visitedBiomesRef.current.add(biomeType);
+    if (visitedBiomesRef.current.size > 1 && generalBubbleCooldownRef.current <= 0) {
+      const biomeMsgs: Record<string, string> = {
+        desert: 'Vast dunes detected. Sand might slow our stride.',
+        snow: 'Subsurface polar frost detected. Extreme cold ahead!',
+        grassland: "Grass? Real Mars has none! Our game's a bit pretend.",
+        rocky: 'Regolith plains detected. High concentration of minerals.',
+      };
+      const msg = biomeMsgs[biomeType];
+      if (msg) {
+        setNovaBubble({ text: msg, mood: 'curious' });
+        novaBubbleTimerRef.current = 4.0;
+        generalBubbleCooldownRef.current = 15.0;
+      }
+    }
+  }
+
+  // One-line comment on approaching an undiscovered wreck
+  if (generalBubbleCooldownRef.current <= 0 && !isPaused) {
+    for (let i = 0; i < equipmentList.length; i++) {
+      const eq = equipmentList[i];
+      if (completedRef.current.includes(eq.def.id)) continue;
+      if (approachedWrecksRef.current.has(eq.def.id)) continue;
+      if (Math.hypot(player.x - eq.worldX, player.y - eq.worldY) <= 96) {
+        approachedWrecksRef.current.add(eq.def.id);
+        setNovaBubble({
+          text: "Historical telemetry locked! Let's inspect the rover.",
+          mood: 'curious',
+        });
+        novaBubbleTimerRef.current = 4.0;
+        generalBubbleCooldownRef.current = 15.0;
+        break;
+      }
+    }
+  }
+
+  // Slow-moving dust devil animation drift
+  const dustDevil = landmarksListRef.current.find((lm) => lm.id === 'dust_devil') as
+    | (PlacedLandmark & { baseWorldX?: number; baseWorldY?: number })
+    | undefined;
+  if (dustDevil) {
+    if (dustDevil.baseWorldX === undefined || dustDevil.baseWorldY === undefined) {
+      dustDevil.baseWorldX = dustDevil.worldX;
+      dustDevil.baseWorldY = dustDevil.worldY;
+    }
+    dustDevil.worldX = dustDevil.baseWorldX + Math.sin(time * 0.0006) * 36;
+    dustDevil.worldY = dustDevil.baseWorldY + Math.cos(time * 0.0004) * 28;
+  }
+
+  // Landmark Discovery Check
+  if (!isPaused) {
+    const landmarks = landmarksListRef.current;
+    for (let lIdx = 0; lIdx < landmarks.length; lIdx++) {
+      const lm = landmarks[lIdx];
+      if (discoveredLandmarksRef.current.includes(lm.id)) continue;
+      if (Math.hypot(player.x - lm.worldX, player.y - lm.worldY) <= 80) {
+        const nextDiscovered = [...discoveredLandmarksRef.current, lm.id];
+        discoveredLandmarksRef.current = nextDiscovered;
+        setDiscoveredLandmarkIds(nextDiscovered);
+
+        const nextRP = researchPointsRef.current + GAME_CONSTANTS.RP.LANDMARK;
+        researchPointsRef.current = nextRP;
+        setResearchPoints(nextRP);
+
+        pushNovaEvent({
+          atPlaySeconds: playTimeRef.current,
+          type: 'landmark_discovered',
+          detail: `${lm.def.name} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`,
+        });
+
+        setLandmarkToast({
+          name: lm.def.name,
+          fact: lm.def.scienceFact,
+        });
+        setTimeout(() => {
+          setLandmarkToast(null);
+        }, 5000);
+
+        const novaLines: Record<string, string> = {
+          canyon_rim: 'Dizzying abyss... watch your step near the chasm edge!',
+          shield_volcano: 'Ancient basalt caldera ahead. Low slopes, colossal scale.',
+          river_delta: 'Branching channels! Ancient river systems once flowed here.',
+          ice_cave: 'Subzero glacial cavern archway. Watch for falling icicles!',
+          dust_devil: 'Spinning thermal dust vortex! Keep your visor seal tight.',
+        };
+        setNovaBubble({
+          text: novaLines[lm.id] || `Fascinating Martian geology: ${lm.def.name}!`,
+          mood: 'celebrate',
+        });
+        novaBubbleTimerRef.current = 4.5;
+        generalBubbleCooldownRef.current = 15.0;
+
+        sound.playLandmarkDiscovery();
+        triggerCameraShake(3.5, 0.28);
+        triggerAutoSave(true);
+        break;
+      }
+    }
+  }
+
+  // ==========================================
+  // 3. PROXIMITY CHECK TO EQUIPMENT, SHIP & SAMPLES
+  // ==========================================
+  let nearestActive: PlacedEquipment | null = null;
+  let minDistance = 34;
+  for (let i = 0; i < equipmentList.length; i++) {
+    const eq = equipmentList[i];
+    if (completedRef.current.includes(eq.def.id)) continue;
+    const dist = Math.hypot(player.x - eq.worldX, player.y - eq.worldY);
+    if (dist < minDistance) {
+      minDistance = dist;
+      nearestActive = eq;
+    }
+  }
+  setNearbyEquipment(nearestActive);
+  nearbyEquipmentRef.current = nearestActive;
+
+  const distToShip = Math.hypot(player.x - ship.x, player.y - ship.y);
+  const nearShip = distToShip < 55;
+  setIsNearShip(nearShip);
+  isNearShipRef.current = nearShip;
+
+  const samplesList = samplesListRef.current;
+  let nearestSample: PlacedSample | null = null;
+  let minSampleDist = 28;
+  for (let i = 0; i < samplesList.length; i++) {
+    const s = samplesList[i];
+    if (collectedSamplesRef.current.includes(s.id)) continue;
+    const dist = Math.hypot(player.x - s.worldX, player.y - s.worldY);
+    if (dist < minSampleDist) {
+      minSampleDist = dist;
+      nearestSample = s;
+    }
+  }
+  setNearbySample(nearestSample);
+  nearbySampleRef.current = nearestSample;
+
+  const canyon = landmarksListRef.current.find((lm) => lm.id === 'canyon_rim');
+  let nearCanyonProbe = false;
+  if (canyon && !soundedLandmarksRef.current.includes('canyon_rim')) {
+    const distToCanyon = Math.hypot(player.x - canyon.worldX, player.y - (canyon.worldY - 26));
+    if (distToCanyon < 64) {
+      nearCanyonProbe = true;
+    }
+  }
+  setCanProbeCanyon(nearCanyonProbe);
+  canProbeCanyonRef.current = nearCanyonProbe;
+
+  // [E] / Enter interaction trigger
+  const isInteract =
+    heldKeysRef.current.has('KeyE') ||
+    heldKeysRef.current.has('Enter') ||
+    touchStateRef.current.interact;
+  if (isInteract) {
+    heldKeysRef.current.delete('KeyE');
+    heldKeysRef.current.delete('Enter');
+    touchStateRef.current.interact = false;
+
+    if (!isPaused) {
+      if (nearestActive) {
+        triggerEquipmentInteract(nearestActive);
+      } else if (nearShip) {
+        triggerShipInteract();
+      } else if (nearestSample) {
+        triggerSampleCollect(nearestSample);
+      } else if (canProbeCanyonRef.current) {
+        triggerCanyonProbe();
+      }
+    }
+  }
+
+  // Space: interact if near object, otherwise sonar scan
+  if (heldKeysRef.current.has('Space')) {
+    heldKeysRef.current.delete('Space');
+    if (!isPaused) {
+      if (nearestActive) {
+        triggerEquipmentInteract(nearestActive);
+      } else if (nearShip) {
+        triggerShipInteract();
+      } else if (nearestSample) {
+        triggerSampleCollect(nearestSample);
+      } else if (canProbeCanyonRef.current) {
+        triggerCanyonProbe();
+      } else {
+        triggerSonarScan();
+      }
+    }
+  }
+
+  // Sol Day/Night progression
+  if (!isPaused) {
+    solTimeRef.current = (solTimeRef.current + dt / GAME_CONSTANTS.SOL.REAL_SECONDS) % 1.0;
+    const solHour = solTimeRef.current * 24;
+    const hours = Math.floor(solHour);
+    const mins = Math.floor((solHour % 1) * 60);
+    const timeStr = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+    const isNight =
+      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+    const currentSolNumber = 1 + Math.floor(playTimeRef.current / GAME_CONSTANTS.SOL.REAL_SECONDS);
+    setSolTimeDisplay({ sol: currentSolNumber, timeStr, isNight });
+  }
+
+  // Sonar & Compass Cooldowns
+  if (sonarCooldownRef.current > 0) {
+    sonarCooldownRef.current = Math.max(0, sonarCooldownRef.current - dt);
+    setSonarCooldown(Math.round(sonarCooldownRef.current * 10) / 10);
+  }
+  if (compassTimerRef.current > 0) {
+    compassTimerRef.current = Math.max(0, compassTimerRef.current - dt);
+  }
+  if (sonarWaveRef.current && sonarWaveRef.current.active) {
+    sonarWaveRef.current.radius += dt * 300;
+    if (sonarWaveRef.current.radius >= sonarWaveRef.current.maxRadius) {
+      sonarWaveRef.current.active = false;
+    }
+  }
+
+  // Update Footprints
+  for (let fIdx = footprintsRef.current.length - 1; fIdx >= 0; fIdx--) {
+    const fp = footprintsRef.current[fIdx];
+    fp.lifetime -= dt;
+    if (fp.lifetime <= 0) {
+      footprintsRef.current.splice(fIdx, 1);
+    }
+  }
+  const maxFpCap = isMobileDevice ? 12 : 200;
+  while (footprintsRef.current.length > maxFpCap) {
+    footprintsRef.current.shift();
+  }
+
+  // Update Particles
+  for (let pIdx = particlesRef.current.length - 1; pIdx >= 0; pIdx--) {
+    const p = particlesRef.current[pIdx];
+    p.life += dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.shape === 'circle') {
+      p.size += dt * 3.5;
+    }
+    p.alpha = Math.max(0, 1 - p.life / p.maxLife);
+    if (p.life >= p.maxLife) {
+      particlesRef.current.splice(pIdx, 1);
+    }
+  }
+
+  if (isMobileDevice) {
+    let liveDustCount = 0;
+    for (let pIdx = particlesRef.current.length - 1; pIdx >= 0; pIdx--) {
+      if (particlesRef.current[pIdx].shape === 'circle') {
+        liveDustCount++;
+        if (liveDustCount > 8) {
+          particlesRef.current.splice(pIdx, 1);
+        }
+      }
+    }
+  }
+
+  // ==========================================
+  // 4. CAMERA (Nudge / Shake)
+  // ==========================================
+  let targetCamX = player.x;
+  let targetCamY = player.y;
+
+  const nearbyLandmark = landmarksListRef.current.find((lm) => {
+    const lmCenterY = lm.worldY - (lm.def.heightTiles * 16) / 2;
+    return Math.hypot(player.x - lm.worldX, player.y - lmCenterY) <= 12 * 16;
+  });
+  if (nearbyLandmark) {
+    const lmMinY = nearbyLandmark.worldY - nearbyLandmark.def.heightTiles * 16;
+    targetCamX = nearbyLandmark.worldX;
+    targetCamY = Math.round(lmMinY + 80);
+  }
+
+  if (cameraShakeRef.current.time > 0) {
+    cameraShakeRef.current.time -= dt;
+    if (cameraShakeRef.current.time < 0) cameraShakeRef.current.time = 0;
+  }
+
+  let shakeOffsetX = 0;
+  let shakeOffsetY = 0;
+  if (cameraShakeRef.current.time > 0 && !isReduceMotionEnabled()) {
+    const progress = cameraShakeRef.current.time / cameraShakeRef.current.duration;
+    const currentMag = cameraShakeRef.current.intensity * progress;
+    shakeOffsetX = (Math.random() - 0.5) * 2 * currentMag;
+    shakeOffsetY = (Math.random() - 0.5) * 2 * currentMag;
+  }
+
+  const { camRenderX, camRenderY } = computeSmoothedCamera(
+    camera,
+    targetCamX,
+    targetCamY,
+    0.15,
+    shakeOffsetX,
+    shakeOffsetY,
+  );
+
+  return {
+    currentTileX,
+    currentTileY,
+    biomeType,
+    camRenderX,
+    camRenderY,
+    nearestActive,
+  };
+}
