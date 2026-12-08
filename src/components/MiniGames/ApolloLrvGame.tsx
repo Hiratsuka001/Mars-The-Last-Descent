@@ -3,6 +3,7 @@ import { MiniGameShell } from './MiniGameShell';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { ChevronLeft, ChevronRight, Zap, Sparkles, Wind, Trophy } from 'lucide-react';
+import { evaluateApolloLrvStars } from './miniGameRules';
 
 interface ApolloLrvGameProps {
   wreckId?: string;
@@ -515,12 +516,12 @@ export const LrvCourseContent: React.FC<LrvCourseContentProps> = ({
 
           const collectedCount = samplesRef.current.filter((s) => s.collected).length;
           // 3 Stars: 4 samples collected AND <= 1 rock hit AND >= 1 jump
-          const stars: 1 | 2 | 3 =
-            collectedCount >= TOTAL_SAMPLES && rockHitsRef.current <= 1 && jumpCountRef.current >= 1
-              ? 3
-              : collectedCount >= TOTAL_SAMPLES
-              ? 2
-              : 1;
+          const stars = evaluateApolloLrvStars(
+            collectedCount,
+            TOTAL_SAMPLES,
+            rockHitsRef.current,
+            jumpCountRef.current,
+          );
 
           sound.playSuccess();
           onReactionChange(

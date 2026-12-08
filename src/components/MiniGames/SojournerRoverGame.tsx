@@ -4,6 +4,7 @@ import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { isDebugMode } from '../../systems/debug';
 import { ArrowUp, RotateCcw, RotateCw, Play, Undo2 } from 'lucide-react';
+import { evaluateSojournerStars } from './miniGameRules';
 
 interface SojournerRoverGameProps {
   wreckId?: string;
@@ -224,12 +225,7 @@ const SojournerContent: React.FC<SojournerContentProps> = ({
           // 3 stars: Optimal / clean route (no collision and <= 8 commands)
           // 2 stars: Reached in <= 10 commands or 1 attempt
           // 1 star: Reached after multiple attempts / assist
-          let stars: 1 | 2 | 3 = 3;
-          if (attempts > 1 || assistActive) {
-            stars = 1;
-          } else if (commands.length > 8 || attempts === 1) {
-            stars = 2;
-          }
+          const stars = evaluateSojournerStars(attempts, commands.length, assistActive);
 
           onWinTrigger({ stars });
           isRunningRef.current = false;

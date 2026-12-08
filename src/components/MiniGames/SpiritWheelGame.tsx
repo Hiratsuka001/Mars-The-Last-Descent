@@ -3,6 +3,7 @@ import { MiniGameShell } from './MiniGameShell';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { Sparkles, AlertTriangle, ShieldCheck, Flame, Compass, ChevronLeft, ChevronRight, Award } from 'lucide-react';
+import { evaluateSpiritWheelStars } from './miniGameRules';
 
 interface SpiritWheelGameProps {
   wreckId?: string;
@@ -409,12 +410,7 @@ export const SpiritContent: React.FC<SpiritContentProps> = ({
           // 3 stars: >= 7 silica (out of 8 target) AND <= 1 sand bog!
           // 2 stars: >= 4 silica
           // 1 star: reached Home Plate
-          const stars: 1 | 2 | 3 =
-            silicaCountRef.current >= 7 && sandBogsRef.current <= 1
-              ? 3
-              : silicaCountRef.current >= 4
-              ? 2
-              : 1;
+          const stars = evaluateSpiritWheelStars(silicaCountRef.current, sandBogsRef.current);
 
           sound.playSuccess();
           onReactionChange(

@@ -4,6 +4,7 @@ import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { isDebugMode } from '../../systems/debug';
 import { Flame, Sparkles, AlertCircle, ShieldAlert, Award } from 'lucide-react';
+import { evaluateBlueberryStars } from './miniGameRules';
 
 interface OpportunityBlueberryGameProps {
   wreckId?: string;
@@ -411,12 +412,12 @@ const BlueberryContent: React.FC<BlueberryContentProps> = ({
           onReactionChange('SAMPLE JAR FULL! Past standing water definitively proven!');
 
           const elapsed = (Date.now() - startTimeRef.current) / 1000;
-          let earnedStars: 1 | 2 | 3 = 3;
-          if (assistActive || mistakeCountRef.current >= 2 || elapsed > 30) {
-            earnedStars = 1;
-          } else if (mistakeCountRef.current === 1 || !goldBerryCaughtRef.current) {
-            earnedStars = 2;
-          }
+          const earnedStars = evaluateBlueberryStars(
+            assistActive,
+            mistakeCountRef.current,
+            elapsed,
+            goldBerryCaughtRef.current,
+          );
 
           setTimeout(() => {
             onWinTrigger({ stars: earnedStars });

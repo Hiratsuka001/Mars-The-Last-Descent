@@ -3,6 +3,7 @@ import { MiniGameShell } from './MiniGameShell';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { Radio, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Sparkles, ShieldAlert, Target } from 'lucide-react';
+import { evaluateDeepSpaceDishStars } from './miniGameRules';
 
 interface DeepSpaceDishGameProps {
   wreckId?: string;
@@ -426,8 +427,7 @@ export const DishReflectorContent: React.FC<DishReflectorContentProps> = ({
 
                 // Star calculation:
                 // 3 stars: 0 solar flare hits AND combo >= 3
-                const stars: 1 | 2 | 3 =
-                  flareHitsRef.current === 0 && comboRef.current >= 3 ? 3 : flareHitsRef.current <= 1 ? 2 : 1;
+                const stars = evaluateDeepSpaceDishStars(flareHitsRef.current, comboRef.current);
 
                 sound.playSuccess();
                 onReactionChange(

@@ -4,6 +4,7 @@ import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { isDebugMode } from '../../systems/debug';
 import { Snowflake, Clock, AlertTriangle, ShieldCheck, Flame, Sparkles, ArrowDown, ChevronRight } from 'lucide-react';
+import { evaluatePhoenixIceStars } from './miniGameRules';
 
 interface PhoenixIceDigGameProps {
   wreckId?: string;
@@ -226,12 +227,7 @@ export const PhoenixContent: React.FC<PhoenixContentProps> = ({
 
         // Star calculation:
         // 3 stars: 0 rock hits AND chunks bagged with time left
-        const stars: 1 | 2 | 3 =
-          rockHitsRef.current === 0 && sublimationRemainingRef.current >= 0.5
-            ? 3
-            : rockHitsRef.current <= 1
-            ? 2
-            : 1;
+        const stars = evaluatePhoenixIceStars(rockHitsRef.current, sublimationRemainingRef.current);
 
         sound.playSuccess();
         onReactionChange(

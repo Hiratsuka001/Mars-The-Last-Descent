@@ -3,6 +3,7 @@ import { MiniGameShell } from './MiniGameShell';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { Award, CheckCircle2, Sparkles, Rocket, Flame, ArrowLeft, ArrowRight } from 'lucide-react';
+import { evaluateSurveyorSalvageStars } from './miniGameRules';
 
 interface SurveyorSalvageGameProps {
   wreckId?: string;
@@ -862,8 +863,7 @@ export const SurveyorFlingContent: React.FC<SurveyorFlingContentProps> = ({
               setIsWon(true);
               isWonRef.current = true;
               const remaining = timeLeftRef.current;
-              const finalStars: 1 | 2 | 3 =
-                newScore >= 1200 || nextCombo >= 4 ? 3 : remaining >= 10 ? 2 : 1;
+              const finalStars = evaluateSurveyorSalvageStars(newScore, nextCombo, remaining);
 
               try {
                 sound.playSuccess();
