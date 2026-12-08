@@ -503,11 +503,10 @@ async function main() {
   }
   console.log(`A3 PASS: All ${result.outerColumnAudit.length} player cells have completely clean outer 1px columns.`);
 
-  // Save master sheet to public/assets/characters.png and src/assets/characters.png
+  // Save master sheet to src/assets/characters.png
   const masterBuf = Buffer.from(result.masterDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
-  fs.writeFileSync('public/assets/characters.png', masterBuf);
   fs.writeFileSync('src/assets/characters.png', masterBuf);
-  console.log('Saved public/assets/characters.png and src/assets/characters.png');
+  console.log('Saved src/assets/characters.png');
 
   // Save labeled contact sheet to qa-screenshots/player_frames.png
   const contactBuf = Buffer.from(result.contactDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');

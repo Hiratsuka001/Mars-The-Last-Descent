@@ -38,7 +38,7 @@ const server = http.createServer((req, res) => {
 
 /**
  * Phase 0: Carry-Over Sprite Verification & A3 Outer Column Audit
- * Verifies public/assets/characters.png and exports zoomed walk-up frames.
+ * Verifies src/assets/characters.png and exports zoomed walk-up frames.
  */
 async function runPlayerSpriteAndA3Audit(browser) {
   console.log('\n======================================================');
@@ -46,7 +46,7 @@ async function runPlayerSpriteAndA3Audit(browser) {
   console.log('======================================================');
 
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-  const atlasB64 = fs.readFileSync('public/assets/characters.png').toString('base64');
+  const atlasB64 = fs.readFileSync('src/assets/characters.png').toString('base64');
 
   await page.setContent(`<!DOCTYPE html><html><body>
     <img id="atlas" src="data:image/png;base64,${atlasB64}">

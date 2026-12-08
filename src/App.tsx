@@ -21,9 +21,6 @@ const MarsCrashScene = React.lazy(() => import('./components/MarsCrashScene').th
 const MarsWeatherChallenge = React.lazy(() => import('./components/MarsWeatherChallenge').then(m => ({ default: m.MarsWeatherChallenge })));
 const DiscoveryModal = React.lazy(() => import('./components/DiscoveryModal').then(m => ({ default: m.DiscoveryModal })));
 const QuizModal = React.lazy(() => import('./components/QuizModal').then(m => ({ default: m.QuizModal })));
-const SojournerRoverPuzzle = React.lazy(() => import('./components/MiniGames/SojournerRoverPuzzle').then(m => ({ default: m.SojournerRoverPuzzle })));
-const OpportunityWaterPuzzle = React.lazy(() => import('./components/MiniGames/OpportunityWaterPuzzle').then(m => ({ default: m.OpportunityWaterPuzzle })));
-const InSightSeismicPuzzle = React.lazy(() => import('./components/MiniGames/InSightSeismicPuzzle').then(m => ({ default: m.InSightSeismicPuzzle })));
 const MoonScene = React.lazy(() => import('./components/MoonScene').then(m => ({ default: m.MoonScene })));
 const CrashInterlude = React.lazy(() => import('./components/CrashInterlude').then(m => ({ default: m.CrashInterlude })));
 
@@ -49,7 +46,6 @@ export default function App() {
   // Active modals
   const [activeDiscovery, setActiveDiscovery] = useState<MissionDiscovery | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<MissionDiscovery | null>(null);
-  const [activeMiniGame, setActiveMiniGame] = useState<string | null>(null);
   const [showArchive, setShowArchive] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showCredits, setShowCredits] = useState<boolean>(false);
@@ -174,12 +170,6 @@ export default function App() {
 
     if (['apollo_lrrr', 'apollo_lrv', 'surveyor_3'].includes(missionId)) {
       setActiveQuiz(discovery);
-    } else if (missionId === 'sojourner') {
-      setActiveMiniGame('sojourner');
-    } else if (missionId === 'opportunity') {
-      setActiveMiniGame('opportunity');
-    } else if (missionId === 'insight') {
-      setActiveMiniGame('insight');
     }
   };
 
@@ -205,34 +195,6 @@ export default function App() {
     } else {
       setNovaDialogue({
         text: `Lunar survey progress updated (${nextQuizzes.length}/3)! Keep exploring the Moon's surface to find remaining historical NASA instruments.`,
-        mood: 'happy'
-      });
-    }
-  };
-
-  // Handle mini-game victory
-  const handleMiniGameSuccess = (gameId: string) => {
-    updateProgress((prev) => {
-      const nextGames = Array.from(new Set([...prev.solvedMiniGames, gameId]));
-      return { ...prev, solvedMiniGames: nextGames };
-    });
-    setActiveMiniGame(null);
-
-    const marsMissions = ['sojourner', 'opportunity', 'insight'];
-    const marsSolved = marsMissions.every((m) =>
-      progress.solvedMiniGames.includes(m) || m === gameId
-    );
-
-    if (marsSolved) {
-      setNovaDialogue({
-        text: "ALERT! A massive thermal convection dust storm is sweeping across the Martian horizon! We must make an urgent tactical routing decision!",
-        mood: 'warning',
-        actionLabel: 'Assess Weather Crisis →',
-        onAction: () => goToChapter(5)
-      });
-    } else {
-      setNovaDialogue({
-        text: "Scientific data logged and analyzed! Check your Mission Archive or continue scanning the dunes for remaining historical machines.",
         mood: 'happy'
       });
     }
@@ -541,28 +503,6 @@ export default function App() {
             discovery={activeQuiz}
             onSuccess={() => handleQuizSuccess(activeQuiz.id)}
             onClose={() => setActiveQuiz(null)}
-          />
-        )}
-
-        {/* MINI-GAMES */}
-        {activeMiniGame === 'sojourner' && (
-          <SojournerRoverPuzzle
-            onSuccess={() => handleMiniGameSuccess('sojourner')}
-            onClose={() => setActiveMiniGame(null)}
-          />
-        )}
-
-        {activeMiniGame === 'opportunity' && (
-          <OpportunityWaterPuzzle
-            onSuccess={() => handleMiniGameSuccess('opportunity')}
-            onClose={() => setActiveMiniGame(null)}
-          />
-        )}
-
-        {activeMiniGame === 'insight' && (
-          <InSightSeismicPuzzle
-            onSuccess={() => handleMiniGameSuccess('insight')}
-            onClose={() => setActiveMiniGame(null)}
           />
         )}
 

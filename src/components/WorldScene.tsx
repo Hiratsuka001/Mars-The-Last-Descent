@@ -11,7 +11,6 @@ import { ORDERED_LOGS, getLogForPart, getLogForWreck, deriveLogIdsFromParts } fr
 import { PartsHUD } from './PartsHUD';
 import { NovaDialogue } from './NovaDialogue';
 import { SojournerRoverGame } from './MiniGames/SojournerRoverGame';
-import { OpportunityWaterPuzzle } from './MiniGames/OpportunityWaterPuzzle';
 import { OpportunityBlueberryGame } from './MiniGames/OpportunityBlueberryGame';
 import { InSightSeismicGame } from './MiniGames/InSightSeismicGame';
 import { PhoenixIceDigGame } from './MiniGames/PhoenixIceDigGame';
@@ -4056,13 +4055,6 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
           onClose={handleMiniGameClose}
           onAwardBonusRp={() => handleAwardBonusRp(activeMiniGame.equipId)}
           hasBonusRp={bonusRpWreckIds.includes(activeMiniGame.equipId)}
-        />
-      )}
-
-      {activeMiniGame?.type === 'opportunity' && activeMiniGame.equipId !== 'eq_phoenix' && (
-        <OpportunityWaterPuzzle
-          onSuccess={handleMiniGameSuccess}
-          onClose={handleMiniGameClose}
         />
       )}
 
