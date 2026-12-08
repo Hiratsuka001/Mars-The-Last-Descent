@@ -9,6 +9,9 @@ import { LunaSoftLandingGame } from './MiniGames/LunaSoftLandingGame';
 import { ApolloLaserPingGame } from './MiniGames/ApolloLaserPingGame';
 import { LunokhodLostRoverGame } from './MiniGames/LunokhodLostRoverGame';
 import { NovaDialogue } from './NovaDialogue';
+import { NovaChatModal } from './NovaChatModal';
+import { GAME_CONSTANTS } from '../data/gameFacts';
+import { pushNovaEvent, clearNovaEvents, MoonGameContext } from '../data/novaContext';
 import { Volume2, VolumeX, Radio, Sparkles } from 'lucide-react';
 
 interface MoonSceneProps {
@@ -18,11 +21,11 @@ interface MoonSceneProps {
   onToggleSound: () => void;
 }
 
-const TILE_SIZE = 16;
-const WALK_SPEED = 75; // px/sec
-const HOP_SPEED_MULT = 1.4; // 105 px/sec
-const HOP_AIRTIME = 0.8; // 0.7-0.9s
-const HOP_COOLDOWN = 0.4; // 0.4s
+const TILE_SIZE = GAME_CONSTANTS.TILE_PX;
+const WALK_SPEED = GAME_CONSTANTS.WALK_SPEED; // px/sec
+const HOP_SPEED_MULT = GAME_CONSTANTS.MOON.HOP_MULT; // 105 px/sec
+const HOP_AIRTIME = GAME_CONSTANTS.MOON.HOP_AIRTIME_S; // 0.7-0.9s
+const HOP_COOLDOWN = GAME_CONSTANTS.MOON.HOP_COOLDOWN_S; // 0.4s
 const MOON_CAMERA_ZOOM = 2; // Integer zoom: player sprite rendered 56 CSS px tall (>= 32 desktop, >= 28 mobile)
 
 interface Footprint {
@@ -147,6 +150,12 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
   });
   const relicIdsRef = useRef<string[]>(relicIds);
   relicIdsRef.current = relicIds;
+
+  const moonStartMsRef = useRef<number>(Date.now());
+  const moonCompletedRef = useRef<boolean>(Boolean(getSavedProgress().moonChapter?.completed));
+  useEffect(() => {
+    clearNovaEvents();
+  }, []);
 
   // Saved secrets & anomalies
   const [secretIds, setSecretIds] = useState<string[]>(() => {
@@ -336,6 +345,11 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     pounceTarget: null as { x: number; y: number } | null,
     ballChaseTimer: 0,
   });
+
+  // NOVA Interactive AI Companion Chatbot Modal state
+  const [isNovaChatOpen, setIsNovaChatOpen] = useState(false);
+  const isNovaChatOpenRef = useRef(false);
+  isNovaChatOpenRef.current = isNovaChatOpen;
 
   // Keys & Touch Controls
   const heldKeysRef = useRef<Set<string>>(new Set());
@@ -605,6 +619,11 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     const nextSecrets = Array.from(new Set([...secretIdsRef.current, secret.id]));
     setSecretIds(nextSecrets);
     secretIdsRef.current = nextSecrets;
+    pushNovaEvent({
+      atPlaySeconds: (Date.now() - moonStartMsRef.current) / 1000,
+      type: 'moon_secret',
+      detail: secret.name,
+    });
 
     // Persist immediately to game progress
     const saved = getSavedProgress();
@@ -688,6 +707,11 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     const nextIce = Array.from(new Set([...iceScannedIdsRef.current, ice.id]));
     setIceScannedIds(nextIce);
     iceScannedIdsRef.current = nextIce;
+    pushNovaEvent({
+      atPlaySeconds: (Date.now() - moonStartMsRef.current) / 1000,
+      type: 'moon_ice',
+      detail: ice.name,
+    });
 
     // Persist immediately to game progress
     const saved = getSavedProgress();
@@ -755,6 +779,11 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     const nextMonuments = Array.from(new Set([...monumentIdsRef.current, monument.id]));
     setMonumentIds(nextMonuments);
     monumentIdsRef.current = nextMonuments;
+    pushNovaEvent({
+      atPlaySeconds: (Date.now() - moonStartMsRef.current) / 1000,
+      type: 'moon_monument',
+      detail: monument.name,
+    });
 
     // Persist immediately to game progress
     const saved = getSavedProgress();
@@ -840,6 +869,11 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     const nextRocks = Array.from(new Set([...lunarRockIdsRef.current, rock.id]));
     setLunarRockIds(nextRocks);
     lunarRockIdsRef.current = nextRocks;
+    pushNovaEvent({
+      atPlaySeconds: (Date.now() - moonStartMsRef.current) / 1000,
+      type: 'moon_rock',
+      detail: rock.name,
+    });
 
     const allThreeCollected = nextRocks.length >= 3;
     const earnedBadges = [rock.badge];
@@ -949,6 +983,11 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     if (!thumperFiredRef.current) {
       setThumperFired(true);
       thumperFiredRef.current = true;
+      pushNovaEvent({
+        atPlaySeconds: (Date.now() - moonStartMsRef.current) / 1000,
+        type: 'moon_thumper',
+        detail: 'ALSEP Active Seismic Thumper',
+      });
 
       const saved = getSavedProgress();
       const currentBadges = saved.badges || [];
@@ -1043,6 +1082,11 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     rover.speed = 0;
     isDrivingRoverRef.current = true;
     setIsDrivingRover(true);
+    pushNovaEvent({
+      atPlaySeconds: (Date.now() - moonStartMsRef.current) / 1000,
+      type: 'moon_lrv',
+      detail: 'Apollo LRV boarded',
+    });
     setNearbyRover(false);
     nearbyRoverRef.current = false;
     sound.playClick();
@@ -1105,6 +1149,12 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     const nextRelics = Array.from(new Set([...relicIdsRef.current, relicId]));
     setRelicIds(nextRelics);
     relicIdsRef.current = nextRelics;
+    const relicName = mapData.relics.find((r) => r.id === relicId)?.name || relicId;
+    pushNovaEvent({
+      atPlaySeconds: (Date.now() - moonStartMsRef.current) / 1000,
+      type: 'moon_relic',
+      detail: `${relicName} (${nextRelics.length}/3)`,
+    });
 
     // Persist immediately to game progress
     const saved = getSavedProgress();
@@ -1127,6 +1177,20 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     setActiveRelic(null);
     setToast(`RELIC ${nextRelics.length}/3`);
     setTimeout(() => setToast(null), 2500);
+  }, [mapData]);
+
+  const buildMoonContext = useCallback((): MoonGameContext => {
+    return {
+      location: 'moon',
+      relicIds: [...relicIdsRef.current],
+      monumentIds: [...monumentIdsRef.current],
+      lunarRockIds: [...lunarRockIdsRef.current],
+      iceScannedIds: [...iceScannedIdsRef.current],
+      secretIds: [...secretIdsRef.current],
+      thumperFired: thumperFiredRef.current,
+      ridingLrv: isDrivingRoverRef.current,
+      chapterCompleted: moonCompletedRef.current || showEarthriseRef.current,
+    };
   }, []);
 
   // Direct Click/Tap to Pet Nova on Foot
@@ -1219,6 +1283,24 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
         return;
       }
 
+      // Event Isolation: If user is typing in NOVA Chat input, don't capture game keys
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      if (activeTag === 'input' || activeTag === 'textarea') {
+        return;
+      }
+
+      // Close NOVA AI Chat Modal with Escape or N if open
+      if (isNovaChatOpenRef.current) {
+        if (e.code === 'Escape' || e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
+          e.preventDefault();
+          sound.playClick();
+          clearAllInputs();
+          setIsNovaChatOpen(false);
+          return;
+        }
+        return;
+      }
+
       // Cancel opposite directions
       if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') {
         heldKeysRef.current.delete('KeyS');
@@ -1237,11 +1319,20 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
         heldKeysRef.current.delete('ArrowLeft');
       }
 
-      if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'Enter', 'KeyP'].includes(e.code)) {
+      if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'Enter', 'KeyP', 'KeyN'].includes(e.code)) {
         e.preventDefault();
       }
 
       heldKeysRef.current.add(e.code);
+
+      // N opens NOVA Interactive AI Chatbot
+      if ((e.code === 'KeyN' || e.key === 'n' || e.key === 'N') && !activeRelicRef.current && !showEarthriseRef.current) {
+        sound.playClick();
+        sound.playNovaChirp();
+        clearAllInputs();
+        setIsNovaChatOpen(true);
+        return;
+      }
 
       // P pets Nova when nearby on foot (consistent with Mars WorldScene)
       if ((e.code === 'KeyP' || e.key === 'p' || e.key === 'P') && !activeRelicRef.current && !showEarthriseRef.current && !isDrivingRoverRef.current) {
@@ -1325,7 +1416,7 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'Enter', 'KeyP'].includes(e.code)) {
+      if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'Enter', 'KeyP', 'KeyN'].includes(e.code)) {
         e.preventDefault();
       }
       if (e.code) {
@@ -1385,6 +1476,13 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
     const loop = (time: number) => {
       const dt = Math.min((time - lastTime) / 1000, 0.1);
       lastTime = time;
+
+      // Pause physics & player inputs while chatting with NOVA
+      if (isNovaChatOpenRef.current) {
+        renderCanvas(time);
+        animId = requestAnimationFrame(loop);
+        return;
+      }
 
       const player = playerRef.current;
       const nova = novaRef.current;
@@ -3971,6 +4069,43 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
       {/* Full-Screen CSS Earthrise Panel */}
       {showEarthrise && (
         <EarthrisePanel onContinue={onComplete} reduceMotion={reduceMotion} />
+      )}
+
+      {/* NOVA Interactive AI Companion Chatbot Modal (Moon Environment) */}
+      <NovaChatModal
+        isOpen={isNovaChatOpen}
+        onClose={() => {
+          sound.playClick();
+          setIsNovaChatOpen(false);
+        }}
+        location="moon"
+        getGameContext={buildMoonContext}
+      />
+
+      {/* NOVA AI Companion Quick Trigger (Bottom-Right HUD Prompt) */}
+      {!showEarthrise && (
+        <div
+          data-testid="nova-chat-trigger"
+          className="absolute sm:bottom-6 sm:right-6 bottom-24 right-4 z-40 pointer-events-auto select-none"
+        >
+          <button
+            onClick={() => {
+              sound.playClick();
+              sound.playNovaChirp();
+              setIsNovaChatOpen((prev) => !prev);
+            }}
+            className="group px-3.5 py-2 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border border-cyan-500/50 hover:border-cyan-400 text-cyan-300 hover:text-cyan-100 shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] transition-all cursor-pointer flex items-center gap-2 backdrop-blur-md active:scale-95"
+            title="Press [N] or tap to chat with NOVA on the Moon"
+          >
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500" />
+            </span>
+            <span className="text-xs font-mono font-bold tracking-wide">
+              🤖 [N] Tap to Chat with NOVA
+            </span>
+          </button>
+        </div>
       )}
 
       {/* Desktop Interaction Prompt Pill */}
