@@ -69,6 +69,7 @@ cp .env.example .env.local
 Configure `.env.local` (all variables are optional unless testing live Gemini AI chat):
 - `GEMINI_API_KEY`: Server-side Gemini API key used by the Vercel proxy (`api/chat.ts`) and Vite's dev/preview `/api/chat` middleware. Never put a real Gemini key in a `VITE_*` variable for production builds.
 - `ALLOWED_ORIGINS`: Comma-separated allowed CORS origins for `/api/chat` (defaults to `localhost` / `127.0.0.1` when unset).
+- `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`: Optional. When both are set, the `/api/chat` rate limit (20 requests/minute per IP) is shared across all serverless instances via Upstash Redis; otherwise each instance keeps its own in-memory count.
 - `GEMINI_MODEL`: Optional server-side model override (defaults to `gemini-3.6-flash` with `gemini-3.5-flash` fallback).
 - `VITE_CHAT_PROXY_URL`: Public URL of your deployed `/api/chat` proxy for static production hosting (leave empty locally to use same-origin `/api/chat`).
 - `VITE_NASA_API_KEY`: NASA Open API key (defaults to `DEMO_KEY`).
@@ -145,6 +146,7 @@ The application splits into two deploy targets: a static frontend on **GitHub Pa
    - `GEMINI_API_KEY`: Your server-side Gemini API key (**Required** for live NOVA AI chat; kept private on the server).
    - `ALLOWED_ORIGINS`: Comma-separated allow-list of allowed frontend origins (e.g. `https://<your-username>.github.io,https://<your-project>.vercel.app`).
    - `GEMINI_MODEL` *(optional)*: Model override (defaults to `gemini-3.6-flash`).
+   - `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` *(optional)*: Share the per-IP rate limit across all Vercel instances. Without them the limit is per warm instance only.
 
 ### 2. GitHub Pages Frontend (`.github/workflows/deploy.yml`)
 1. In GitHub, open **Settings** > **Pages** and set **Source** to **GitHub Actions**.

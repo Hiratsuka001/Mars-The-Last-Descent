@@ -376,7 +376,7 @@ export function isOriginAllowed(originHeader: string, allowedOriginsRaw?: string
 export function checkRateLimit(
   ip: string,
   now = Date.now(),
-): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+): RateLimitResult {
   if (ipRateLimitStore.size > 500) {
     for (const [key, entry] of ipRateLimitStore.entries()) {
       if (now >= entry.resetAt) {
@@ -400,19 +400,96 @@ export function checkRateLimit(
   return { allowed: true };
 }
 
-function getClientIp(req: IncomingMessage): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-    return forwarded.split(',')[0].trim();
+type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSeconds: number };
+
+function firstHeaderValue(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === 'string' ? raw.split(',')[0].trim() : '';
+}
+
+/**
+ * Works out the caller's IP for rate limiting.
+ *
+ * The leftmost X-Forwarded-For value is whatever the client sent, so trusting it
+ * would let a caller pick a fresh "IP" for every request and dodge the limit.
+ * Instead, prefer headers the hosting platform sets itself:
+ *   1. x-vercel-forwarded-for: set by Vercel's edge, cannot be supplied by clients.
+ *   2. x-real-ip: set by Vercel and most reverse proxies (nginx etc.).
+ *   3. The rightmost X-Forwarded-For entry: appended by the nearest proxy.
+ *   4. The socket address (local dev / no proxy).
+ */
+export function getClientIp(req: IncomingMessage): string {
+  const vercelIp = firstHeaderValue(req.headers['x-vercel-forwarded-for']);
+  if (vercelIp) return vercelIp;
+
+  const realIp = firstHeaderValue(req.headers['x-real-ip']);
+  if (realIp) return realIp;
+
+  const forwardedRaw = req.headers['x-forwarded-for'];
+  const forwarded = Array.isArray(forwardedRaw) ? forwardedRaw.join(',') : forwardedRaw;
+  if (typeof forwarded === 'string') {
+    const hops = forwarded
+      .split(',')
+      .map((hop) => hop.trim())
+      .filter((hop) => hop.length > 0);
+    if (hops.length > 0) return hops[hops.length - 1];
   }
-  if (Array.isArray(forwarded) && forwarded.length > 0) {
-    return forwarded[0].split(',')[0].trim();
-  }
-  const realIp = req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim().length > 0) {
-    return realIp.trim();
-  }
+
   return req.socket?.remoteAddress || 'unknown';
+}
+
+/**
+ * Optional shared rate limit via Upstash Redis (REST API, no extra dependency).
+ * Active only when UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set;
+ * this makes the limit hold across all Vercel instances. Returns null if Upstash
+ * is not configured or the call fails, so the caller can fall back to memory.
+ */
+export async function checkSharedRateLimit(
+  ip: string,
+  env: { url?: string; token?: string } = {
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+  },
+): Promise<RateLimitResult | null> {
+  const url = (env.url || '').trim().replace(/\/+$/, '');
+  const token = (env.token || '').trim();
+  if (!url || !token) return null;
+
+  const key = `nova-chat:rl:${ip}`;
+  try {
+    const response = await fetch(`${url}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify([
+        ['INCR', key],
+        ['PEXPIRE', key, String(RATE_LIMIT_WINDOW_MS), 'NX'],
+        ['PTTL', key],
+      ]),
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) return null;
+
+    const results = (await response.json()) as Array<{ result?: unknown; error?: string }>;
+    const count = Number(results?.[0]?.result);
+    const ttlMs = Number(results?.[2]?.result);
+    if (!Number.isFinite(count)) return null;
+
+    if (count > RATE_LIMIT_MAX_REQUESTS) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : RATE_LIMIT_WINDOW_MS) / 1000));
+      return { allowed: false, retryAfterSeconds };
+    }
+    return { allowed: true };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Applies the shared (Upstash) limit when configured, otherwise the in-memory one.
+ */
+export async function consumeRateLimit(ip: string): Promise<RateLimitResult> {
+  const shared = await checkSharedRateLimit(ip);
+  return shared ?? checkRateLimit(ip);
 }
 
 /**
@@ -615,7 +692,7 @@ export async function handleChatRequest(
     return;
   }
 
-  const rate = checkRateLimit(getClientIp(req));
+  const rate = await consumeRateLimit(getClientIp(req));
   if (!rate.allowed) {
     res.setHeader('Retry-After', String(rate.retryAfterSeconds));
     sendJson(res, 429, { error: 'Rate limit exceeded. Please wait before sending more messages.' });

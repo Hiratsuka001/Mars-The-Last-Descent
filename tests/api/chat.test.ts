@@ -10,7 +10,9 @@ import {
   RATE_LIMIT_MAX_REQUESTS,
   RATE_LIMIT_WINDOW_MS,
   checkRateLimit,
+  checkSharedRateLimit,
   forwardChatToGemini,
+  getClientIp,
   getRateLimitStoreSizeForTests,
   handleChatRequest,
   isOriginAllowed,
@@ -461,5 +463,85 @@ describe('forwardChatToGemini', () => {
     const result = await forwardChatToGemini('k', { contents: [userMessage('hi')], systemPrompt: 'x' });
     expect(result.status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Client IP detection and shared (Upstash) rate limit
+// ---------------------------------------------------------------------------
+
+describe('getClientIp', () => {
+  it('prefers x-vercel-forwarded-for over a client-supplied X-Forwarded-For', () => {
+    const req = fakeRequest({
+      headers: { 'x-forwarded-for': '6.6.6.6, 7.7.7.7', 'x-vercel-forwarded-for': '8.8.8.8' },
+    });
+    expect(getClientIp(req)).toBe('8.8.8.8');
+  });
+
+  it('uses x-real-ip next', () => {
+    expect(getClientIp(fakeRequest({ headers: { 'x-forwarded-for': '6.6.6.6', 'x-real-ip': '9.9.9.9' } }))).toBe('9.9.9.9');
+  });
+
+  it('uses the rightmost X-Forwarded-For hop (added by the nearest proxy), not the spoofable leftmost', () => {
+    expect(getClientIp(fakeRequest({ headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' } }))).toBe('5.6.7.8');
+  });
+
+  it('falls back to the socket address', () => {
+    expect(getClientIp(fakeRequest({ remoteAddress: '127.0.0.1' }))).toBe('127.0.0.1');
+  });
+
+  it('cannot be dodged by rotating a fake leftmost X-Forwarded-For value', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => geminiReply('ok')));
+    const body = JSON.stringify({ contents: [userMessage('hi')] });
+    let last: CapturedResponse | null = null;
+    for (let i = 0; i <= RATE_LIMIT_MAX_REQUESTS; i += 1) {
+      const { res, captured } = fakeResponse();
+      await handleChatRequest(
+        fakeRequest({ body, headers: { 'x-forwarded-for': `100.0.0.${i}`, 'x-vercel-forwarded-for': '11.11.11.11' } }),
+        res,
+        { apiKey: 'k', allowedOrigins: ALLOWED },
+      );
+      last = captured;
+    }
+    expect(last?.statusCode).toBe(429);
+  });
+});
+
+describe('checkSharedRateLimit (Upstash)', () => {
+  const env = { url: 'https://example-redis.upstash.io/', token: 'test-token' };
+
+  function upstashResponse(count: number, ttlMs: number) {
+    return new Response(JSON.stringify([{ result: count }, { result: 1 }, { result: ttlMs }]), { status: 200 });
+  }
+
+  it('returns null (use in-memory limit) when not configured', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await checkSharedRateLimit('1.1.1.1', {})).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends INCR/PEXPIRE/PTTL to the pipeline endpoint with the bearer token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(upstashResponse(1, RATE_LIMIT_WINDOW_MS));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await checkSharedRateLimit('1.1.1.1', env)).toEqual({ allowed: true });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://example-redis.upstash.io/pipeline');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer test-token');
+    const commands = JSON.parse(String(init.body)) as string[][];
+    expect(commands.map((c) => c[0])).toEqual(['INCR', 'PEXPIRE', 'PTTL']);
+    expect(commands[0][1]).toBe('nova-chat:rl:1.1.1.1');
+  });
+
+  it('blocks once the shared count exceeds the limit and reports the remaining TTL', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstashResponse(RATE_LIMIT_MAX_REQUESTS + 1, 12_500)));
+    expect(await checkSharedRateLimit('1.1.1.1', env)).toEqual({ allowed: false, retryAfterSeconds: 13 });
+  });
+
+  it('returns null so the caller falls back to memory when Upstash errors', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('down', { status: 500 })));
+    expect(await checkSharedRateLimit('1.1.1.1', env)).toBeNull();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
+    expect(await checkSharedRateLimit('1.1.1.1', env)).toBeNull();
   });
 });
