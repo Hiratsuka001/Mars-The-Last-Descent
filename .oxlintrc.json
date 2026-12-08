@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "import"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "warn",
+    "react/jsx-key": "error",
+    "no-unused-vars": "warn",
+
+    "react/refs": "warn",
+    "react/immutability": "warn",
+    "react/purity": "warn",
+    "react/set-state-in-effect": "warn",
+    "react/preserve-manual-memoization": "warn"
+  },
+  "ignorePatterns": ["dist/**", "node_modules/**", "qa-screenshots/**", "coverage/**"]
+}

@@ -38,6 +38,9 @@ jobs:
       - name: Run lint
         run: npm run lint
 
+      - name: Run code linter (oxlint)
+        run: npm run lint:code
+
       - name: Run unit tests
         run: npm test
 

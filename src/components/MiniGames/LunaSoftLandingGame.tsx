@@ -208,15 +208,24 @@ export const LunaContent: React.FC<LunaContentProps> = ({
           stars: starsRef.current,
           elapsedMs: Math.round(elapsedMsRef.current),
         }),
-        getEarthRect: () => ({
-          x: 500 - 24,
-          y: 72 - 24,
-          width: 48,
-          height: 48,
-          canvasWidth: CANVAS_WIDTH,
-          canvasHeight: CANVAS_HEIGHT,
-          isFullyInside: 72 - 24 >= 0 && 72 + 24 <= CANVAS_HEIGHT && 500 - 24 >= 0 && 500 + 24 <= CANVAS_WIDTH,
-        }),
+        getEarthRect: () => {
+          const earthX = 500;
+          const earthY = 72;
+          const earthR = 24;
+          return {
+            x: earthX - earthR,
+            y: earthY - earthR,
+            width: earthR * 2,
+            height: earthR * 2,
+            canvasWidth: CANVAS_WIDTH,
+            canvasHeight: CANVAS_HEIGHT,
+            isFullyInside:
+              earthY - earthR >= 0 &&
+              earthY + earthR <= CANVAS_HEIGHT &&
+              earthX - earthR >= 0 &&
+              earthX + earthR <= CANVAS_WIDTH,
+          };
+        },
         getLanderMetrics: () => ({
           height: 52,
           canvasHeight: CANVAS_HEIGHT,
