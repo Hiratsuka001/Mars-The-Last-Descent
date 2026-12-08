@@ -352,16 +352,20 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
           </div>
         </div>
 
-        {/* Optional Client Proxy / API Key Config Drawer (for static deployments) */}
+        {/* Optional Developer / Static-Host Proxy & Browser API Key Drawer */}
         {showKeyConfig && (
           <div className="shrink-0 px-4 py-2.5 bg-slate-900/95 border-b border-cyan-500/30 space-y-2 text-[11px] font-mono">
+            <div className="text-[10px] text-amber-300 font-bold uppercase tracking-wider">
+              Developer / Local Testing Settings
+            </div>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="password"
                 value={draftApiKey}
                 onChange={(e) => setDraftApiKey(e.target.value)}
                 onKeyDown={(e) => e.stopPropagation()}
-                placeholder="Optional Gemini API Key (stored only in this browser)"
+                placeholder="Developer-only Gemini API Key (stored in browser localStorage)"
+                aria-label="Developer-only Gemini API Key"
                 className="flex-1 bg-slate-950 text-slate-100 placeholder-slate-500 px-2.5 py-1.5 rounded-lg border border-slate-700 focus:border-cyan-400 focus:outline-none"
               />
               <input
@@ -370,6 +374,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
                 onChange={(e) => setDraftProxyUrl(e.target.value)}
                 onKeyDown={(e) => e.stopPropagation()}
                 placeholder="Optional Proxy URL (e.g. https://your-app.vercel.app/api/chat)"
+                aria-label="Optional Proxy URL"
                 className="flex-1 bg-slate-950 text-slate-100 placeholder-slate-500 px-2.5 py-1.5 rounded-lg border border-slate-700 focus:border-cyan-400 focus:outline-none"
               />
               <button
@@ -382,7 +387,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
                     clearClientGeminiKey();
                   }
                   setClientProxyUrl(draftProxyUrl.trim());
-                  setAiMode(draftApiKey.trim() || draftProxyUrl.trim() ? 'direct' : 'standby');
+                  setAiMode(draftProxyUrl.trim() ? 'proxy' : draftApiKey.trim() ? 'direct' : 'standby');
                   setShowKeyConfig(false);
                 }}
                 className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold flex items-center justify-center gap-1 cursor-pointer shrink-0"
@@ -392,7 +397,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
               </button>
             </div>
             <p className="text-[10px] text-slate-400">
-              Local Vite &amp; Vercel use server proxy automatically. On static GitHub Pages without a proxy URL, paste a key here to enable live AI in this browser.
+              <strong className="text-amber-300">Developer Option:</strong> Public builds should use the server proxy (<code className="text-cyan-300">/api/chat</code> or <code className="text-cyan-300">VITE_CHAT_PROXY_URL</code>). Only paste a personal test key here on your own device ? it is saved in <code className="text-slate-300">localStorage</code> and sent directly from this browser.
             </p>
           </div>
         )}
@@ -546,6 +551,7 @@ export const NovaChatModal: React.FC<NovaChatModalProps> = ({
                 : 'Ask NOVA anything about Mars exploration, salvage, science...'
             }
             className="flex-1 bg-slate-900/90 text-sm font-sans text-slate-100 placeholder-slate-500 px-3.5 py-2.5 rounded-xl border border-slate-700/80 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 transition-all"
+            maxLength={1200}
             disabled={isLoading}
           />
 

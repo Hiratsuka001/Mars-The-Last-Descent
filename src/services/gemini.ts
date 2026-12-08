@@ -2,7 +2,7 @@
  * Gemini AI Service for NOVA Companion
  * Routing order:
  *   1. Server-side Proxy (/api/chat or VITE_CHAT_PROXY_URL) — keeps GEMINI_API_KEY secret
- *   2. Direct browser Gemini API call (VITE_GEMINI_API_KEY or user-saved localStorage key)
+ *   2. Direct browser Gemini API call (dev-only VITE_GEMINI_API_KEY or developer-mode localStorage key)
  *   3. State-aware offline knowledge base fallback
  */
 
@@ -33,16 +33,22 @@ const DEFAULT_FALLBACK_MODEL = 'gemini-3.5-flash';
 const REQUEST_TIMEOUT_MS = 9000;
 const MIN_INTERVAL_MS = 1500;
 const MAX_REPLY_CHARS = 1200;
+const MAX_CLIENT_TURN_CHARS = 1400;
 
-function readEnv(): Record<string, string | undefined> {
-  if (typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env) {
-    return (import.meta as { env: Record<string, string | undefined> }).env;
+function readEnv(): Record<string, string | boolean | undefined> {
+  if (typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | boolean | undefined> }).env) {
+    return (import.meta as { env: Record<string, string | boolean | undefined> }).env;
   }
   return {};
 }
 
+function isDevBuild(): boolean {
+  return Boolean(readEnv().DEV);
+}
+
 function getModelCandidates(): string[] {
-  const configured = (readEnv().VITE_GEMINI_MODEL || '').trim();
+  const configuredEnv = readEnv().VITE_GEMINI_MODEL;
+  const configured = typeof configuredEnv === 'string' ? configuredEnv.trim() : '';
   const primary = configured || DEFAULT_PRIMARY_MODEL;
   return primary === DEFAULT_FALLBACK_MODEL ? [primary] : [primary, DEFAULT_FALLBACK_MODEL];
 }
@@ -73,7 +79,8 @@ export function getChatProxyUrl(): string {
   const custom = readStorage(STORAGE_KEY_PROXY).trim();
   if (custom) return custom;
 
-  const configured = (readEnv().VITE_CHAT_PROXY_URL || '').trim();
+  const envUrl = readEnv().VITE_CHAT_PROXY_URL;
+  const configured = typeof envUrl === 'string' ? envUrl.trim() : '';
   return configured || '/api/chat';
 }
 
@@ -82,8 +89,12 @@ export function setClientProxyUrl(url: string): void {
 }
 
 export function getGeminiApiKey(): string | null {
-  const envKey = (readEnv().VITE_GEMINI_API_KEY || '').trim();
-  if (envKey.length > 10) return envKey;
+  // Only honor build-time VITE_GEMINI_API_KEY in local dev builds so keys are never read from prod bundles.
+  if (isDevBuild()) {
+    const rawEnvKey = readEnv().VITE_GEMINI_API_KEY;
+    const envKey = typeof rawEnvKey === 'string' ? rawEnvKey.trim() : '';
+    if (envKey.length > 10) return envKey;
+  }
 
   const localKey = readStorage(STORAGE_KEY_API).trim();
   if (localKey.length > 10) return localKey;
@@ -147,6 +158,12 @@ export function sanitizeNovaReply(text: string): string {
   return `${stripped.slice(0, MAX_REPLY_CHARS - 3).trimEnd()}...`;
 }
 
+function clampTurnText(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_CLIENT_TURN_CHARS) return trimmed;
+  return trimmed.slice(0, MAX_CLIENT_TURN_CHARS);
+}
+
 /**
  * Builds valid alternating user/model turns from the last 8 relevant messages,
  * dropping welcome/chip/error messages, merging consecutive same-role turns,
@@ -172,9 +189,9 @@ export function buildConversationContents(
     const role: 'user' | 'model' = msg.sender === 'user' ? 'user' : 'model';
     const prev = turns[turns.length - 1];
     if (prev && prev.role === role) {
-      prev.text = `${prev.text}\n\n${msg.text.trim()}`;
+      prev.text = clampTurnText(`${prev.text}\n\n${msg.text.trim()}`);
     } else {
-      turns.push({ role, text: msg.text.trim() });
+      turns.push({ role, text: clampTurnText(msg.text) });
     }
   }
 
@@ -186,9 +203,9 @@ export function buildConversationContents(
   if (trimmedPrompt.length > 0) {
     const last = turns[turns.length - 1];
     if (last && last.role === 'user') {
-      last.text = `${last.text}\n\n${trimmedPrompt}`;
+      last.text = clampTurnText(`${last.text}\n\n${trimmedPrompt}`);
     } else {
-      turns.push({ role: 'user', text: trimmedPrompt });
+      turns.push({ role: 'user', text: clampTurnText(trimmedPrompt) });
     }
   }
 
@@ -215,7 +232,6 @@ export async function queryNovaAIWithMeta(
   }
   lastCallTimestamp = Date.now();
 
-  const systemPrompt = buildNovaSystemPrompt(location, ctx);
   const contents = buildConversationContents(userPrompt, history);
   if (contents.length === 0) {
     return {
@@ -224,13 +240,18 @@ export async function queryNovaAIWithMeta(
     };
   }
 
-  // 1. Try server-side proxy (/api/chat in Vite dev/preview or Vercel, or VITE_CHAT_PROXY_URL)
+  // 1. Try server-side proxy (/api/chat in Vite dev/preview or Vercel, or VITE_CHAT_PROXY_URL).
+  // System prompt is built exclusively on the server from validated location + gameContext.
   const proxyUrl = getChatProxyUrl();
   try {
     const proxyRes = await fetch(proxyUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ systemPrompt, contents, gameContext: ctx }),
+      body: JSON.stringify({
+        contents,
+        location,
+        ...(ctx ? { gameContext: ctx } : {}),
+      }),
       signal:
         typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
           ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
@@ -251,9 +272,10 @@ export async function queryNovaAIWithMeta(
     // Proxy unavailable on static hosts without VITE_CHAT_PROXY_URL; fall through cleanly
   }
 
-  // 2. Fallback to direct Gemini call if client key or localStorage key is configured
+  // 2. Fallback to direct Gemini call if dev env key or developer-configured localStorage key is set
   const apiKey = getGeminiApiKey();
   if (apiKey) {
+    const systemPrompt = buildNovaSystemPrompt(location, ctx);
     for (const model of getModelCandidates()) {
       try {
         const generationConfig: Record<string, unknown> = {

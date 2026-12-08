@@ -1,7 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { buildNovaSystemPrompt } from '../src/data/novaKnowledge';
+import type { MarsGameContext, MoonGameContext, NovaGameContext } from '../src/data/novaContext';
 
 const DEFAULT_PRIMARY_MODEL = 'gemini-3.6-flash';
 const DEFAULT_FALLBACK_MODEL = 'gemini-3.5-flash';
+
+export const MAX_BODY_BYTES = 24 * 1024; // 24 KB
+export const MAX_GAME_CONTEXT_BYTES = 4 * 1024; // 4 KB
+export const MAX_MESSAGES = 12;
+export const MAX_MESSAGE_CHARS = 1500;
+export const MAX_TOTAL_MESSAGE_CHARS = 8000;
+export const RATE_LIMIT_WINDOW_MS = 60_000;
+export const RATE_LIMIT_MAX_REQUESTS = 20;
 
 export function getActiveGeminiModels(overrideModel?: string): string[] {
   const configured = (overrideModel || process.env.GEMINI_MODEL || process.env.VITE_GEMINI_MODEL || '').trim();
@@ -22,10 +32,12 @@ export interface GeminiContentMessage {
 }
 
 export interface GeminiProxyPayload {
-  systemPrompt?: string;
-  systemInstruction?: string;
-  contents?: GeminiContentMessage[];
+  contents?: unknown;
+  location?: unknown;
   gameContext?: unknown;
+  systemPrompt?: unknown;
+  systemInstruction?: unknown;
+  system_instruction?: unknown;
 }
 
 export interface GeminiProxyResult {
@@ -35,6 +47,11 @@ export interface GeminiProxyResult {
     model?: string;
     error?: string;
   };
+}
+
+export interface ChatRequestContext {
+  apiKey: string;
+  allowedOrigins?: string;
 }
 
 interface VercelRequest extends IncomingMessage {
@@ -50,6 +67,344 @@ interface VercelResponse extends ServerResponse {
 interface GeminiCandidate {
   finishReason?: string;
   content?: { parts?: GeminiContentPart[] };
+}
+
+class PayloadTooLargeError extends Error {
+  constructor(message = 'Request body exceeds maximum allowed size.') {
+    super(message);
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+// Note: In-memory rate limiting is per warm instance on Vercel serverless functions
+// and does not share counters across concurrent or newly cold-started instances.
+interface RateLimitEntry {
+  count: number;
+  resetAt: number;
+}
+const ipRateLimitStore = new Map<string, RateLimitEntry>();
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasDisallowedKeys(obj: Record<string, unknown>, allowedKeys: readonly string[]): boolean {
+  const allowed = new Set(allowedKeys);
+  return Object.keys(obj).some((k) => !allowed.has(k));
+}
+
+function isSafeString(value: unknown, maxLen: number): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= maxLen &&
+    !/[<>\r\n\0]/.test(value)
+  );
+}
+
+function isStringArray(value: unknown, maxItems: number, maxItemLen = 64): value is string[] {
+  if (!Array.isArray(value) || value.length > maxItems) return false;
+  return value.every((item) => isSafeString(item, maxItemLen) && item.length > 0);
+}
+
+function isFiniteInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+const VALID_BIOMES = new Set(['rocky', 'desert', 'snow', 'grassland']);
+const MARS_CONTEXT_KEYS = [
+  'location',
+  'solNumber',
+  'clock',
+  'isNight',
+  'biome',
+  'collectedPartIds',
+  'completedEquipmentIds',
+  'collectedSampleIds',
+  'discoveredLandmarkIds',
+  'canyonSounded',
+  'researchPoints',
+  'upgrades',
+  'sprintEnergy',
+  'sonarCooldownS',
+  'moraleBoostS',
+  'isShipRepaired',
+  'nearObjectName',
+] as const;
+
+const MOON_CONTEXT_KEYS = [
+  'location',
+  'relicIds',
+  'monumentIds',
+  'lunarRockIds',
+  'iceScannedIds',
+  'secretIds',
+  'thumperFired',
+  'ridingLrv',
+  'chapterCompleted',
+] as const;
+
+/**
+ * Validates the shape and size of the client-supplied gameContext snapshot.
+ */
+export function validateGameContext(
+  raw: unknown,
+): { ok: true; value?: NovaGameContext } | { ok: false; status: number; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: undefined };
+  }
+  if (!isPlainObject(raw)) {
+    return { ok: false, status: 400, error: 'gameContext must be a JSON object.' };
+  }
+  if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_GAME_CONTEXT_BYTES) {
+    return { ok: false, status: 413, error: 'gameContext exceeds maximum allowed size.' };
+  }
+
+  if (raw.location === 'mars') {
+    if (hasDisallowedKeys(raw, MARS_CONTEXT_KEYS)) {
+      return { ok: false, status: 400, error: 'gameContext contains unsupported fields.' };
+    }
+    if (
+      !isFiniteInRange(raw.solNumber, 0, 100_000) ||
+      !isSafeString(raw.clock, 16) ||
+      typeof raw.isNight !== 'boolean' ||
+      (raw.biome !== undefined && (typeof raw.biome !== 'string' || !VALID_BIOMES.has(raw.biome))) ||
+      !isStringArray(raw.collectedPartIds, 16) ||
+      !isStringArray(raw.completedEquipmentIds, 16) ||
+      !isStringArray(raw.collectedSampleIds, 32) ||
+      !isStringArray(raw.discoveredLandmarkIds, 32) ||
+      typeof raw.canyonSounded !== 'boolean' ||
+      !isFiniteInRange(raw.researchPoints, 0, 100_000) ||
+      !isPlainObject(raw.upgrades) ||
+      hasDisallowedKeys(raw.upgrades, ['jetpack', 'scan', 'minimap']) ||
+      !isFiniteInRange(raw.upgrades.jetpack, 0, 10) ||
+      !isFiniteInRange(raw.upgrades.scan, 0, 10) ||
+      !isFiniteInRange(raw.upgrades.minimap, 0, 10) ||
+      !isFiniteInRange(raw.sprintEnergy, 0, 1000) ||
+      !isFiniteInRange(raw.sonarCooldownS, 0, 1000) ||
+      !isFiniteInRange(raw.moraleBoostS, 0, 1000) ||
+      typeof raw.isShipRepaired !== 'boolean' ||
+      (raw.nearObjectName !== undefined && !isSafeString(raw.nearObjectName, 120))
+    ) {
+      return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
+    }
+
+    const validMars: MarsGameContext = {
+      location: 'mars',
+      solNumber: Math.floor(raw.solNumber),
+      clock: raw.clock,
+      isNight: raw.isNight,
+      biome: raw.biome as MarsGameContext['biome'],
+      collectedPartIds: [...raw.collectedPartIds],
+      completedEquipmentIds: [...raw.completedEquipmentIds],
+      collectedSampleIds: [...raw.collectedSampleIds],
+      discoveredLandmarkIds: [...raw.discoveredLandmarkIds],
+      canyonSounded: raw.canyonSounded,
+      researchPoints: Math.floor(raw.researchPoints),
+      upgrades: {
+        jetpack: Math.floor(raw.upgrades.jetpack),
+        scan: Math.floor(raw.upgrades.scan),
+        minimap: Math.floor(raw.upgrades.minimap),
+      },
+      sprintEnergy: raw.sprintEnergy,
+      sonarCooldownS: raw.sonarCooldownS,
+      moraleBoostS: raw.moraleBoostS,
+      isShipRepaired: raw.isShipRepaired,
+      nearObjectName: raw.nearObjectName,
+    };
+    return { ok: true, value: validMars };
+  }
+
+  if (raw.location === 'moon') {
+    if (hasDisallowedKeys(raw, MOON_CONTEXT_KEYS)) {
+      return { ok: false, status: 400, error: 'gameContext contains unsupported fields.' };
+    }
+    if (
+      !isStringArray(raw.relicIds, 24) ||
+      !isStringArray(raw.monumentIds, 24) ||
+      !isStringArray(raw.lunarRockIds, 24) ||
+      !isStringArray(raw.iceScannedIds, 24) ||
+      !isStringArray(raw.secretIds, 24) ||
+      typeof raw.thumperFired !== 'boolean' ||
+      typeof raw.ridingLrv !== 'boolean' ||
+      typeof raw.chapterCompleted !== 'boolean'
+    ) {
+      return { ok: false, status: 400, error: 'Invalid Moon gameContext shape.' };
+    }
+
+    const validMoon: MoonGameContext = {
+      location: 'moon',
+      relicIds: [...raw.relicIds],
+      monumentIds: [...raw.monumentIds],
+      lunarRockIds: [...raw.lunarRockIds],
+      iceScannedIds: [...raw.iceScannedIds],
+      secretIds: [...raw.secretIds],
+      thumperFired: raw.thumperFired,
+      ridingLrv: raw.ridingLrv,
+      chapterCompleted: raw.chapterCompleted,
+    };
+    return { ok: true, value: validMoon };
+  }
+
+  return { ok: false, status: 400, error: 'gameContext.location must be "mars" or "moon".' };
+}
+
+/**
+ * Validates chat messages, location, and optional gameContext while rejecting client-supplied system prompts.
+ */
+export function validateProxyPayload(raw: unknown):
+  | {
+      ok: true;
+      contents: GeminiContentMessage[];
+      location: 'mars' | 'moon';
+      gameContext?: NovaGameContext;
+    }
+  | { ok: false; status: number; error: string } {
+  if (!isPlainObject(raw)) {
+    return { ok: false, status: 400, error: 'Request body must be a JSON object.' };
+  }
+
+  if (
+    raw.systemPrompt !== undefined ||
+    raw.systemInstruction !== undefined ||
+    raw.system_instruction !== undefined
+  ) {
+    return { ok: false, status: 400, error: 'Client-supplied system instructions are not allowed.' };
+  }
+
+  if (hasDisallowedKeys(raw, ['contents', 'location', 'gameContext'])) {
+    return { ok: false, status: 400, error: 'Request contains unsupported fields.' };
+  }
+
+  const ctxCheck = validateGameContext(raw.gameContext);
+  if (!ctxCheck.ok) {
+    return ctxCheck;
+  }
+
+  let location: 'mars' | 'moon' = ctxCheck.value?.location ?? 'mars';
+  if (raw.location !== undefined) {
+    if (raw.location !== 'mars' && raw.location !== 'moon') {
+      return { ok: false, status: 400, error: 'location must be "mars" or "moon".' };
+    }
+    if (ctxCheck.value && ctxCheck.value.location !== raw.location) {
+      return { ok: false, status: 400, error: 'location does not match gameContext.location.' };
+    }
+    location = raw.location;
+  }
+
+  if (!Array.isArray(raw.contents) || raw.contents.length === 0) {
+    return { ok: false, status: 400, error: 'Missing chat contents array.' };
+  }
+  if (raw.contents.length > MAX_MESSAGES) {
+    return { ok: false, status: 400, error: `Too many messages (max ${MAX_MESSAGES}).` };
+  }
+
+  let totalChars = 0;
+  const sanitizedContents: GeminiContentMessage[] = [];
+
+  for (const entry of raw.contents) {
+    if (!isPlainObject(entry) || hasDisallowedKeys(entry, ['role', 'parts'])) {
+      return { ok: false, status: 400, error: 'Invalid chat message structure.' };
+    }
+    if (entry.role !== 'user' && entry.role !== 'model') {
+      return { ok: false, status: 400, error: 'Message role must be "user" or "model".' };
+    }
+    if (!Array.isArray(entry.parts) || entry.parts.length === 0 || entry.parts.length > 4) {
+      return { ok: false, status: 400, error: 'Each message must have 1 to 4 parts.' };
+    }
+
+    const sanitizedParts: Array<{ text: string }> = [];
+    for (const part of entry.parts) {
+      if (!isPlainObject(part) || hasDisallowedKeys(part, ['text']) || typeof part.text !== 'string') {
+        return { ok: false, status: 400, error: 'Each message part must contain a text string.' };
+      }
+      const trimmed = part.text.trim();
+      if (trimmed.length === 0) {
+        return { ok: false, status: 400, error: 'Message text cannot be empty.' };
+      }
+      if (part.text.length > MAX_MESSAGE_CHARS) {
+        return { ok: false, status: 400, error: `Message exceeds max length of ${MAX_MESSAGE_CHARS} characters.` };
+      }
+      totalChars += part.text.length;
+      if (totalChars > MAX_TOTAL_MESSAGE_CHARS) {
+        return { ok: false, status: 413, error: `Total chat payload exceeds ${MAX_TOTAL_MESSAGE_CHARS} characters.` };
+      }
+      sanitizedParts.push({ text: trimmed });
+    }
+
+    sanitizedContents.push({ role: entry.role, parts: sanitizedParts });
+  }
+
+  return {
+    ok: true,
+    contents: sanitizedContents,
+    location,
+    gameContext: ctxCheck.value,
+  };
+}
+
+/**
+ * Checks whether an Origin header is allowed by ALLOWED_ORIGINS (or localhost dev defaults).
+ */
+export function isOriginAllowed(originHeader: string, allowedOriginsRaw?: string): boolean {
+  const normalized = originHeader.trim().replace(/\/+$/, '');
+  if (!normalized) return false;
+
+  const rawList = (allowedOriginsRaw ?? process.env.ALLOWED_ORIGINS ?? '').trim();
+  if (rawList.length > 0) {
+    const allowed = rawList
+      .split(',')
+      .map((item) => item.trim().replace(/\/+$/, ''))
+      .filter((item) => item.length > 0 && item !== '*');
+    return allowed.includes(normalized);
+  }
+
+  // Default for local development when ALLOWED_ORIGINS is not configured
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized);
+}
+
+/**
+ * Simple fixed-window per-IP rate limiter (in-memory; per-instance on Vercel).
+ */
+export function checkRateLimit(
+  ip: string,
+  now = Date.now(),
+): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+  if (ipRateLimitStore.size > 500) {
+    for (const [key, entry] of ipRateLimitStore.entries()) {
+      if (now >= entry.resetAt) {
+        ipRateLimitStore.delete(key);
+      }
+    }
+  }
+
+  const existing = ipRateLimitStore.get(ip);
+  if (!existing || now >= existing.resetAt) {
+    ipRateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return { allowed: true };
+  }
+
+  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+    return { allowed: false, retryAfterSeconds };
+  }
+
+  existing.count += 1;
+  return { allowed: true };
+}
+
+function getClientIp(req: IncomingMessage): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
+    return forwarded.split(',')[0].trim();
+  }
+  if (Array.isArray(forwarded) && forwarded.length > 0) {
+    return forwarded[0].split(',')[0].trim();
+  }
+  const realIp = req.headers['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim().length > 0) {
+    return realIp.trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
 }
 
 /**
@@ -76,8 +431,8 @@ export function extractGeminiReplyText(data: unknown): string | null {
 }
 
 /**
- * Forwards a normalized chat payload to Gemini's generateContent REST API,
- * sending the API key in x-goog-api-key and falling back across active Flash models.
+ * Validates the request payload, builds NOVA's system prompt server-side,
+ * and forwards the conversation to Gemini's generateContent REST API.
  */
 export async function forwardChatToGemini(
   apiKey: string,
@@ -87,12 +442,12 @@ export async function forwardChatToGemini(
     return { status: 500, body: { error: 'GEMINI_API_KEY is not configured on the server.' } };
   }
 
-  const contents = Array.isArray(payload.contents) ? payload.contents : [];
-  if (contents.length === 0) {
-    return { status: 400, body: { error: 'Missing chat contents array.' } };
+  const validated = validateProxyPayload(payload);
+  if (!validated.ok) {
+    return { status: validated.status, body: { error: validated.error } };
   }
 
-  const systemText = (payload.systemPrompt || payload.systemInstruction || '').trim();
+  const systemText = buildNovaSystemPrompt(validated.location, validated.gameContext).trim();
   const models = getActiveGeminiModels();
 
   let lastStatus = 502;
@@ -110,7 +465,7 @@ export async function forwardChatToGemini(
       }
 
       const requestBody: Record<string, unknown> = {
-        contents,
+        contents: validated.contents,
         generationConfig,
       };
       if (systemText.length > 0) {
@@ -154,10 +509,28 @@ export async function forwardChatToGemini(
   return { status: lastStatus, body: { error: lastError } };
 }
 
-function sendJson(res: VercelResponse, statusCode: number, data: unknown): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function applyCorsHeaders(
+  req: IncomingMessage,
+  res: ServerResponse,
+  allowedOriginsRaw?: string,
+): { allowed: boolean } {
+  res.setHeader('Vary', 'Origin');
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (!originHeader) {
+    return { allowed: true };
+  }
+
+  if (!isOriginAllowed(originHeader, allowedOriginsRaw)) {
+    return { allowed: false };
+  }
+
+  res.setHeader('Access-Control-Allow-Origin', originHeader);
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  return { allowed: true };
+}
+
+function sendJson(res: VercelResponse, statusCode: number, data: unknown): void {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
   if (typeof res.status === 'function' && typeof res.json === 'function') {
@@ -170,29 +543,59 @@ function sendJson(res: VercelResponse, statusCode: number, data: unknown): void 
 }
 
 async function readJsonBody(req: VercelRequest): Promise<GeminiProxyPayload> {
-  if (req.body && typeof req.body === 'object') {
-    return req.body as GeminiProxyPayload;
+  const contentLengthHeader = req.headers['content-length'];
+  if (typeof contentLengthHeader === 'string') {
+    const declaredLength = Number(contentLengthHeader);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+      throw new PayloadTooLargeError(`Request body exceeds ${MAX_BODY_BYTES} bytes.`);
+    }
   }
-  if (typeof req.body === 'string' && req.body.trim()) {
-    return JSON.parse(req.body) as GeminiProxyPayload;
+
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+        throw new PayloadTooLargeError(`Request body exceeds ${MAX_BODY_BYTES} bytes.`);
+      }
+      return req.body.trim() ? (JSON.parse(req.body) as GeminiProxyPayload) : {};
+    }
+    if (typeof req.body === 'object' && req.body !== null) {
+      const serialized = JSON.stringify(req.body);
+      if (Buffer.byteLength(serialized, 'utf8') > MAX_BODY_BYTES) {
+        throw new PayloadTooLargeError(`Request body exceeds ${MAX_BODY_BYTES} bytes.`);
+      }
+      return req.body as GeminiProxyPayload;
+    }
   }
 
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    totalBytes += buf.length;
+    if (totalBytes > MAX_BODY_BYTES) {
+      throw new PayloadTooLargeError(`Request body exceeds ${MAX_BODY_BYTES} bytes.`);
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf-8').trim();
   return raw ? (JSON.parse(raw) as GeminiProxyPayload) : {};
 }
 
 /**
- * Serverless proxy endpoint for NOVA chat so GEMINI_API_KEY remains secret on the server.
+ * Shared HTTP handler used by both Vercel api/chat.ts and Vite dev/preview middleware.
  */
-export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+export async function handleChatRequest(
+  req: VercelRequest,
+  res: VercelResponse,
+  ctx: ChatRequestContext,
+): Promise<void> {
+  const cors = applyCorsHeaders(req, res, ctx.allowedOrigins);
+  if (!cors.allowed) {
+    sendJson(res, 403, { error: 'Origin not allowed by CORS policy.' });
+    return;
+  }
+
   if (req.method === 'OPTIONS') {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.statusCode = 204;
     res.end();
     return;
@@ -203,13 +606,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  const rate = checkRateLimit(getClientIp(req));
+  if (!rate.allowed) {
+    res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+    sendJson(res, 429, { error: 'Rate limit exceeded. Please wait before sending more messages.' });
+    return;
+  }
+
   try {
     const payload = await readJsonBody(req);
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    const result = await forwardChatToGemini(apiKey, payload);
+    const result = await forwardChatToGemini(ctx.apiKey, payload);
     sendJson(res, result.status, result.body);
   } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      sendJson(res, 413, { error: err.message });
+      return;
+    }
     const message = err instanceof Error ? err.message : 'Invalid request payload.';
     sendJson(res, 400, { error: message });
   }
+}
+
+/**
+ * Serverless proxy endpoint for NOVA chat so GEMINI_API_KEY remains secret on the server.
+ */
+export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+  await handleChatRequest(req, res, {
+    apiKey: (process.env.GEMINI_API_KEY || '').trim(),
+    allowedOrigins: process.env.ALLOWED_ORIGINS,
+  });
 }
