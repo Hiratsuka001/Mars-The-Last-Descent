@@ -471,11 +471,24 @@ export async function checkSharedRateLimit(
 
     const results = (await response.json()) as Array<{ result?: unknown; error?: string }>;
     const count = Number(results?.[0]?.result);
-    const ttlMs = Number(results?.[2]?.result);
+    let ttlMs = Number(results?.[2]?.result);
     if (!Number.isFinite(count)) return null;
 
+    // If the key ended up with no expiry (PEXPIRE ... NX failed or is unsupported,
+    // PTTL returns -1), the count would only ever grow and lock this IP out for good.
+    // Set the expiry again without NX; if that also fails, fall back to memory.
+    if (!(ttlMs > 0)) {
+      const repair = await fetch(`${url}/pexpire/${encodeURIComponent(key)}/${RATE_LIMIT_WINDOW_MS}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!repair.ok) return null;
+      ttlMs = RATE_LIMIT_WINDOW_MS;
+    }
+
     if (count > RATE_LIMIT_MAX_REQUESTS) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : RATE_LIMIT_WINDOW_MS) / 1000));
+      const retryAfterSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
       return { allowed: false, retryAfterSeconds };
     }
     return { allowed: true };

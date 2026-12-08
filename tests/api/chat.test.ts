@@ -538,6 +538,33 @@ describe('checkSharedRateLimit (Upstash)', () => {
     expect(await checkSharedRateLimit('1.1.1.1', env)).toEqual({ allowed: false, retryAfterSeconds: 13 });
   });
 
+  it('re-sets the expiry when the key has none, so an IP is never locked out forever', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(upstashResponse(RATE_LIMIT_MAX_REQUESTS + 5, -1))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ result: 1 }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await checkSharedRateLimit('1.1.1.1', env)).toEqual({
+      allowed: false,
+      retryAfterSeconds: RATE_LIMIT_WINDOW_MS / 1000,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
+      `https://example-redis.upstash.io/pexpire/${encodeURIComponent('nova-chat:rl:1.1.1.1')}/${RATE_LIMIT_WINDOW_MS}`,
+    );
+  });
+
+  it('falls back to memory when the expiry cannot be repaired', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(upstashResponse(3, -1))
+        .mockResolvedValueOnce(new Response('err', { status: 500 })),
+    );
+    expect(await checkSharedRateLimit('1.1.1.1', env)).toBeNull();
+  });
+
   it('returns null so the caller falls back to memory when Upstash errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('down', { status: 500 })));
     expect(await checkSharedRateLimit('1.1.1.1', env)).toBeNull();

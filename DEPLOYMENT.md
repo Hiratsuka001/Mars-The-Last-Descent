@@ -20,6 +20,8 @@ The game works without the proxy: NOVA falls back to its offline answers. Live A
    | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | No | Shares the rate limit (20 requests/minute per IP) across all Vercel instances. Without them, each instance counts separately. |
 
 3. Redeploy after changing variables.
+
+   > The rate limit identifies callers by `x-vercel-forwarded-for`, then `x-real-ip`. Vercel sets these itself. On another host, make sure your proxy overwrites those headers; otherwise clients can fake them and get around the limit.
 4. Check it: `curl -X POST https://<project>.vercel.app/api/chat -H "Content-Type: application/json" -d '{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}'` should return JSON with a `reply`.
 
 ## 2. GitHub Pages (frontend)
