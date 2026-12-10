@@ -187,6 +187,9 @@ const MARS_CONTEXT_KEYS = [
   'signalDirection',
   'signalDistanceTiles',
   'mysterySiteDiscovered',
+  'roverUnlocked',
+  'isDrivingRover',
+  'roverBatteryPct',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -258,7 +261,10 @@ export function validateGameContext(
       (raw.signalStrengthPct !== undefined && !isFiniteInRange(raw.signalStrengthPct, 0, 100)) ||
       (raw.signalDirection !== undefined && (typeof raw.signalDirection !== 'string' || !VALID_SIGNAL_DIRS.has(raw.signalDirection))) ||
       (raw.signalDistanceTiles !== undefined && !isFiniteInRange(raw.signalDistanceTiles, 0, 500)) ||
-      (raw.mysterySiteDiscovered !== undefined && typeof raw.mysterySiteDiscovered !== 'boolean')
+      (raw.mysterySiteDiscovered !== undefined && typeof raw.mysterySiteDiscovered !== 'boolean') ||
+      (raw.roverUnlocked !== undefined && typeof raw.roverUnlocked !== 'boolean') ||
+      (raw.isDrivingRover !== undefined && typeof raw.isDrivingRover !== 'boolean') ||
+      (raw.roverBatteryPct !== undefined && !isFiniteInRange(raw.roverBatteryPct, 0, 100))
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -309,6 +315,9 @@ export function validateGameContext(
       signalDirection: raw.signalDirection as MarsGameContext['signalDirection'],
       signalDistanceTiles: raw.signalDistanceTiles !== undefined ? Math.floor(raw.signalDistanceTiles) : undefined,
       mysterySiteDiscovered: raw.mysterySiteDiscovered,
+      roverUnlocked: raw.roverUnlocked,
+      isDrivingRover: raw.isDrivingRover,
+      roverBatteryPct: raw.roverBatteryPct !== undefined ? Math.floor(raw.roverBatteryPct) : undefined,
     };
     return { ok: true, value: validMars };
   }

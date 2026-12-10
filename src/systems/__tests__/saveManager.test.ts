@@ -263,6 +263,43 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(parsed?.worldSave?.mysterySiteDiscovered).toBe(true);
   });
 
+  it('persists and clamps Mars rover position and battery while preserving legacy saves without rover', () => {
+    const legacy = parseSavedProgressPayload(
+      JSON.stringify({ version: 3, currentChapter: 4, worldSave: { seed: 42 } }),
+    );
+    expect(legacy?.worldSave?.rover).toBeUndefined();
+
+    const valid = parseSavedProgressPayload(
+      JSON.stringify({
+        version: 3,
+        currentChapter: 4,
+        worldSave: {
+          seed: 42,
+          rover: { x: 412.46, y: -128.33, angle: 1.5708, battery: 145, isDriving: 1 },
+        },
+      }),
+    );
+    expect(valid?.worldSave?.rover).toEqual({
+      x: 412.5,
+      y: -128.3,
+      angle: 1.571,
+      battery: 100,
+      isDriving: true,
+    });
+
+    const invalid = parseSavedProgressPayload(
+      JSON.stringify({
+        version: 3,
+        currentChapter: 4,
+        worldSave: {
+          seed: 42,
+          rover: { x: 'bad', y: 10, battery: 50 },
+        },
+      }),
+    );
+    expect(invalid?.worldSave?.rover).toBeUndefined();
+  });
+
   it('saves and resets all storage keys cleanly', () => {
     const progress = getSavedProgress();
     progress.currentChapter = 4;

@@ -26,6 +26,14 @@ export interface MysterySiteMinimapContext {
   discovered: boolean;
 }
 
+export interface RoverMinimapContext {
+  unlocked: boolean;
+  x: number;
+  y: number;
+  isDriving: boolean;
+  batteryPct: number;
+}
+
 export const MINIMAP_VIEW_RADIUS = 36;   // Tiles visible in circular HUD radar
 export const OVERLAY_VIEW_RADIUS = 110;  // Tiles visible in full map overlay
 export const REVEAL_RADIUS_TILES = 18;   // Tiles revealed around player
@@ -300,7 +308,8 @@ export class MinimapRenderer {
     stormIntensity?: number,
     reduceMotion?: boolean,
     drone?: DroneMinimapContext | null,
-    mysterySite?: MysterySiteMinimapContext | null
+    mysterySite?: MysterySiteMinimapContext | null,
+    rover?: RoverMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -613,24 +622,12 @@ export class MinimapRenderer {
       );
     }
 
-    // 4b. Martian Dust Storm Radio Interference / Fuzz
-    if (drone && drone.phase !== 'docked') {
-      this.renderDroneOverlay(
-        targetCtx,
-        world,
-        playerTileX,
-        playerTileY,
-        center,
-        scale,
-        OVERLAY_VIEW_RADIUS,
-        time,
-        drone,
-        samples,
-        collectedSampleIds,
-        true,
-      );
+    // 4a-rover. Unlocked Mars LRV Rover Marker & Battery Status
+    if (rover?.unlocked) {
+      this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, false);
     }
 
+    // 4b. Martian Dust Storm Radio Interference / Fuzz
     if (stormIntensity && stormIntensity > 0.05) {
       const fuzzAlpha = Math.min(0.68, stormIntensity * 0.65);
       targetCtx.fillStyle = `rgba(180, 83, 9, ${fuzzAlpha * 0.55})`;
@@ -774,7 +771,8 @@ export class MinimapRenderer {
     stormIntensity?: number,
     reduceMotion?: boolean,
     drone?: DroneMinimapContext | null,
-    mysterySite?: MysterySiteMinimapContext | null
+    mysterySite?: MysterySiteMinimapContext | null,
+    rover?: RoverMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -1031,6 +1029,10 @@ export class MinimapRenderer {
       );
     }
 
+    if (rover?.unlocked) {
+      this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, true);
+    }
+
     if (stormIntensity && stormIntensity > 0.05) {
       const fuzzAlpha = Math.min(0.6, stormIntensity * 0.55);
       targetCtx.fillStyle = `rgba(180, 83, 9, ${fuzzAlpha * 0.5})`;
@@ -1200,6 +1202,74 @@ export class MinimapRenderer {
         targetCtx.textAlign = 'center';
         targetCtx.fillText('DRONE', dmx, dmy - 8);
       }
+    }
+    targetCtx.restore();
+  }
+
+  private renderRoverMarker(
+    targetCtx: CanvasRenderingContext2D,
+    playerTileX: number,
+    playerTileY: number,
+    center: number,
+    radius: number,
+    scale: number,
+    rover: RoverMinimapContext,
+    isOverlay: boolean,
+  ): void {
+    targetCtx.save();
+    if (rover.isDriving) {
+      targetCtx.strokeStyle = rover.batteryPct > 20 ? '#fbbf24' : '#f87171';
+      targetCtx.lineWidth = isOverlay ? 2 : 1.5;
+      targetCtx.beginPath();
+      targetCtx.arc(center, center, isOverlay ? 10 : 7.5, 0, Math.PI * 2);
+      targetCtx.stroke();
+      targetCtx.restore();
+      return;
+    }
+
+    const rTileX = rover.x / TILE_SIZE;
+    const rTileY = rover.y / TILE_SIZE;
+    const dx = (rTileX - playerTileX) * scale;
+    const dy = (rTileY - playerTileY) * scale;
+    const distPx = Math.hypot(dx, dy);
+
+    if (distPx <= radius - 6) {
+      const rx = center + dx;
+      const ry = center + dy;
+      const hw = isOverlay ? 5.5 : 4;
+      const hh = isOverlay ? 4 : 3;
+
+      targetCtx.fillStyle = '#f59e0b';
+      targetCtx.strokeStyle = '#fef3c7';
+      targetCtx.lineWidth = 1.2;
+      targetCtx.beginPath();
+      targetCtx.roundRect(rx - hw, ry - hh, hw * 2, hh * 2, 1.5);
+      targetCtx.fill();
+      targetCtx.stroke();
+
+      targetCtx.fillStyle = rover.batteryPct > 15 ? '#38bdf8' : '#ef4444';
+      targetCtx.fillRect(rx - hw + 1.5, ry - 1, Math.max(2, (hw * 2 - 3) * (rover.batteryPct / 100)), 2);
+
+      if (isOverlay) {
+        targetCtx.fillStyle = '#fde68a';
+        targetCtx.font = 'bold 9px monospace';
+        targetCtx.textAlign = 'center';
+        targetCtx.fillText(`ROVER ${rover.batteryPct}%`, rx, ry - 8);
+      }
+    } else if (!isOverlay) {
+      const ang = Math.atan2(dy, dx);
+      const edgeR = radius - 4;
+      const ex = center + Math.cos(ang) * edgeR;
+      const ey = center + Math.sin(ang) * edgeR;
+      targetCtx.translate(ex, ey);
+      targetCtx.rotate(ang);
+      targetCtx.fillStyle = '#f59e0b';
+      targetCtx.beginPath();
+      targetCtx.moveTo(4, 0);
+      targetCtx.lineTo(-3, -3);
+      targetCtx.lineTo(-3, 3);
+      targetCtx.closePath();
+      targetCtx.fill();
     }
     targetCtx.restore();
   }

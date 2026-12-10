@@ -404,7 +404,48 @@ async function runPass(browser, { name, width, height, isMobile }) {
     await page.locator('[data-testid="codex-modal"]').waitFor({ state: 'detached', timeout: 3000 });
     console.log(`  [PASS] Mystery Signal (12%->100%), Precursor Beacon (+6 RP), and Audio Log Trail verified`);
 
-    // 10. Save & Reload persistence check (minor finds + upgrades + analysed entries + beacon + logs)
+    // 10. Drivable Mars LRV Rover (unlocked after eq_lrv_buggy, board/exit, drain, solar recharge)
+    await page.evaluate(() => window.__grantPart?.());
+    await page.waitForTimeout(250);
+    const roverHudLoc = page.locator(isMobile ? '[data-testid="mobile-rover-hud"]' : '[data-testid="rover-hud"]');
+    await roverHudLoc.waitFor({ state: 'visible', timeout: 3000 });
+    const roverTp = await page.evaluate(() => window.__teleportToRover?.());
+    if (!roverTp?.success) {
+      throw new Error('Expected eq_lrv_buggy completion to unlock Mars Rover');
+    }
+    await page.waitForTimeout(200);
+    const roverBtnLoc = page.locator(isMobile ? '[data-testid="touch-rover-btn"]' : '[data-testid="rover-action-prompt"]');
+    await roverBtnLoc.waitFor({ state: 'visible', timeout: 3000 });
+
+    if (isMobile) await roverBtnLoc.click();
+    else await page.keyboard.press('KeyR');
+    await page.waitForTimeout(150);
+
+    const rvStart = await page.evaluate(() => window.__getRoverState?.());
+    if (!rvStart?.isDriving) {
+      throw new Error(`Expected Mars Rover to be driving after [R], got ${JSON.stringify(rvStart)}`);
+    }
+
+    await page.keyboard.down('ArrowUp');
+    await page.waitForTimeout(650);
+    await page.keyboard.up('ArrowUp');
+    const rvAfterDrive = await page.evaluate(() => window.__getRoverState?.());
+    const driveDist = Math.hypot((rvAfterDrive?.x ?? 0) - (rvStart?.x ?? 0), (rvAfterDrive?.y ?? 0) - (rvStart?.y ?? 0));
+    if (driveDist < 30 || (rvAfterDrive?.battery ?? 100) >= rvStart.battery) {
+      throw new Error(`Expected Mars Rover to travel >30px and drain battery, dist=${driveDist}, start=${rvStart.battery}, after=${rvAfterDrive?.battery}`);
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_15_mars_rover_driving.png`) });
+
+    if (isMobile) await page.locator('[data-testid="touch-rover-btn"]').click();
+    else await page.keyboard.press('KeyR');
+    await page.waitForTimeout(1100);
+    const rvRecharged = await page.evaluate(() => window.__getRoverState?.());
+    if (rvRecharged?.isDriving || (rvRecharged?.battery ?? 0) <= (rvAfterDrive?.battery ?? 100)) {
+      throw new Error(`Expected parked daylight rover to solar-recharge battery (${rvAfterDrive?.battery} -> ${rvRecharged?.battery})`);
+    }
+    console.log(`  [PASS] Mars LRV Rover board/drive (${Math.round(driveDist)}px), drain, exit & daylight solar recharge verified`);
+
+    // 11. Save & Reload persistence check (finds + upgrades + analysed + beacon + logs + rover)
     await page.evaluate(() => window.__saveCurrentWorldState?.());
     await page.reload({ waitUntil: 'domcontentloaded' });
     const resumeBtn = page.locator('[data-testid="continue-mission-btn"]');
@@ -427,11 +468,14 @@ async function runPass(browser, { name, width, height, isMobile }) {
       (persistedAfter?.analysedSampleIds?.length ?? 0) !== 1 ||
       (persistedAfter?.analysedMinorFindCategories?.length ?? 0) !== 1 ||
       persistedAfter?.mysterySiteDiscovered !== true ||
-      (persistedAfter?.recoveredLogIds?.length ?? 0) !== 6
+      (persistedAfter?.recoveredLogIds?.length ?? 0) !== 7 ||
+      typeof persistedAfter?.rover?.x !== 'number' ||
+      typeof persistedAfter?.rover?.y !== 'number' ||
+      typeof persistedAfter?.rover?.battery !== 'number'
     ) {
-      throw new Error(`New Phase 1/2 progress did not persist cleanly: ${JSON.stringify(persistedAfter)}`);
+      throw new Error(`New Phase 1/2/3 progress did not persist cleanly: ${JSON.stringify(persistedAfter)}`);
     }
-    console.log(`  [PASS] Save persistence across reload verified (finds=${reloadedFinds?.trim()}, drone/analyser/assays/beacon/logs persisted)`);
+    console.log(`  [PASS] Save persistence across reload verified (finds=${reloadedFinds?.trim()}, drone/analyser/assays/beacon/logs/rover persisted)`);
   } finally {
     await context.close();
   }

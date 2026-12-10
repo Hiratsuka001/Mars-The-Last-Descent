@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Compass,
   Flame,
+  Gauge,
   Gem,
   ListChecks,
   Microscope,
@@ -24,6 +25,7 @@ import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
 import type { DroneHudState } from './drone';
+import type { RoverHudState } from './rover';
 import type { SignalStatusSnapshot } from './signal';
 import type { DustStormHudState, MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
@@ -77,6 +79,8 @@ export interface WorldHudProps {
   sonarCooldown: number;
   droneHud: DroneHudState;
   onTriggerDroneToggle: () => void;
+  roverHud: RoverHudState;
+  onTriggerRoverToggle: () => void;
   onTriggerSonarScan: () => void;
   onTriggerPetNova: () => void;
   onOpenNovaChat: () => void;
@@ -144,6 +148,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   sonarCooldown,
   droneHud,
   onTriggerDroneToggle,
+  roverHud,
+  onTriggerRoverToggle,
   onTriggerSonarScan,
   onTriggerPetNova,
   onOpenNovaChat,
@@ -468,6 +474,24 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               BOOSTER OVERCHARGE · {supplyBoostHudSec}s
             </div>
           )}
+          {roverHud.unlocked && (
+            <div
+              data-testid="mobile-rover-hud"
+              className={`sm:hidden px-2.5 py-0.5 rounded-lg border font-mono text-[10px] font-bold flex items-center gap-1.5 ${
+                roverHud.isDriving
+                  ? 'bg-amber-950/90 border-amber-400/80 text-amber-200'
+                  : roverHud.isDepleted
+                    ? 'bg-red-950/90 border-red-400/70 text-red-200'
+                    : 'bg-slate-950/85 border-amber-500/50 text-amber-200'
+              }`}
+            >
+              <Gauge className="w-3 h-3 text-amber-400" />
+              <span>{roverHud.isDriving ? 'LRV' : roverHud.isRecharging ? 'CHG' : 'ROVER'}</span>
+              <span className={roverHud.batteryPct > 20 ? 'text-amber-300' : 'text-red-400'}>
+                {roverHud.batteryPct}%
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -786,7 +810,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 
       {/* Desktop Ability Deck (Bottom Left) */}
       {!isLaunching && !showEnding && (
-        <div className="hidden sm:flex absolute bottom-4 left-4 z-20 flex-col gap-2 pointer-events-none">
+        <div className="hidden sm:flex absolute bottom-4 left-4 z-20 flex-col items-start gap-2 pointer-events-none">
           <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 shadow-xl pointer-events-auto">
             <Flame className={`w-4 h-4 ${sprintEnergy > 20 ? 'text-amber-400 animate-pulse' : 'text-slate-500'}`} />
             <div className="flex flex-col gap-1 w-32">
@@ -864,6 +888,57 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             </button>
           )}
 
+          {roverHud.unlocked && (
+            <button
+              data-testid="rover-hud"
+              onClick={onTriggerRoverToggle}
+              className={`flex items-center gap-2.5 p-2 rounded-xl backdrop-blur-md border shadow-xl pointer-events-auto transition-all cursor-pointer ${
+                roverHud.isDriving
+                  ? 'bg-amber-950/90 border-amber-400 text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.35)]'
+                  : roverHud.isDepleted
+                    ? 'bg-slate-950/85 border-red-500/60 text-red-200'
+                    : 'bg-slate-950/90 border-amber-500/50 hover:bg-slate-900 text-amber-200'
+              }`}
+              title="Board or Exit Mars LRV Rover [R]"
+            >
+              <Gauge className={`w-4 h-4 ${roverHud.isDriving ? 'text-amber-300' : roverHud.isDepleted ? 'text-red-400' : 'text-amber-400'}`} />
+              <div className="text-left font-mono text-[10px] w-40">
+                <div className="flex items-center justify-between font-bold uppercase tracking-wider">
+                  <span>
+                    {roverHud.isDriving
+                      ? `LRV ${roverHud.speedKmh} KM/H`
+                      : roverHud.isDepleted
+                        ? 'ROVER EMPTY'
+                        : roverHud.isRecharging
+                          ? 'SOLAR CHARGING'
+                          : 'MARS ROVER'}
+                  </span>
+                  <span className={roverHud.batteryPct > 20 ? 'text-amber-300' : 'text-red-400'}>
+                    {roverHud.batteryPct}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+                  <div
+                    className={`h-full transition-all duration-100 ${
+                      roverHud.batteryPct > 20 ? 'bg-gradient-to-r from-amber-500 to-yellow-300' : 'bg-red-500'
+                    }`}
+                    style={{ width: `${roverHud.batteryPct}%` }}
+                  />
+                </div>
+                <div className="text-[9px] text-slate-400 mt-0.5 truncate">
+                  {roverHud.blockedBySnow
+                    ? 'Ice locked: mesh tires skip snow'
+                    : roverHud.isDriving
+                      ? 'Park in daylight to solar-charge'
+                      : 'No snow crossing · [R] near rover'}
+                </div>
+              </div>
+              <span className="ml-auto px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
+                R
+              </span>
+            </button>
+          )}
+
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 backdrop-blur-sm border border-slate-800/80 text-[10px] font-mono text-slate-400">
             <span className="text-cyan-400 font-bold">WASD:</span> Move
             <span className="text-slate-600 mx-1">·</span>
@@ -925,6 +1000,35 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </button>
         </div>
       )}
+
+      {/* Desktop Rover Board / Exit Prompt */}
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        roverHud.unlocked &&
+        (roverHud.isDriving || roverHud.isNearRover) && (
+          <div
+            data-testid="rover-action-prompt"
+            onClick={onTriggerRoverToggle}
+            className={`hidden sm:flex absolute ${
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+                ? 'bottom-28'
+                : 'bottom-14'
+            } left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border ${
+              roverHud.isDepleted && !roverHud.isDriving ? 'border-red-400/70' : 'border-amber-400'
+            } text-xs font-mono items-center gap-3 cursor-pointer pointer-events-auto shadow-[0_0_24px_rgba(245,158,11,0.35)]`}
+          >
+            <span className="p-1 px-2 rounded-lg bg-amber-400 text-slate-950 font-bold font-mono">[R]</span>
+            <span className="text-white font-bold">
+              {roverHud.isDriving
+                ? `EXIT MARS ROVER (LRV · ${roverHud.batteryPct}%)`
+                : roverHud.isDepleted
+                  ? 'ROVER BATTERY EMPTY · SOLAR RECHARGE IN DAYLIGHT'
+                  : `BOARD MARS ROVER (LRV · ${roverHud.batteryPct}%)`}
+            </span>
+          </div>
+        )}
 
       {/* Desktop Proximity Interaction Prompt Banner */}
       {!isShipTerminalOpen &&
@@ -1082,6 +1186,40 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </div>
         </div>
       )}
+
+      {/* Mobile Rover Touch Board/Exit Button */}
+
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        roverHud.unlocked &&
+        (roverHud.isDriving || roverHud.isNearRover) && (
+          <button
+            data-testid="touch-rover-btn"
+            onClick={onTriggerRoverToggle}
+            className={`sm:hidden fixed ${
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+                ? 'bottom-[212px]'
+                : 'bottom-[164px]'
+            } left-4 z-30 px-3.5 py-2.5 rounded-2xl font-bold font-mono text-xs shadow-lg flex items-center gap-2 cursor-pointer pointer-events-auto border ${
+              roverHud.isDriving
+                ? 'bg-amber-400 active:bg-amber-300 border-amber-200 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.55)]'
+                : roverHud.isDepleted
+                  ? 'bg-slate-900/95 border-red-400/70 text-red-200'
+                  : 'bg-amber-500 active:bg-amber-400 border-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.5)] animate-pulse'
+            }`}
+          >
+            <Gauge className="w-4 h-4" />
+            <span>
+              {roverHud.isDriving
+                ? `[R] EXIT LRV (${roverHud.batteryPct}%)`
+                : roverHud.isDepleted
+                  ? `EMPTY (${roverHud.batteryPct}%)`
+                  : `[R] DRIVE LRV (${roverHud.batteryPct}%)`}
+            </span>
+          </button>
+        )}
 
       {/* Mobile Proximity Action Button (floating above D-pad, never colliding with minimap) */}
       {!isShipTerminalOpen &&

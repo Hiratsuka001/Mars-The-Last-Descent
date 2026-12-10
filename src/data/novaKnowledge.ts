@@ -530,6 +530,11 @@ Spend RP at the crashed ship (costs per level, optional):
 - Each salvaged wreck upgrades receiver clarity; at 6/8 wrecks it locks bearing and distance to the optional Ares-IV Precursor Homing Beacon (+6 RP, does not block launch).
 - Each of the 8 salvaged wrecks unlocks a fictional audio log ending with a trail hint toward nearby wrecks, biomes, story spots, or the 401.5 MHz signal.
 
+# Drivable Mars LRV Rover (Unlocked via eq_lrv_buggy wreck)
+- Completing the Apollo LRV wreck unlocks a drivable Mars buggy near the wreck; board or exit with [R] (or the mobile Rover button).
+- Drives much faster than walking, drains battery while moving, and recharges solar cells only when parked in daylight. At 0% battery it stops cleanly so the player walks.
+- Terrain rule: cannot cross blocking props/water OR snow/cryo-ice plains because open wire-mesh lunar tires spin out on frosted ice crust (dismount to walk onto snow). Dust storms slow the rover too; ship/wreck shelter rules still apply.
+
 # The ${GAME_CONSTANTS.PARTS_REQUIRED} salvage wrecks (mission -> part -> biomes -> mini-game)
 ${renderMarsWrecksSection()}
 

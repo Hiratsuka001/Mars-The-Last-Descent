@@ -56,6 +56,16 @@ import {
   type DroneHudState,
   type ScoutDroneState,
 } from './world/drone';
+import {
+  MARS_ROVER_CONSTANTS,
+  buildRoverHudState,
+  canBoardMarsRover,
+  createInitialRoverState,
+  findSafeDismountSpot,
+  findSafeRoverSpot,
+  type MarsRoverState,
+  type RoverHudState,
+} from './world/rover';
 import { WorldHud } from './world/WorldHud';
 import { WorldModals } from './world/WorldModals';
 import { GAME_CONSTANTS } from '../data/gameFacts';
@@ -261,6 +271,14 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const lastDroneHudRef = useRef<string>('');
   const [droneHud, setDroneHud] = useState<DroneHudState>(() =>
     buildDroneHudState(droneRef.current, {}, 0, 0),
+  );
+
+  // Drivable Mars LRV Rover State (unlocked after completing eq_lrv_buggy)
+  const roverRef = useRef<MarsRoverState>(createInitialRoverState());
+  const lastRoverHudRef = useRef<string>('');
+  const roverSnowHintShownRef = useRef<boolean>(false);
+  const [roverHud, setRoverHud] = useState<RoverHudState>(() =>
+    buildRoverHudState(roverRef.current, 0, 0, false),
   );
 
   // NOVA Sonar Ping & Compass Navigation State
@@ -637,6 +655,32 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         playerRef.current.x = safeSpawn.x;
         playerRef.current.y = safeSpawn.y;
       }
+
+      if (worldSave.rover) {
+        roverRef.current = {
+          ...createInitialRoverState(),
+          unlocked: true,
+          x: worldSave.rover.x,
+          y: worldSave.rover.y,
+          angle: worldSave.rover.angle,
+          battery: worldSave.rover.battery,
+          isDriving: Boolean(worldSave.rover.isDriving) && worldSave.rover.battery >= MARS_ROVER_CONSTANTS.MIN_BATTERY_TO_BOARD,
+        };
+        if (roverRef.current.isDriving) {
+          playerRef.current.x = roverRef.current.x;
+          playerRef.current.y = roverRef.current.y;
+        }
+      } else if ((worldSave.completedEquipmentIds || []).includes('eq_lrv_buggy')) {
+        const lrvWreck = equipmentListRef.current.find((e) => e.def.id === 'eq_lrv_buggy');
+        const spot = findSafeRoverSpot(
+          lrvWreck ? lrvWreck.worldX : safeSpawn.x,
+          lrvWreck ? lrvWreck.worldY : safeSpawn.y,
+          collisionRef.current,
+          worldRef.current,
+        );
+        roverRef.current = { ...createInitialRoverState(), unlocked: true, x: spot.x, y: spot.y };
+      }
+      setRoverHud(buildRoverHudState(roverRef.current, playerRef.current.x, playerRef.current.y, false));
     } else {
       let initialRp = 0;
       if (saved.moonChapter?.completed && !saved.moonChapter?.rpApplied) {
@@ -888,6 +932,32 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getDiscoveredLandmarks = () => discoveredLandmarksRef.current;
     window.__getResearchPoints = () => researchPointsRef.current;
     window.__getUpgrades = () => upgradesRef.current;
+    window.__teleportToRover = () => {
+      const rv = roverRef.current;
+      if (!rv.unlocked) return { success: false };
+      if (!rv.isDriving) {
+        const spot = findSafeDismountSpot(rv, collisionRef.current);
+        playerRef.current.x = spot.x;
+        playerRef.current.y = spot.y;
+        novaRef.current.x = spot.x - 14;
+        novaRef.current.y = spot.y;
+        cameraRef.current.x = spot.x;
+        cameraRef.current.y = spot.y;
+      }
+      fogRef.current.revealArea(Math.floor(rv.x / 16), Math.floor(rv.y / 16), 18);
+      return { success: true, x: rv.x, y: rv.y, battery: rv.battery };
+    };
+    window.__getRoverState = () => {
+      const rv = roverRef.current;
+      return {
+        unlocked: rv.unlocked,
+        isDriving: rv.isDriving,
+        x: rv.x,
+        y: rv.y,
+        battery: rv.battery,
+        speed: rv.speed,
+      };
+    };
     window.__getDroneState = () => ({ ...droneRef.current });
     window.__teleportToMysterySite = () => {
       const site = mysterySiteRef.current;
@@ -1477,6 +1547,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         researchPoints: researchPointsRef.current,
         upgrades: upgradesRef.current,
         bonusRpWreckIds: bonusRpWreckIdsRef.current,
+        ...(roverRef.current.unlocked
+          ? {
+              rover: {
+                x: Math.round(roverRef.current.x * 10) / 10,
+                y: Math.round(roverRef.current.y * 10) / 10,
+                angle: Math.round(roverRef.current.angle * 1000) / 1000,
+                battery: Math.round(roverRef.current.battery * 10) / 10,
+                isDriving: roverRef.current.isDriving,
+              },
+            }
+          : {}),
       },
       force
     );
@@ -1594,6 +1675,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       playerRef.current.x = saved.playerTileX * 16 + 8;
       playerRef.current.y = saved.playerTileY * 16 + 12;
       playerRef.current.facing = saved.playerFacing || 'down';
+      if (saved.rover) {
+        roverRef.current = {
+          ...createInitialRoverState(),
+          unlocked: true,
+          x: saved.rover.x,
+          y: saved.rover.y,
+          angle: saved.rover.angle,
+          battery: saved.rover.battery,
+          isDriving: Boolean(saved.rover.isDriving) && saved.rover.battery >= MARS_ROVER_CONSTANTS.MIN_BATTERY_TO_BOARD,
+        };
+      }
       cameraRef.current.x = playerRef.current.x;
       cameraRef.current.y = playerRef.current.y;
 
@@ -1663,6 +1755,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     stormIntensityRef.current = 0;
     lastStormHudSecRef.current = 0;
     stormQuestTriggeredRef.current = false;
+    roverRef.current = createInitialRoverState();
+    lastRoverHudRef.current = '';
+    setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
     setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: false });
     setRecoveredLogIds([]);
     recoveredLogIdsRef.current = [];
@@ -1810,6 +1905,96 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     }
     setDroneHud(buildDroneHudState(droneRef.current, upgradesRef.current, playerRef.current.x, playerRef.current.y));
   }, []);
+
+  const ensureRoverUnlocked = useCallback((showAnnounce = false) => {
+    if (roverRef.current.unlocked) return;
+    const lrvWreck = equipmentListRef.current.find((e) => e.def.id === 'eq_lrv_buggy');
+    const spot = findSafeRoverSpot(
+      lrvWreck ? lrvWreck.worldX : playerRef.current.x,
+      lrvWreck ? lrvWreck.worldY : playerRef.current.y,
+      collisionRef.current,
+      worldRef.current,
+    );
+    roverRef.current = {
+      ...createInitialRoverState(),
+      unlocked: true,
+      x: spot.x,
+      y: spot.y,
+    };
+    const isNight =
+      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+    setRoverHud(buildRoverHudState(roverRef.current, playerRef.current.x, playerRef.current.y, isNight));
+    if (showAnnounce) {
+      setNovaBubble({
+        text: 'Apollo LRV rebuilt! Press [R] beside the buggy to drive across rocky & sand plains.',
+        mood: 'celebrate',
+      });
+      novaBubbleTimerRef.current = 5.5;
+      generalBubbleCooldownRef.current = 12.0;
+    }
+  }, []);
+
+  const triggerRoverToggle = useCallback(() => {
+    const rv = roverRef.current;
+    if (!rv.unlocked) return;
+    const isNight =
+      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+
+    if (rv.isDriving) {
+      rv.isDriving = false;
+      rv.speed = 0;
+      rv.bounceOffset = 0;
+      const spot = findSafeDismountSpot(rv, collisionRef.current);
+      playerRef.current.x = spot.x;
+      playerRef.current.y = spot.y;
+      novaRef.current.x = spot.x - 16;
+      novaRef.current.y = spot.y;
+      novaRef.current.trail = [{ x: novaRef.current.x, y: novaRef.current.y, facing: playerRef.current.facing }];
+      sound.playClick();
+      setNovaBubble({
+        text: isNight
+          ? 'LRV parked. Wait for morning light so the solar cell recharges the battery.'
+          : 'LRV parked — solar deck recharging in Martian daylight.',
+        mood: 'idle',
+      });
+      novaBubbleTimerRef.current = 3.5;
+      setRoverHud(buildRoverHudState(rv, playerRef.current.x, playerRef.current.y, isNight));
+      triggerAutoSave(false);
+      return;
+    }
+
+    if (Math.hypot(playerRef.current.x - rv.x, playerRef.current.y - rv.y) > MARS_ROVER_CONSTANTS.BOARD_RADIUS_PX) {
+      return;
+    }
+
+    if (!canBoardMarsRover(rv, playerRef.current.x, playerRef.current.y)) {
+      sound.playMistake();
+      setNovaBubble({
+        text: 'Rover battery too low! Park in daylight until solar charge exceeds 2%.',
+        mood: 'warning',
+      });
+      novaBubbleTimerRef.current = 4.0;
+      return;
+    }
+
+    rv.isDriving = true;
+    rv.speed = 0;
+    playerRef.current.x = rv.x;
+    playerRef.current.y = rv.y;
+    novaRef.current.x = rv.x;
+    novaRef.current.y = rv.y;
+    sound.playClick();
+    pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'rover_boarded' });
+    setNovaBubble({
+      text: 'Mars LRV online! [W/S] drive, [A/D] steer — wire-mesh tires skip snow plains. [R] exits.',
+      mood: 'happy',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 12.0;
+    setRoverHud(buildRoverHudState(rv, playerRef.current.x, playerRef.current.y, isNight));
+  }, [triggerAutoSave]);
 
   // Pet NOVA Companion & Activate Morale Boost
   const triggerPetNova = useCallback(() => {
@@ -2219,6 +2404,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     stormPhaseRef.current = 'active';
     stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S;
     stormQuestTriggeredRef.current = false;
+    roverRef.current = createInitialRoverState();
+    lastRoverHudRef.current = '';
+    setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
     lastStormHudSecRef.current = GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S;
     setStormHud({
       phase: 'active',
@@ -2245,6 +2433,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.INTERVAL_S;
     lastStormHudSecRef.current = 0;
     stormQuestTriggeredRef.current = false;
+    roverRef.current = createInitialRoverState();
+    lastRoverHudRef.current = '';
+    setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
     setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: isShelteredRef.current });
     setNovaBubble({
       text: 'Dust front clearing—visibility and radar telemetry nominal.',
@@ -2426,6 +2617,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         completedRef.current = nextCompleted;
         setRecoveredLogIds(nextLogs);
         recoveredLogIdsRef.current = nextLogs;
+        if (log.wreckId === 'eq_lrv_buggy') {
+          ensureRoverUnlocked(false);
+        }
 
         sound.playNovaChirp();
         setLogToast({
@@ -2457,6 +2651,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     completedRef.current = allEquipIds;
     setRecoveredLogIds(allLogIds);
     recoveredLogIdsRef.current = allLogIds;
+    ensureRoverUnlocked(false);
     setResearchPoints(10);
     researchPointsRef.current = 10;
 
@@ -2505,6 +2700,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     triggerPetNova,
     triggerSonarScan,
     triggerDroneToggle,
+    triggerRoverToggle,
   });
   // Launch interaction sequence with equipment
   const triggerEquipmentInteract = useCallback((eq: PlacedEquipment) => {
@@ -2560,6 +2756,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     completedRef.current = nextCompleted;
     setCollectedPartIds(nextParts);
     collectedPartIdsRef.current = nextParts;
+    if (equipId === 'eq_lrv_buggy') {
+      ensureRoverUnlocked(true);
+    }
 
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
@@ -2785,6 +2984,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         };
       })(),
       mysterySiteDiscovered: mysterySiteDiscoveredRef.current,
+      roverUnlocked: roverRef.current.unlocked,
+      isDrivingRover: roverRef.current.isDriving,
+      roverBatteryPct: Math.round(roverRef.current.battery),
     };
   }, []);
 
@@ -2848,6 +3050,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         droneRef,
         lastDroneHudRef,
         setDroneHud,
+        roverRef,
+        lastRoverHudRef,
+        setRoverHud,
+        roverSnowHintShownRef,
         sprintEnergyRef,
         isSprintingRef,
         boostSoundCooldownRef,
@@ -2981,6 +3187,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         lastCompassPointersRef,
         upgradesRef,
         droneRef,
+        roverRef,
         fogRef,
         sampleGlintTimerRef,
         minimapCanvasRef,
@@ -3078,6 +3285,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         sonarCooldown={sonarCooldown}
         droneHud={droneHud}
         onTriggerDroneToggle={triggerDroneToggle}
+        roverHud={roverHud}
+        onTriggerRoverToggle={triggerRoverToggle}
         onTriggerSonarScan={triggerSonarScan}
         onTriggerPetNova={triggerPetNova}
         onOpenNovaChat={() => setIsNovaChatOpen(true)}

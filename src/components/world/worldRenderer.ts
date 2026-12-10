@@ -12,10 +12,12 @@ import {
   REVEAL_RADIUS_TILES,
 } from '../../render/minimap';
 import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers';
+import { drawMarsRover } from '../../render/roverRender';
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { getHeadlampProfile, getUpgradeLevel } from '../../data/upgrades';
-import type { DroneMinimapContext } from '../../render/minimap';
+import type { DroneMinimapContext, RoverMinimapContext } from '../../render/minimap';
 import type { ScoutDroneState } from './drone';
+import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedMysterySite, PlacedSample, PlacedStorySpot } from '../../world/placement';
@@ -82,6 +84,7 @@ export interface WorldRenderParams {
   lastCompassPointersRef: React.MutableRefObject<CompassPointerSnapshot[]>;
   upgradesRef: React.MutableRefObject<PlayerUpgrades>;
   droneRef: React.MutableRefObject<ScoutDroneState>;
+  roverRef: React.MutableRefObject<MarsRoverState>;
   fogRef: React.MutableRefObject<FogOfWarSystem>;
   sampleGlintTimerRef: React.MutableRefObject<number>;
   minimapCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -137,6 +140,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     lastCompassPointersRef,
     upgradesRef,
     droneRef,
+    roverRef,
     fogRef,
     sampleGlintTimerRef,
     minimapCanvasRef,
@@ -245,6 +249,9 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       if (fp.type === 'boot') {
         ctx.fillRect(-2, -3, 4, 2);
         ctx.fillRect(-1.5, 0, 3, 3);
+      } else if (fp.type === 'rover_track') {
+        ctx.fillRect(-2, -6, 4, 2.5);
+        ctx.fillRect(-2, 3.5, 4, 2.5);
       } else {
         ctx.beginPath();
         ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
@@ -670,33 +677,48 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     });
   }
 
-  // Nova Companion
-  renderList.push({
-    type: 'nova',
-    sortY: nova.y,
-    render: (c) => {
-      const frameIdx = nova.isMoving ? Math.floor(nova.walkFrame) % 4 : 0;
-      const spriteKey = nova.isMoving ? `nova_walk_${nova.facing}_${frameIdx}` : `nova_idle_${nova.facing}`;
-      debugSpritesRef.current.novaSprite = spriteKey;
+  const roverState = roverRef.current;
 
-      drawEllipseShadow(c, Math.round(nova.x), Math.round(nova.y), 7, 3, 0.32);
-      atlas.drawSprite(c, spriteKey, Math.round(nova.x - 13), Math.round(nova.y - 24), 26, 26);
-    },
-  });
+  // Unlocked Mars LRV Rover (renders seated astronaut + NOVA when driving)
+  if (roverState.unlocked) {
+    renderList.push({
+      type: 'rover',
+      sortY: roverState.y + 2,
+      render: (c) => drawMarsRover(c, roverState, isNightRender, time),
+    });
+  }
 
-  // Astronaut Player
-  renderList.push({
-    type: 'player',
-    sortY: player.y,
-    render: (c) => {
-      const frameIdx = player.isMoving ? Math.floor(player.walkFrame) % 4 : 0;
-      const spriteKey = player.isMoving ? `player_walk_${player.facing}_${frameIdx}` : `player_idle_${player.facing}`;
-      debugSpritesRef.current.playerSprite = spriteKey;
+  // Nova Companion & Astronaut Player (drawn standalone when not driving rover)
+  if (!roverState.isDriving) {
+    renderList.push({
+      type: 'nova',
+      sortY: nova.y,
+      render: (c) => {
+        const frameIdx = nova.isMoving ? Math.floor(nova.walkFrame) % 4 : 0;
+        const spriteKey = nova.isMoving ? `nova_walk_${nova.facing}_${frameIdx}` : `nova_idle_${nova.facing}`;
+        debugSpritesRef.current.novaSprite = spriteKey;
 
-      drawEllipseShadow(c, Math.round(player.x), Math.round(player.y), 8, 3.5, 0.35);
-      atlas.drawSprite(c, spriteKey, Math.round(player.x - 10), Math.round(player.y - 27), 20, 28);
-    },
-  });
+        drawEllipseShadow(c, Math.round(nova.x), Math.round(nova.y), 7, 3, 0.32);
+        atlas.drawSprite(c, spriteKey, Math.round(nova.x - 13), Math.round(nova.y - 24), 26, 26);
+      },
+    });
+
+    renderList.push({
+      type: 'player',
+      sortY: player.y,
+      render: (c) => {
+        const frameIdx = player.isMoving ? Math.floor(player.walkFrame) % 4 : 0;
+        const spriteKey = player.isMoving ? `player_walk_${player.facing}_${frameIdx}` : `player_idle_${player.facing}`;
+        debugSpritesRef.current.playerSprite = spriteKey;
+
+        drawEllipseShadow(c, Math.round(player.x), Math.round(player.y), 8, 3.5, 0.35);
+        atlas.drawSprite(c, spriteKey, Math.round(player.x - 10), Math.round(player.y - 27), 20, 28);
+      },
+    });
+  } else {
+    debugSpritesRef.current.playerSprite = 'mars_rover_driving';
+    debugSpritesRef.current.novaSprite = 'mars_rover_copilot';
+  }
 
   // Coaxial Scout Drone (hovering when deployed / returning)
   const droneState = droneRef.current;
@@ -829,12 +851,18 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       lCtx.globalCompositeOperation = 'destination-out';
 
       const playerScreenX = viewCenterW + (player.x - camRenderX) * cameraScale;
-      const playerScreenY = viewCenterH + (player.y - 14 - camRenderY) * cameraScale;
-      const coneRadius = headlampProfile.coneRadiusPx * (cameraScale / 3);
+      const playerScreenY = viewCenterH + (player.y - (roverState.isDriving ? 6 : 14) - camRenderY) * cameraScale;
+      const coneRadius = headlampProfile.coneRadiusPx * (cameraScale / 3) * (roverState.isDriving ? 1.2 : 1.0);
       let coneAngle = Math.PI / 2;
-      if (player.facing === 'up') coneAngle = -Math.PI / 2;
-      else if (player.facing === 'left') coneAngle = Math.PI;
-      else if (player.facing === 'right') coneAngle = 0;
+      if (roverState.isDriving) {
+        coneAngle = roverState.angle;
+      } else if (player.facing === 'up') {
+        coneAngle = -Math.PI / 2;
+      } else if (player.facing === 'left') {
+        coneAngle = Math.PI;
+      } else if (player.facing === 'right') {
+        coneAngle = 0;
+      }
 
       const pGrad = lCtx.createRadialGradient(playerScreenX, playerScreenY, 6, playerScreenX, playerScreenY, coneRadius);
       pGrad.addColorStop(0, 'rgba(0, 0, 0, 0.95)');
@@ -938,6 +966,20 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         lCtx.beginPath();
         lCtx.arc(drScrX, drScrY, 95, 0, Math.PI * 2);
         lCtx.fill();
+      }
+
+      if (roverState.unlocked && !roverState.isDriving) {
+        const rvScrX = viewCenterW + (roverState.x - camRenderX) * cameraScale;
+        const rvScrY = viewCenterH + (roverState.y - 6 - camRenderY) * cameraScale;
+        if (rvScrX >= -60 && rvScrX <= canvas.width + 60 && rvScrY >= -60 && rvScrY <= canvas.height + 60) {
+          const rvGrad = lCtx.createRadialGradient(rvScrX, rvScrY, 5, rvScrX, rvScrY, 44);
+          rvGrad.addColorStop(0, 'rgba(0, 0, 0, 0.85)');
+          rvGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          lCtx.fillStyle = rvGrad;
+          lCtx.beginPath();
+          lCtx.arc(rvScrX, rvScrY, 44, 0, Math.PI * 2);
+          lCtx.fill();
+        }
       }
 
       if (mysterySite) {
@@ -1375,6 +1417,16 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       }
     : null;
 
+  const roverRadarCtx: RoverMinimapContext | null = roverState.unlocked
+    ? {
+        unlocked: true,
+        x: roverState.x,
+        y: roverState.y,
+        isDriving: roverState.isDriving,
+        batteryPct: Math.round(Math.max(0, Math.min(100, roverState.battery))),
+      }
+    : null;
+
   // Render HUD Circular Minimap
   if (minimapCanvasRef.current) {
     const mCtx = minimapCanvasRef.current.getContext('2d');
@@ -1401,6 +1453,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         reduceMotionActive,
         droneRadarCtx,
         mysterySiteCtx,
+        roverRadarCtx,
       );
     }
   }
@@ -1431,6 +1484,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         reduceMotionActive,
         droneRadarCtx,
         mysterySiteCtx,
+        roverRadarCtx,
       );
     }
   }

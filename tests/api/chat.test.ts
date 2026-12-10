@@ -396,8 +396,13 @@ describe('validateGameContext', () => {
         signalDirection: 'NE',
         signalDistanceTiles: 132,
         mysterySiteDiscovered: false,
+        roverUnlocked: true,
+        isDrivingRover: true,
+        roverBatteryPct: 68,
       }).ok,
     ).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), roverBatteryPct: 140 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), roverUnlocked: 'yes' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });

@@ -26,6 +26,8 @@ export type NovaEventType =
   | 'rock_analysed'
   | 'signal_level_changed'
   | 'final_site_found'
+  | 'rover_boarded'
+  | 'rover_depleted'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -90,6 +92,9 @@ export interface MarsGameContext {
   signalDirection?: 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
   signalDistanceTiles?: number;
   mysterySiteDiscovered?: boolean;
+  roverUnlocked?: boolean;
+  isDrivingRover?: boolean;
+  roverBatteryPct?: number;
 }
 
 export interface MoonGameContext {
@@ -201,6 +206,10 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} mystery signal upgraded${suffix}`;
     case 'final_site_found':
       return `- ${timePrefix} discovered precursor beacon site${suffix}`;
+    case 'rover_boarded':
+      return `- ${timePrefix} boarded Mars LRV rover`;
+    case 'rover_depleted':
+      return `- ${timePrefix} Mars rover battery depleted (recharges parked in daylight)`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -306,6 +315,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `sonar: ${ctx.sonarCooldownS <= 0 ? 'ready' : `cooldown ${ctx.sonarCooldownS.toFixed(1)}s`}`,
     `morale_boost: ${ctx.moraleBoostS > 0 ? `active (${ctx.moraleBoostS.toFixed(1)}s left)` : 'inactive'}`,
     `ship_repaired: ${ctx.isShipRepaired}`,
+    `mars_rover: ${ctx.roverUnlocked ? (ctx.isDrivingRover ? `driving (${ctx.roverBatteryPct ?? 100}% battery)` : `parked (${ctx.roverBatteryPct ?? 100}% battery)`) : 'locked (salvage Apollo LRV wreck)'}`,
     `near_object: ${ctx.nearObjectName || 'none'}`,
   ].join('\n');
 }

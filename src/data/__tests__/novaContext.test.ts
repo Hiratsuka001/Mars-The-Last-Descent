@@ -31,16 +31,20 @@ describe('Phase 1 & Phase 2 NOVA events and mystery signal state formatting', ()
     pushNovaEvent({ atPlaySeconds: 25, type: 'rock_analysed', detail: 'Basalt Core' });
     pushNovaEvent({ atPlaySeconds: 40, type: 'signal_level_changed', detail: 'Receiver tier 4/4' });
     pushNovaEvent({ atPlaySeconds: 60, type: 'final_site_found', detail: 'Ares-IV Precursor Homing Beacon (+6 RP)' });
+    pushNovaEvent({ atPlaySeconds: 70, type: 'rover_boarded' });
+    pushNovaEvent({ atPlaySeconds: 85, type: 'rover_depleted' });
 
-    const block = formatRecentEventsBlock(5);
+    const block = formatRecentEventsBlock(6);
     expect(block).toContain('launched scout drone');
     expect(block).toContain('analysed specimen Basalt Core');
     expect(block).toContain('mystery signal upgraded Receiver tier 4/4');
     expect(block).toContain('discovered precursor beacon site Ares-IV Precursor Homing Beacon (+6 RP)');
+    expect(block).toContain('boarded Mars LRV rover');
+    expect(block).toContain('Mars rover battery depleted (recharges parked in daylight)');
     clearNovaEvents();
   });
 
-  it('renders mystery_signal bearing and decoded status in game state block', () => {
+  it('renders mystery_signal and mars_rover status in game state block', () => {
     const baseMars = {
       location: 'mars' as const,
       solNumber: 2,

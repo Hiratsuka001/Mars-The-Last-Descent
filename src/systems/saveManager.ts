@@ -15,6 +15,14 @@ import { normalizePlayerUpgrades, type PlayerUpgradesState } from '../data/upgra
 
 export type PlayerUpgrades = PlayerUpgradesState;
 
+export interface SavedRoverState {
+  x: number;
+  y: number;
+  angle: number;
+  battery: number;
+  isDriving?: boolean;
+}
+
 export interface WorldSaveData {
   version: 3;
   seed: number | string;
@@ -46,6 +54,7 @@ export interface WorldSaveData {
   supplyDropsClaimed?: number;
   activeQuests?: ActiveQuestState[];
   completedQuestIds?: string[];
+  rover?: SavedRoverState;
 }
 
 export interface MoonChapterData {
@@ -188,6 +197,22 @@ function sanitizeActiveQuests(raw: unknown): ActiveQuestState[] {
   return out;
 }
 
+function sanitizeRoverState(raw: unknown): SavedRoverState | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const x = toFiniteNumber(raw.x, Number.NaN);
+  const y = toFiniteNumber(raw.y, Number.NaN);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const angle = toFiniteNumber(raw.angle, 0);
+  const battery = Math.max(0, Math.min(100, toFiniteNumber(raw.battery, 100)));
+  return {
+    x: Math.round(x * 10) / 10,
+    y: Math.round(y * 10) / 10,
+    angle: Number.isFinite(angle) ? Math.round(angle * 1000) / 1000 : 0,
+    battery: Math.round(battery * 10) / 10,
+    isDriving: Boolean(raw.isDriving),
+  };
+}
+
 /**
  * Migrate and validate WorldSaveData (v1/v2/v3) into a safe v3 shape.
  */
@@ -248,6 +273,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     supplyDropsClaimed: Math.max(0, Math.floor(toFiniteNumber(raw.supplyDropsClaimed, 0))),
     activeQuests: sanitizeActiveQuests(raw.activeQuests),
     completedQuestIds: toStringArray(raw.completedQuestIds),
+    ...(sanitizeRoverState(raw.rover) ? { rover: sanitizeRoverState(raw.rover) } : {}),
   };
 }
 
