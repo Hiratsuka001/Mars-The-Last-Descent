@@ -2359,11 +2359,18 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const nextAnalysed = [...analysedSampleIdsRef.current, sampleId];
     analysedSampleIdsRef.current = nextAnalysed;
     setAnalysedSampleIds(nextAnalysed);
+    const sampleName = SCIENCE_SAMPLES[sampleId]?.name || sampleId;
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
       type: 'rock_analysed',
-      detail: SCIENCE_SAMPLES[sampleId]?.name || sampleId,
+      detail: sampleName,
     });
+    setNovaBubble({
+      text: `Lab assay complete on ${sampleName}! Deeper Mars spectroscopy notes added to your Codex.`,
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 10.0;
     triggerAutoSave(true);
   }, [triggerAutoSave]);
 
@@ -2389,11 +2396,18 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const nextAnalysed = [...analysedMinorFindCategoriesRef.current, category];
     analysedMinorFindCategoriesRef.current = nextAnalysed;
     setAnalysedMinorFindCategories(nextAnalysed);
+    const minorLabel = MINOR_FIND_DEFS[category]?.shortLabel || category;
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
       type: 'rock_analysed',
-      detail: MINOR_FIND_DEFS[category]?.shortLabel || category,
+      detail: minorLabel,
     });
+    setNovaBubble({
+      text: `Spectroscopy logged for ${minorLabel}! Check the Codex entry for the deeper mineral breakdown.`,
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 10.0;
     triggerAutoSave(true);
   }, [triggerAutoSave]);
 
@@ -2755,9 +2769,21 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       isSheltered: isShelteredRef.current,
       analysedSampleIds: [...analysedSampleIdsRef.current],
       analysedMinorCategories: [...analysedMinorFindCategoriesRef.current],
-      signalStrengthPct: signalHud.strengthPct,
-      signalDirection: signalHud.direction,
-      signalDistanceTiles: signalHud.locked ? signalHud.distTiles : undefined,
+      ...(() => {
+        const liveSig = computeSignalStatus(
+          completedRef.current.length,
+          mysterySiteDiscoveredRef.current,
+          tileX,
+          tileY,
+          mysterySiteRef.current?.tileX ?? tileX,
+          mysterySiteRef.current?.tileY ?? tileY,
+        );
+        return {
+          signalStrengthPct: liveSig.strengthPct,
+          signalDirection: liveSig.direction,
+          signalDistanceTiles: liveSig.locked ? liveSig.distTiles : undefined,
+        };
+      })(),
       mysterySiteDiscovered: mysterySiteDiscoveredRef.current,
     };
   }, []);

@@ -525,6 +525,11 @@ Spend RP at the crashed ship (costs per level, optional):
 - Scout Drone unlock (6 RP) + Range (5/11/18 RP) + Battery (5/11/18 RP)
 - Rock Analyser unlock (8 RP; enables spending RP in Codex to assay samples & minor finds)
 
+# Mystery Signal & Audio Log Trail (FICTIONAL framing + REAL orbital radio)
+- Real NASA/ESA Mars orbiters relay UHF packets near 401.5 MHz via the Electra radio standard; NOVA tracks a faint fictional homing signal on that band across the Mars chapter.
+- Each salvaged wreck upgrades receiver clarity; at 6/8 wrecks it locks bearing and distance to the optional Ares-IV Precursor Homing Beacon (+6 RP, does not block launch).
+- Each of the 8 salvaged wrecks unlocks a fictional audio log ending with a trail hint toward nearby wrecks, biomes, story spots, or the 401.5 MHz signal.
+
 # The ${GAME_CONSTANTS.PARTS_REQUIRED} salvage wrecks (mission -> part -> biomes -> mini-game)
 ${renderMarsWrecksSection()}
 
