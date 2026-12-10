@@ -64,10 +64,15 @@ export interface WorldModalsProps {
   completedEquipmentIds: string[];
   collectedSampleIds: string[];
   collectedMinorFindsCount?: number;
+  collectedMinorFindCategories?: string[];
+  analysedSampleIds?: string[];
+  analysedMinorFindCategories?: string[];
   discoveredStorySpotKinds?: string[];
   discoveredLandmarkIds: string[];
   recoveredLogIds: string[];
   researchPoints: number;
+  onAnalyseSample?: (sampleId: string) => void;
+  onAnalyseMinorCategory?: (category: import('../../data/minorFinds').MinorFindCategory) => void;
   isShipTerminalOpen: boolean;
   onCloseShipTerminal: () => void;
   collectedPartIds: string[];
@@ -116,10 +121,15 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
   completedEquipmentIds,
   collectedSampleIds,
   collectedMinorFindsCount = 0,
+  collectedMinorFindCategories = [],
+  analysedSampleIds = [],
+  analysedMinorFindCategories = [],
   discoveredStorySpotKinds = [],
   discoveredLandmarkIds,
   recoveredLogIds,
   researchPoints,
+  onAnalyseSample,
+  onAnalyseMinorCategory,
   isShipTerminalOpen,
   onCloseShipTerminal,
   collectedPartIds,
@@ -278,12 +288,18 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
           completedEquipmentIds={completedEquipmentIds}
           collectedSampleIds={collectedSampleIds}
           collectedMinorFindsCount={collectedMinorFindsCount}
+          collectedMinorFindCategories={collectedMinorFindCategories}
+          analysedSampleIds={analysedSampleIds}
+          analysedMinorFindCategories={analysedMinorFindCategories}
+          upgrades={upgrades}
           discoveredStorySpotKinds={discoveredStorySpotKinds}
           discoveredLandmarkIds={discoveredLandmarkIds}
           recoveredLogIds={recoveredLogIds}
           researchPoints={researchPoints}
           moonRelicIds={getSavedProgress().moonChapter?.relicIds || []}
           onClose={onCloseCodex}
+          onAnalyseSample={onAnalyseSample}
+          onAnalyseMinorCategory={onAnalyseMinorCategory}
         />
       )}
 

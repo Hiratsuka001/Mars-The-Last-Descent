@@ -24,7 +24,13 @@ import type {
 export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem } from '../world/chunk';
 import { SeededRNG } from '../world/noise';
-import { MINOR_FIND_DEFS } from '../data/minorFinds';
+import { MINOR_FIND_DEFS, type MinorFindCategory } from '../data/minorFinds';
+import {
+  canAnalyseMinorCategory,
+  canAnalyseSample,
+  MINOR_CATEGORY_ANALYSES,
+  SAMPLE_ANALYSES,
+} from '../data/rockAnalysis';
 import {
   applyQuestEvent,
   fillActiveQuests,
@@ -149,7 +155,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [collectedMinorFindIds, setCollectedMinorFindIds] = useState<string[]>([]);
   const collectedMinorFindIdsRef = useRef<Set<string>>(new Set());
   const collectedMinorFindArrayRef = useRef<string[]>([]);
+  const [collectedMinorFindCategories, setCollectedMinorFindCategories] = useState<string[]>([]);
+  const collectedMinorFindCategoriesRef = useRef<string[]>([]);
   const minorFindProgressRef = useRef<number>(0);
+
+  // Rock Analyser (Codex specimen & minor-find category deep science assays)
+  const [analysedSampleIds, setAnalysedSampleIds] = useState<string[]>([]);
+  const analysedSampleIdsRef = useRef<string[]>([]);
+  const [analysedMinorFindCategories, setAnalysedMinorFindCategories] = useState<string[]>([]);
+  const analysedMinorFindCategoriesRef = useRef<string[]>([]);
   const [nearbyMinorFind, setNearbyMinorFind] = useState<MinorFindItem | null>(null);
   const nearbyMinorFindRef = useRef<MinorFindItem | null>(null);
   const [minorFindToast, setMinorFindToast] = useState<MinorFindToastData | null>(null);
@@ -518,6 +532,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      const loadedMinorCats = Array.isArray(worldSave.collectedMinorFindCategories) ? worldSave.collectedMinorFindCategories : [];
+      setCollectedMinorFindCategories(loadedMinorCats);
+      collectedMinorFindCategoriesRef.current = loadedMinorCats;
+      const loadedAnalysedSamples = Array.isArray(worldSave.analysedSampleIds) ? worldSave.analysedSampleIds : [];
+      setAnalysedSampleIds(loadedAnalysedSamples);
+      analysedSampleIdsRef.current = loadedAnalysedSamples;
+      const loadedAnalysedMinor = Array.isArray(worldSave.analysedMinorFindCategories) ? worldSave.analysedMinorFindCategories : [];
+      setAnalysedMinorFindCategories(loadedAnalysedMinor);
+      analysedMinorFindCategoriesRef.current = loadedAnalysedMinor;
       minorFindProgressRef.current = typeof worldSave.minorFindProgress === 'number' ? worldSave.minorFindProgress : 0;
       setDiscoveredLandmarkIds(worldSave.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = worldSave.discoveredLandmarkIds || [];
@@ -1389,7 +1412,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         playTimeSeconds: playTimeRef.current,
         collectedSampleIds: collectedSamplesRef.current,
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
+        collectedMinorFindCategories: collectedMinorFindCategoriesRef.current,
         minorFindProgress: minorFindProgressRef.current,
+        analysedSampleIds: analysedSampleIdsRef.current,
+        analysedMinorFindCategories: analysedMinorFindCategoriesRef.current,
         discoveredLandmarkIds: discoveredLandmarksRef.current,
         discoveredStorySpotIds: discoveredStorySpotIdsRef.current,
         discoveredStorySpotKinds: discoveredStorySpotKindsRef.current,
@@ -1464,6 +1490,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      const loadedMinorCats = Array.isArray(saved.collectedMinorFindCategories) ? saved.collectedMinorFindCategories : [];
+      setCollectedMinorFindCategories(loadedMinorCats);
+      collectedMinorFindCategoriesRef.current = loadedMinorCats;
+      const loadedAnalysedSamples = Array.isArray(saved.analysedSampleIds) ? saved.analysedSampleIds : [];
+      setAnalysedSampleIds(loadedAnalysedSamples);
+      analysedSampleIdsRef.current = loadedAnalysedSamples;
+      const loadedAnalysedMinor = Array.isArray(saved.analysedMinorFindCategories) ? saved.analysedMinorFindCategories : [];
+      setAnalysedMinorFindCategories(loadedAnalysedMinor);
+      analysedMinorFindCategoriesRef.current = loadedAnalysedMinor;
       minorFindProgressRef.current = typeof saved.minorFindProgress === 'number' ? saved.minorFindProgress : 0;
       setDiscoveredLandmarkIds(saved.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = saved.discoveredLandmarkIds || [];
@@ -1527,6 +1562,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setCollectedMinorFindIds([]);
     collectedMinorFindArrayRef.current = [];
     collectedMinorFindIdsRef.current = new Set();
+    setCollectedMinorFindCategories([]);
+    collectedMinorFindCategoriesRef.current = [];
+    setAnalysedSampleIds([]);
+    analysedSampleIdsRef.current = [];
+    setAnalysedMinorFindCategories([]);
+    analysedMinorFindCategoriesRef.current = [];
     minorFindProgressRef.current = 0;
     setDiscoveredLandmarkIds([]);
     discoveredLandmarksRef.current = [];
@@ -1816,6 +1857,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const nextArray = [...collectedMinorFindArrayRef.current, mf.id];
     collectedMinorFindArrayRef.current = nextArray;
     setCollectedMinorFindIds(nextArray);
+    if (!collectedMinorFindCategoriesRef.current.includes(mf.category)) {
+      const nextCats = [...collectedMinorFindCategoriesRef.current, mf.category];
+      collectedMinorFindCategoriesRef.current = nextCats;
+      setCollectedMinorFindCategories(nextCats);
+    }
     setNearbyMinorFind(null);
     nearbyMinorFindRef.current = null;
 
@@ -2236,6 +2282,65 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     triggerAutoSave(true);
   }, [triggerAutoSave]);
 
+  const handleAnalyseSample = useCallback((sampleId: string) => {
+    if (
+      !canAnalyseSample(
+        sampleId,
+        upgradesRef.current,
+        researchPointsRef.current,
+        collectedSamplesRef.current,
+        analysedSampleIdsRef.current,
+      )
+    ) {
+      return;
+    }
+    const entry = SAMPLE_ANALYSES[sampleId];
+    if (!entry) return;
+    sound.playSuccess();
+    const nextRp = researchPointsRef.current - entry.costRp;
+    researchPointsRef.current = nextRp;
+    setResearchPoints(nextRp);
+    const nextAnalysed = [...analysedSampleIdsRef.current, sampleId];
+    analysedSampleIdsRef.current = nextAnalysed;
+    setAnalysedSampleIds(nextAnalysed);
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'rock_analysed',
+      detail: SCIENCE_SAMPLES[sampleId]?.name || sampleId,
+    });
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+
+  const handleAnalyseMinorCategory = useCallback((category: MinorFindCategory) => {
+    if (
+      !canAnalyseMinorCategory(
+        category,
+        upgradesRef.current,
+        researchPointsRef.current,
+        collectedMinorFindCategoriesRef.current,
+        collectedMinorFindArrayRef.current.length,
+        analysedMinorFindCategoriesRef.current,
+      )
+    ) {
+      return;
+    }
+    const entry = MINOR_CATEGORY_ANALYSES[category];
+    if (!entry) return;
+    sound.playSuccess();
+    const nextRp = researchPointsRef.current - entry.costRp;
+    researchPointsRef.current = nextRp;
+    setResearchPoints(nextRp);
+    const nextAnalysed = [...analysedMinorFindCategoriesRef.current, category];
+    analysedMinorFindCategoriesRef.current = nextAnalysed;
+    setAnalysedMinorFindCategories(nextAnalysed);
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'rock_analysed',
+      detail: MINOR_FIND_DEFS[category]?.shortLabel || category,
+    });
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+
   // Debug Shortcut: Grant 1 Part to test incremental unlocks & story log toasts
   const handleGrantOnePart = useCallback(() => {
     sound.playSuccess();
@@ -2541,6 +2646,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       completedQuestIds: [...completedQuestIdsRef.current],
       stormState: stormPhaseRef.current,
       isSheltered: isShelteredRef.current,
+      analysedSampleIds: [...analysedSampleIdsRef.current],
+      analysedMinorCategories: [...analysedMinorFindCategoriesRef.current],
     };
   }, []);
 
@@ -2876,10 +2983,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         completedEquipmentIds={completedEquipmentIds}
         collectedSampleIds={collectedSampleIds}
         collectedMinorFindsCount={collectedMinorFindIds.length}
+        collectedMinorFindCategories={collectedMinorFindCategories}
+        analysedSampleIds={analysedSampleIds}
+        analysedMinorFindCategories={analysedMinorFindCategories}
         discoveredStorySpotKinds={discoveredStorySpotKinds}
         discoveredLandmarkIds={discoveredLandmarkIds}
         recoveredLogIds={recoveredLogIds}
         researchPoints={researchPoints}
+        onAnalyseSample={handleAnalyseSample}
+        onAnalyseMinorCategory={handleAnalyseMinorCategory}
         isShipTerminalOpen={isShipTerminalOpen}
         onCloseShipTerminal={closeShipTerminal}
         collectedPartIds={collectedPartIds}

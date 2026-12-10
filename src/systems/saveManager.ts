@@ -7,6 +7,10 @@
 import { SerializedFogOfWar } from '../render/minimap';
 import { deriveLogIdsFromParts } from '../data/logs';
 import { QUEST_DEFINITIONS, type ActiveQuestState } from '../data/quests';
+import {
+  ALL_MINOR_ANALYSIS_CATEGORIES,
+  ALL_SAMPLE_ANALYSIS_IDS,
+} from '../data/rockAnalysis';
 import { normalizePlayerUpgrades, type PlayerUpgradesState } from '../data/upgrades';
 
 export type PlayerUpgrades = PlayerUpgradesState;
@@ -32,7 +36,10 @@ export interface WorldSaveData {
   upgrades?: PlayerUpgrades;
   bonusRpWreckIds?: string[];
   collectedMinorFindIds?: string[];
+  collectedMinorFindCategories?: string[];
   minorFindProgress?: number;
+  analysedSampleIds?: string[];
+  analysedMinorFindCategories?: string[];
   discoveredStorySpotIds?: string[];
   discoveredStorySpotKinds?: string[];
   supplyDropsClaimed?: number;
@@ -71,6 +78,19 @@ const STORAGE_KEY_V2 = 'beyond_depth_save_v2';
 const STORAGE_KEY_V1 = 'beyond_depth_save_v1';
 
 const VALID_FACINGS = new Set(['up', 'down', 'left', 'right']);
+const VALID_SAMPLE_IDS = new Set<string>(ALL_SAMPLE_ANALYSIS_IDS);
+const VALID_MINOR_CATEGORIES = new Set<string>(ALL_MINOR_ANALYSIS_CATEGORIES);
+
+function toKnownUniqueIds(value: unknown, valid: ReadonlySet<string>): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && valid.has(item) && !out.includes(item)) {
+      out.push(item);
+    }
+  }
+  return out;
+}
 
 function createDefaultMoonChapter(completed = false): MoonChapterData {
   return {
@@ -217,7 +237,10 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     upgrades: normalizePlayerUpgrades(upgradesRaw),
     bonusRpWreckIds: toStringArray(raw.bonusRpWreckIds),
     collectedMinorFindIds: toStringArray(raw.collectedMinorFindIds),
+    collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
+    analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),
+    analysedMinorFindCategories: toKnownUniqueIds(raw.analysedMinorFindCategories, VALID_MINOR_CATEGORIES),
     discoveredStorySpotIds: toStringArray(raw.discoveredStorySpotIds),
     discoveredStorySpotKinds: toStringArray(raw.discoveredStorySpotKinds),
     supplyDropsClaimed: Math.max(0, Math.floor(toFiniteNumber(raw.supplyDropsClaimed, 0))),

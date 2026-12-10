@@ -82,6 +82,8 @@ export interface MarsGameContext {
   completedQuestIds?: string[];
   stormState?: 'clear' | 'warning' | 'active';
   isSheltered?: boolean;
+  analysedSampleIds?: string[];
+  analysedMinorCategories?: string[];
 }
 
 export interface MoonGameContext {
@@ -281,6 +283,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `missing_parts: ${missingList.length > 0 ? missingList.join(', ') : 'none'}`,
     `samples: ${ctx.collectedSampleIds.length}/${Object.keys(SCIENCE_SAMPLES).length} = ${sampleNames.length > 0 ? sampleNames.join(', ') : 'none'}`,
     `minor_finds: ${ctx.minorFindsCount ?? 0} collected`,
+    `analysed_codex_entries: ${(ctx.analysedSampleIds?.length ?? 0) + (ctx.analysedMinorCategories?.length ?? 0)}/14`,
     `story_spots: ${(ctx.discoveredStorySpotKinds ?? []).length}/8 cataloged`,
     `supply_drops: ${ctx.supplyDropsClaimed ?? 0} claimed${ctx.activeDropDirection ? ` (active beacon ${ctx.activeDropDirection})` : ''}`,
     `side_quests: ${(ctx.completedQuestIds ?? []).length} done; active = ${describeActiveQuests(ctx.activeQuestIds)}`,

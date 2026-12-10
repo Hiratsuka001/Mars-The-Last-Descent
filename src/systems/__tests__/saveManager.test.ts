@@ -85,7 +85,10 @@ describe('saveManager migration and corrupt-save handling', () => {
     });
     expect(migrated.worldSave?.solTime).toBe(0.35);
     expect(migrated.worldSave?.collectedMinorFindIds).toEqual([]);
+    expect(migrated.worldSave?.collectedMinorFindCategories).toEqual([]);
     expect(migrated.worldSave?.minorFindProgress).toBe(0);
+    expect(migrated.worldSave?.analysedSampleIds).toEqual([]);
+    expect(migrated.worldSave?.analysedMinorFindCategories).toEqual([]);
     expect(migrated.worldSave?.discoveredStorySpotIds).toEqual([]);
     expect(migrated.worldSave?.discoveredStorySpotKinds).toEqual([]);
     expect(migrated.worldSave?.supplyDropsClaimed).toBe(0);
@@ -238,6 +241,23 @@ describe('saveManager migration and corrupt-save handling', () => {
       droneBattery: 1,
       rockAnalyser: 1,
     });
+  });
+
+  it('sanitizes rock analyser fields cleanly and rejects unknown IDs', () => {
+    const payload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 77,
+        collectedMinorFindCategories: ['meteorite', 'invalid_rock', 'meteorite', 'frost'],
+        analysedSampleIds: ['sample_hematite_blueberry', 'fake_sample', 'sample_hematite_blueberry'],
+        analysedMinorFindCategories: ['meteorite', 'fake_cat', 42],
+      },
+    });
+    const parsed = parseSavedProgressPayload(payload);
+    expect(parsed?.worldSave?.collectedMinorFindCategories).toEqual(['meteorite', 'frost']);
+    expect(parsed?.worldSave?.analysedSampleIds).toEqual(['sample_hematite_blueberry']);
+    expect(parsed?.worldSave?.analysedMinorFindCategories).toEqual(['meteorite']);
   });
 
   it('saves and resets all storage keys cleanly', () => {

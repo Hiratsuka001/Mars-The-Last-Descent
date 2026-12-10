@@ -2,10 +2,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { buildNovaSystemPrompt } from '../src/data/novaKnowledge';
 import type { MarsGameContext, MoonGameContext, NovaGameContext } from '../src/data/novaContext';
 import { QUEST_DEFINITIONS } from '../src/data/quests';
+import {
+  ALL_MINOR_ANALYSIS_CATEGORIES,
+  ALL_SAMPLE_ANALYSIS_IDS,
+} from '../src/data/rockAnalysis';
 import { STORY_SPOT_DEFINITIONS } from '../src/data/storySpots';
 
 const KNOWN_QUEST_IDS: ReadonlySet<string> = new Set(Object.keys(QUEST_DEFINITIONS));
 const KNOWN_STORY_SPOT_KINDS: ReadonlySet<string> = new Set(Object.keys(STORY_SPOT_DEFINITIONS));
+const KNOWN_SAMPLE_IDS: ReadonlySet<string> = new Set(ALL_SAMPLE_ANALYSIS_IDS);
+const KNOWN_MINOR_CATEGORIES: ReadonlySet<string> = new Set<string>(ALL_MINOR_ANALYSIS_CATEGORIES);
 const DROP_DIRECTION_PATTERN = /^\d{1,4}m (N|NE|E|SE|S|SW|W|NW)$/;
 
 /** Keeps only IDs the game defines (deduplicated); undefined stays undefined. */
@@ -174,6 +180,8 @@ const MARS_CONTEXT_KEYS = [
   'completedQuestIds',
   'stormState',
   'isSheltered',
+  'analysedSampleIds',
+  'analysedMinorCategories',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -239,7 +247,9 @@ export function validateGameContext(
       (raw.activeQuestIds !== undefined && !isStringArray(raw.activeQuestIds, 4)) ||
       (raw.completedQuestIds !== undefined && !isStringArray(raw.completedQuestIds, 32)) ||
       (raw.stormState !== undefined && (typeof raw.stormState !== 'string' || !VALID_STORM_STATES.has(raw.stormState))) ||
-      (raw.isSheltered !== undefined && typeof raw.isSheltered !== 'boolean')
+      (raw.isSheltered !== undefined && typeof raw.isSheltered !== 'boolean') ||
+      (raw.analysedSampleIds !== undefined && !isStringArray(raw.analysedSampleIds, 16)) ||
+      (raw.analysedMinorCategories !== undefined && !isStringArray(raw.analysedMinorCategories, 16))
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -284,6 +294,8 @@ export function validateGameContext(
       completedQuestIds: keepKnownIds(raw.completedQuestIds, KNOWN_QUEST_IDS),
       stormState: raw.stormState as MarsGameContext['stormState'],
       isSheltered: raw.isSheltered,
+      analysedSampleIds: keepKnownIds(raw.analysedSampleIds, KNOWN_SAMPLE_IDS),
+      analysedMinorCategories: keepKnownIds(raw.analysedMinorCategories, KNOWN_MINOR_CATEGORIES),
     };
     return { ok: true, value: validMars };
   }

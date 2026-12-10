@@ -1,14 +1,25 @@
 import React, { useState } from 'react';
 import { MISSIONS_DATA, MissionDiscovery } from '../data/missions';
 import { SCIENCE_SAMPLES, getSampleResearchPoints } from '../data/samples';
+import { MINOR_FIND_LIST, type MinorFindCategory } from '../data/minorFinds';
+import {
+  ALL_MINOR_ANALYSIS_CATEGORIES,
+  ALL_SAMPLE_ANALYSIS_IDS,
+  canAnalyseMinorCategory,
+  canAnalyseSample,
+  isMinorCategoryCollectedForAnalysis,
+  MINOR_CATEGORY_ANALYSES,
+  SAMPLE_ANALYSES,
+} from '../data/rockAnalysis';
 import { STORY_SPOT_LIST } from '../data/storySpots';
 import { ORDERED_LOGS, LogEntry } from '../data/logs';
 import { atlas } from '../render/atlas';
 import { sound } from '../systems/audio';
-import { X, Award, ExternalLink, Cpu, Compass, Sparkles, CheckCircle2, ChevronDown, ChevronUp, Lock, Microscope, Radio, Moon, Heart, Gauge } from 'lucide-react';
+import { X, Award, ExternalLink, Cpu, Compass, Sparkles, CheckCircle2, ChevronDown, ChevronUp, Lock, Microscope, Radio, Moon, Heart, Gauge, FlaskConical } from 'lucide-react';
 import { MOON_RELICS, MOON_SECRETS, MOON_MONUMENTS, MOON_ROCKS, MOON_SEISMIC_THUMPER } from '../data/moonMap';
 import { DID_YOU_KNOW } from '../data/didYouKnow';
-import { getSavedProgress } from '../systems/saveManager';
+import { getSavedProgress, type PlayerUpgrades } from '../systems/saveManager';
+import { getUpgradeLevel } from '../data/upgrades';
 import { useModalA11y } from '../systems/useModalA11y';
 import { NovaAvatar } from './NovaAvatar';
 
@@ -125,12 +136,18 @@ interface MissionArchiveModalProps {
   unlockedMissionIds?: string[];
   collectedSampleIds?: string[];
   collectedMinorFindsCount?: number;
+  collectedMinorFindCategories?: string[];
+  analysedSampleIds?: string[];
+  analysedMinorFindCategories?: string[];
+  upgrades?: PlayerUpgrades;
   discoveredStorySpotKinds?: string[];
   discoveredLandmarkIds?: string[];
   recoveredLogIds?: string[];
   researchPoints?: number;
   moonRelicIds?: string[];
   onClose: () => void;
+  onAnalyseSample?: (sampleId: string) => void;
+  onAnalyseMinorCategory?: (category: MinorFindCategory) => void;
   onSelectDiscovery?: (discovery: MissionDiscovery) => void;
 }
 
@@ -139,12 +156,18 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
   unlockedMissionIds = [],
   collectedSampleIds = [],
   collectedMinorFindsCount = 0,
+  collectedMinorFindCategories = [],
+  analysedSampleIds = [],
+  analysedMinorFindCategories = [],
+  upgrades = {},
   discoveredStorySpotKinds = [],
   discoveredLandmarkIds = [],
   recoveredLogIds = [],
   researchPoints = 0,
   moonRelicIds: propMoonRelicIds,
   onClose,
+  onAnalyseSample,
+  onAnalyseMinorCategory,
 }) => {
   const [activeTab, setActiveTab] = useState<'mars' | 'samples' | 'sites' | 'logs' | 'moon' | 'legacy'>('mars');
   const [selectedMarsId, setSelectedMarsId] = useState<string>(
@@ -466,18 +489,32 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
         )}
 
         {/* Tab 2: Specimen Book (Martian Geological & Astrobiological Specimens) */}
-        {activeTab === 'samples' && (
+        {activeTab === 'samples' && (() => {
+          const hasRockAnalyser = getUpgradeLevel(upgrades, 'rockAnalyser') >= 1;
+          const totalAnalysedCount =
+            ALL_SAMPLE_ANALYSIS_IDS.filter((id) => analysedSampleIds.includes(id)).length +
+            ALL_MINOR_ANALYSIS_CATEGORIES.filter((cat) => analysedMinorFindCategories.includes(cat)).length;
+          return (
           <div data-testid="specimen-book-tab" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-800">
               <div>
                 <h4 className="text-sm font-bold text-white font-mono uppercase tracking-wider">
                   Specimen Book · Martian Field Science
                 </h4>
                 <p className="text-xs text-slate-400">
-                  6 unique geological specimens cataloged. Earn Research Points to upgrade ascent vehicle systems.
+                  6 unique specimens & 8 minor-find categories.{' '}
+                  {hasRockAnalyser
+                    ? 'Rock Analyser active — spend RP to assay collected entries for deep Mars science.'
+                    : 'Install the Rock Analyser at the Ship Terminal (8 RP) to unlock lab assays.'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div
+                  data-testid="codex-analysed-count"
+                  className="px-3 py-1 rounded-xl bg-violet-950/60 border border-violet-500/40 text-violet-300 font-mono text-xs font-bold shrink-0"
+                >
+                  Analysed {totalAnalysedCount} / 14
+                </div>
                 <div
                   data-testid="codex-minor-finds-count"
                   className="px-3 py-1 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-300 font-mono text-xs font-bold shrink-0"
@@ -498,6 +535,15 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
                 const collectedOfType = collectedSampleIds.filter((id) => id.includes(sample.id) || id === sample.id).length;
                 const isDiscovered = collectedOfType > 0;
                 const rpVal = getSampleResearchPoints(sample.rarity);
+                const analysisEntry = SAMPLE_ANALYSES[sample.id];
+                const isAnalysed = analysedSampleIds.includes(sample.id);
+                const canAnalyse = canAnalyseSample(
+                  sample.id,
+                  upgrades,
+                  researchPoints,
+                  collectedSampleIds,
+                  analysedSampleIds,
+                );
 
                 const rarityColor =
                   sample.rarity === 'exotic'
@@ -511,9 +557,11 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
                     key={sample.id}
                     data-testid={`specimen-card-${sample.id}`}
                     className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
-                      isDiscovered
-                        ? 'border-slate-800 bg-slate-900/40 shadow-sm'
-                        : 'border-slate-800/40 bg-slate-950/40 opacity-75'
+                      isAnalysed
+                        ? 'border-violet-500/50 bg-slate-900/60 shadow-sm'
+                        : isDiscovered
+                          ? 'border-slate-800 bg-slate-900/40 shadow-sm'
+                          : 'border-slate-800/40 bg-slate-950/40 opacity-75'
                     }`}
                   >
                     <div className="space-y-2.5">
@@ -587,6 +635,51 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
                               </p>
                             )}
                           </div>
+
+                          {analysisEntry && isAnalysed && (
+                            <div
+                              data-testid={`specimen-deep-fact-${sample.id}`}
+                              className="p-2.5 rounded-lg bg-violet-950/35 border border-violet-500/40 space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[9px] font-mono text-violet-300 font-bold uppercase">
+                                <span>{analysisEntry.method}</span>
+                                <span data-testid={`specimen-analysed-${sample.id}`} className="text-emerald-300">
+                                  ANALYSED
+                                </span>
+                              </div>
+                              <div className="text-[10px] font-mono text-cyan-300">{analysisEntry.mineralSignature}</div>
+                              <p className="text-[11px] text-slate-200 leading-relaxed">{analysisEntry.deepFact}</p>
+                            </div>
+                          )}
+
+                          {analysisEntry && !isAnalysed && onAnalyseSample && (
+                            <div className="pt-1">
+                              {hasRockAnalyser ? (
+                                <button
+                                  type="button"
+                                  data-testid={`analyse-sample-${sample.id}`}
+                                  disabled={!canAnalyse}
+                                  onClick={() => onAnalyseSample(sample.id)}
+                                  className={`w-full py-1.5 px-2.5 rounded-lg text-[10px] font-mono font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                                    canAnalyse
+                                      ? 'bg-violet-500 hover:bg-violet-400 text-slate-950 cursor-pointer shadow-sm'
+                                      : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <FlaskConical className="w-3 h-3" />
+                                  <span>
+                                    {canAnalyse
+                                      ? `Analyse Specimen (${analysisEntry.costRp} RP)`
+                                      : `Need ${analysisEntry.costRp - researchPoints} more RP`}
+                                  </span>
+                                </button>
+                              ) : (
+                                <div className="text-[10px] font-mono text-slate-500 bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5 text-center">
+                                  Rock Analyser required (Ship Terminal · 8 RP)
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div className="py-4 text-center space-y-1.5">
@@ -614,8 +707,150 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
                 );
               })}
             </div>
+
+            {/* Minor-Find Category Rock Analyser Lab Assays */}
+            <div className="pt-3 border-t border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h5 className="text-xs font-bold text-white font-mono uppercase tracking-wider flex items-center gap-1.5">
+                    <FlaskConical className="w-3.5 h-3.5 text-violet-400" />
+                    <span>Minor-Find Categories · Lab Assays</span>
+                  </h5>
+                  <p className="text-[11px] text-slate-400">
+                    Collect a minor-find category in the field, then analyse it with the Rock Analyser for deeper Mars science.
+                  </p>
+                </div>
+              </div>
+
+              <div data-testid="minor-find-assay-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                {MINOR_FIND_LIST.map((mfDef) => {
+                  const isCollected = isMinorCategoryCollectedForAnalysis(
+                    mfDef.id,
+                    collectedMinorFindCategories,
+                    collectedMinorFindsCount,
+                  );
+                  const entry = MINOR_CATEGORY_ANALYSES[mfDef.id];
+                  const isAnalysed = analysedMinorFindCategories.includes(mfDef.id);
+                  const canAnalyse = canAnalyseMinorCategory(
+                    mfDef.id,
+                    upgrades,
+                    researchPoints,
+                    collectedMinorFindCategories,
+                    collectedMinorFindsCount,
+                    analysedMinorFindCategories,
+                  );
+
+                  return (
+                    <div
+                      key={mfDef.id}
+                      data-testid={`minor-category-card-${mfDef.id}`}
+                      className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${
+                        isAnalysed
+                          ? 'border-violet-500/50 bg-slate-900/65'
+                          : isCollected
+                            ? 'border-slate-800 bg-slate-900/40'
+                            : 'border-slate-800/40 bg-slate-950/40 opacity-70'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div
+                              className={`w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0 ${
+                                !isCollected ? 'brightness-0 opacity-25' : ''
+                              }`}
+                            >
+                              <canvas
+                                ref={(node) => {
+                                  if (node) {
+                                    const c = node.getContext('2d');
+                                    if (c) {
+                                      c.clearRect(0, 0, 24, 24);
+                                      c.imageSmoothingEnabled = false;
+                                      atlas.drawSprite(c, mfDef.spriteKey, 0, 0, 24, 24);
+                                    }
+                                  }
+                                }}
+                                width={24}
+                                height={24}
+                                className="w-6 h-6"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-white truncate">
+                                {isCollected ? mfDef.shortLabel : 'Uncharted Find'}
+                              </div>
+                              <div className="text-[9px] font-mono text-slate-400">
+                                {mfDef.nightOnly ? 'Night Headlamp' : mfDef.preferredBiomes.join(', ')}
+                              </div>
+                            </div>
+                          </div>
+                          {isAnalysed && (
+                            <span
+                              data-testid={`minor-analysed-${mfDef.id}`}
+                              className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-[8px] font-mono font-bold text-emerald-300 shrink-0"
+                            >
+                              ANALYSED
+                            </span>
+                          )}
+                        </div>
+
+                        {isCollected ? (
+                          isAnalysed ? (
+                            <div
+                              data-testid={`minor-deep-fact-${mfDef.id}`}
+                              className="p-2 rounded-lg bg-violet-950/35 border border-violet-500/40 space-y-1"
+                            >
+                              <div className="text-[9px] font-mono text-violet-300 font-bold uppercase">
+                                {entry.method}
+                              </div>
+                              <div className="text-[9px] font-mono text-cyan-300">{entry.mineralSignature}</div>
+                              <p className="text-[10px] text-slate-200 leading-snug">{entry.deepFact}</p>
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-slate-300 leading-snug">{mfDef.facts[0]}</p>
+                          )
+                        ) : (
+                          <p className="text-[10px] font-mono text-slate-500">
+                            Collect in {mfDef.preferredBiomes.join(' or ')} terrain to unlock assay.
+                          </p>
+                        )}
+                      </div>
+
+                      {isCollected && !isAnalysed && onAnalyseMinorCategory && (
+                        hasRockAnalyser ? (
+                          <button
+                            type="button"
+                            data-testid={`analyse-minor-${mfDef.id}`}
+                            disabled={!canAnalyse}
+                            onClick={() => onAnalyseMinorCategory(mfDef.id)}
+                            className={`w-full py-1 px-2 rounded-lg text-[10px] font-mono font-bold flex items-center justify-center gap-1 transition-colors ${
+                              canAnalyse
+                                ? 'bg-violet-500 hover:bg-violet-400 text-slate-950 cursor-pointer'
+                                : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                            }`}
+                          >
+                            <FlaskConical className="w-3 h-3" />
+                            <span>
+                              {canAnalyse
+                                ? `Analyse (${entry.costRp} RP)`
+                                : `Need ${entry.costRp - researchPoints} RP`}
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="text-[9px] font-mono text-slate-500 text-center">
+                            Requires Rock Analyser (8 RP)
+                          </div>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Tab 2b: Field Sites (Story Spots & Minor Finds) */}
         {activeTab === 'sites' && (
