@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHUNK_SIZE, TILE_SIZE, WorldChunkManager } from '../chunk';
 import { CollisionSystem } from '../collision';
+import { EquipmentPlacementSystem } from '../placement';
 
 describe('WorldChunkManager', () => {
   it('deterministically generates identical chunks for the same seed', () => {
@@ -108,6 +109,28 @@ describe('CollisionSystem', () => {
       for (let dx = -1; dx <= 1; dx++) {
         expect(collision.isTileWalkable(spawn.tileX + dx, spawn.tileY + dy)).toBe(true);
       }
+    }
+  });
+
+  it('deterministically places biome-appropriate story spots on walkable tiles', () => {
+    const worldA = new WorldChunkManager(19970704);
+    const colA = new CollisionSystem(worldA);
+    const spawnA = colA.findSafeSpawnPoint();
+    const placeA = new EquipmentPlacementSystem(19970704, worldA, spawnA.tileX, spawnA.tileY);
+    const spotsA = placeA.generateStorySpots();
+
+    const worldB = new WorldChunkManager(19970704);
+    const colB = new CollisionSystem(worldB);
+    const spawnB = colB.findSafeSpawnPoint();
+    const placeB = new EquipmentPlacementSystem(19970704, worldB, spawnB.tileX, spawnB.tileY);
+    const spotsB = placeB.generateStorySpots();
+
+    expect(spotsA.length).toBeGreaterThanOrEqual(8);
+    expect(spotsA.map((s) => [s.id, s.tileX, s.tileY])).toEqual(spotsB.map((s) => [s.id, s.tileX, s.tileY]));
+    for (const s of spotsA) {
+      const biome = worldA.getTileBiome(s.tileX, s.tileY);
+      expect(biome).not.toBe('water');
+      expect(s.def.preferredBiomes).toContain(biome);
     }
   });
 });

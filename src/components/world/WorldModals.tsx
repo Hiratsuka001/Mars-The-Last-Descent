@@ -90,6 +90,7 @@ export interface WorldModalsProps {
   completedEquipmentIds: string[];
   collectedSampleIds: string[];
   collectedMinorFindsCount?: number;
+  discoveredStorySpotKinds?: string[];
   discoveredLandmarkIds: string[];
   recoveredLogIds: string[];
   researchPoints: number;
@@ -141,6 +142,7 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
   completedEquipmentIds,
   collectedSampleIds,
   collectedMinorFindsCount = 0,
+  discoveredStorySpotKinds = [],
   discoveredLandmarkIds,
   recoveredLogIds,
   researchPoints,
@@ -302,6 +304,7 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
           completedEquipmentIds={completedEquipmentIds}
           collectedSampleIds={collectedSampleIds}
           collectedMinorFindsCount={collectedMinorFindsCount}
+          discoveredStorySpotKinds={discoveredStorySpotKinds}
           discoveredLandmarkIds={discoveredLandmarkIds}
           recoveredLogIds={recoveredLogIds}
           researchPoints={researchPoints}

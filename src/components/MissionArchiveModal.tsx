@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MISSIONS_DATA, MissionDiscovery } from '../data/missions';
 import { SCIENCE_SAMPLES, getSampleResearchPoints } from '../data/samples';
+import { STORY_SPOT_LIST } from '../data/storySpots';
 import { ORDERED_LOGS, LogEntry } from '../data/logs';
 import { atlas } from '../render/atlas';
 import { sound } from '../systems/audio';
@@ -124,6 +125,7 @@ interface MissionArchiveModalProps {
   unlockedMissionIds?: string[];
   collectedSampleIds?: string[];
   collectedMinorFindsCount?: number;
+  discoveredStorySpotKinds?: string[];
   discoveredLandmarkIds?: string[];
   recoveredLogIds?: string[];
   researchPoints?: number;
@@ -137,13 +139,14 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
   unlockedMissionIds = [],
   collectedSampleIds = [],
   collectedMinorFindsCount = 0,
+  discoveredStorySpotKinds = [],
   discoveredLandmarkIds = [],
   recoveredLogIds = [],
   researchPoints = 0,
   moonRelicIds: propMoonRelicIds,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'mars' | 'samples' | 'logs' | 'moon' | 'legacy'>('mars');
+  const [activeTab, setActiveTab] = useState<'mars' | 'samples' | 'sites' | 'logs' | 'moon' | 'legacy'>('mars');
   const [selectedMarsId, setSelectedMarsId] = useState<string>(
     completedEquipmentIds[0] || MARS_CODEX_ENTRIES[0].id
   );
@@ -249,7 +252,7 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center border-b border-slate-800/80 bg-slate-950 px-4 pt-2 gap-2 shrink-0">
+        <div className="flex items-center border-b border-slate-800/80 bg-slate-950 px-4 pt-2 gap-2 shrink-0 overflow-x-auto">
           <button
             onClick={() => {
               sound.playClick();
@@ -278,6 +281,21 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
           >
             <Microscope className="w-3.5 h-3.5 text-cyan-400" />
             <span>Specimen Book ({collectedSampleIds.length}/18)</span>
+          </button>
+          <button
+            onClick={() => {
+              sound.playClick();
+              setActiveTab('sites');
+            }}
+            data-testid="field-sites-tab-btn"
+            className={`px-4 py-2 rounded-t-xl text-xs font-mono font-bold transition-all cursor-pointer border-t border-x flex items-center gap-1.5 shrink-0 ${
+              activeTab === 'sites'
+                ? 'bg-slate-900 text-amber-300 border-amber-500/40 shadow-sm'
+                : 'bg-transparent text-slate-400 border-transparent hover:text-slate-200'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5 text-amber-400" />
+            <span>Field Sites ({discoveredStorySpotKinds.length}/{STORY_SPOT_LIST.length})</span>
           </button>
           <button
             onClick={() => {
@@ -590,6 +608,87 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
                         className={isDiscovered ? 'text-emerald-400 font-bold' : 'text-slate-600'}
                       >
                         {isDiscovered ? 'FOUND' : 'SILHOUETTE'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2b: Field Sites (Story Spots & Minor Finds) */}
+        {activeTab === 'sites' && (
+          <div data-testid="field-sites-tab" className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div>
+                <h4 className="text-sm font-bold text-white font-mono uppercase tracking-wider">
+                  Martian Field Sites & Micro-Geology
+                </h4>
+                <p className="text-xs text-slate-400">
+                  8 distinctive Martian terrain micro-scenes. First catalog of each type awards +1 RP.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="px-3 py-1 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-300 font-mono text-xs font-bold">
+                  {collectedMinorFindsCount} Minor Finds
+                </div>
+                <div
+                  data-testid="field-sites-count"
+                  className="px-3 py-1 rounded-xl bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 font-mono text-xs font-bold"
+                >
+                  {discoveredStorySpotKinds.length} / {STORY_SPOT_LIST.length} Sites
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {STORY_SPOT_LIST.map((spot) => {
+                const isDiscovered = discoveredStorySpotKinds.includes(spot.id);
+                return (
+                  <div
+                    key={spot.id}
+                    data-testid={`story-spot-card-${spot.id}`}
+                    className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
+                      isDiscovered
+                        ? 'border-amber-500/30 bg-slate-900/50 shadow-sm'
+                        : 'border-slate-800/50 bg-slate-950/40 opacity-75'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-mono text-amber-400 uppercase tracking-widest font-semibold">
+                            {spot.category}
+                          </div>
+                          <h5 className={`text-xs font-bold leading-tight ${isDiscovered ? 'text-white' : 'text-slate-500'}`}>
+                            {isDiscovered ? spot.name : 'Uncharted Field Site'}
+                          </h5>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[9px] font-mono uppercase font-bold border ${
+                            isDiscovered
+                              ? 'border-emerald-500/50 bg-emerald-950/30 text-emerald-300'
+                              : 'border-slate-700 bg-slate-900/60 text-slate-500'
+                          }`}
+                        >
+                          {isDiscovered ? 'CATALOGED' : 'LOCKED'}
+                        </span>
+                      </div>
+
+                      {isDiscovered ? (
+                        <p className="text-[11px] text-slate-300 leading-relaxed">{spot.scienceFact}</p>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 font-mono py-2">
+                          Survey {spot.preferredBiomes.join(' or ')} terrain to observe this feature.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="mt-3 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-slate-500">Biomes: {spot.preferredBiomes.join(', ')}</span>
+                      <span className={isDiscovered ? 'text-emerald-400 font-bold' : 'text-slate-600'}>
+                        {isDiscovered ? '+1 RP RECORDED' : 'UNDISCOVERED'}
                       </span>
                     </div>
                   </div>

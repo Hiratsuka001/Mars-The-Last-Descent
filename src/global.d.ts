@@ -1,5 +1,5 @@
 import type { MinorFindItem, WorldChunkManager } from './world/chunk';
-import type { PlacedEquipment, PlacedLandmark, PlacedSample } from './world/placement';
+import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from './world/placement';
 import type { GameProgress, PlayerUpgrades } from './systems/saveManager';
 import type {
   CompassPointerSnapshot,
@@ -46,6 +46,8 @@ declare global {
     __getNova?: () => WorldNovaState;
     __getSamplesList?: () => PlacedSample[];
     __getLandmarksList?: () => PlacedLandmark[];
+    __getStorySpotsList?: () => PlacedStorySpot[];
+    __teleportToStorySpot?: (indexOrKind?: number | string) => { success: boolean; id?: string; kind?: string; name?: string };
     __getMinorFindsNearby?: () => MinorFindItem[];
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];

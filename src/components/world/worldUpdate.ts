@@ -7,7 +7,7 @@ import { readMovementVector, type TouchDirectionalState } from '../../systems/us
 import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
 import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
-import type { PlacedEquipment, PlacedLandmark, PlacedSample } from '../../world/placement';
+import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type { PlayerUpgrades } from '../../systems/saveManager';
 import type {
   FootprintDecal,
@@ -54,6 +54,8 @@ export interface WorldUpdateParams {
   collectedSamplesRef: React.MutableRefObject<string[]>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
+  storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
+  discoveredStorySpotIdsRef: React.MutableRefObject<string[]>;
   soundedLandmarksRef: React.MutableRefObject<string[]>;
   completedRef: React.MutableRefObject<string[]>;
   researchPointsRef: React.MutableRefObject<number>;
@@ -93,6 +95,7 @@ export interface WorldUpdateParams {
   triggerShipInteract: () => void;
   triggerSampleCollect: (s: PlacedSample) => void;
   triggerMinorFindCollect: (mf: MinorFindItem) => void;
+  triggerStorySpotDiscover: (spot: PlacedStorySpot) => void;
   triggerCanyonProbe: () => void;
   triggerSonarScan: () => void;
 }
@@ -142,6 +145,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     collectedSamplesRef,
     landmarksListRef,
     discoveredLandmarksRef,
+    storySpotsListRef,
+    discoveredStorySpotIdsRef,
     soundedLandmarksRef,
     completedRef,
     researchPointsRef,
@@ -175,6 +180,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     triggerShipInteract,
     triggerSampleCollect,
     triggerMinorFindCollect,
+    triggerStorySpotDiscover,
     triggerCanyonProbe,
     triggerSonarScan,
   } = params;
@@ -640,6 +646,19 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         sound.playLandmarkDiscovery();
         triggerCameraShake(3.5, 0.28);
         triggerAutoSave(true);
+        break;
+      }
+    }
+  }
+
+  // Story Spot Discovery Check (auto-discover within 42px)
+  if (!isPaused) {
+    const spots = storySpotsListRef.current;
+    for (let sIdx = 0; sIdx < spots.length; sIdx++) {
+      const spot = spots[sIdx];
+      if (discoveredStorySpotIdsRef.current.includes(spot.id)) continue;
+      if (Math.hypot(player.x - spot.worldX, player.y - (spot.worldY - 6)) <= 42) {
+        triggerStorySpotDiscover(spot);
         break;
       }
     }

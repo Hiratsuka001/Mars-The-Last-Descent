@@ -360,6 +360,8 @@ describe('validateGameContext', () => {
     expect(validateGameContext({ ...validMarsContext(), minorFindsCount: -1 })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), minorFindsCount: '5' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), minorFindsCount: 7 }).ok).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), discoveredStorySpotKinds: 'bedrock_patch' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), discoveredStorySpotKinds: ['bedrock_patch', 'fresh_crater'] }).ok).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });

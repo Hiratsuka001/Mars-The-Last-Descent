@@ -5,6 +5,7 @@
 import { EquipmentDefinition, EQUIPMENT_DEFINITIONS } from '../data/equipment';
 import { ScienceSampleDefinition, SCIENCE_SAMPLES } from '../data/samples';
 import { LandmarkDefinition, LANDMARK_DEFINITIONS } from '../data/landmarks';
+import { STORY_SPOT_LIST, type StorySpotDefinition, type StorySpotKind } from '../data/storySpots';
 import { WorldChunkManager, TILE_SIZE } from './chunk';
 import { SeededRNG } from './noise';
 
@@ -50,6 +51,17 @@ export interface PlacedLandmark {
   isSounded?: boolean;
 }
 
+export interface PlacedStorySpot {
+  id: string;
+  kind: StorySpotKind;
+  def: StorySpotDefinition;
+  tileX: number;
+  tileY: number;
+  worldX: number;
+  worldY: number;
+  distanceFromSpawn: number;
+}
+
 // Distance rings for progressive placement
 interface RingTarget {
   id: string;
@@ -76,10 +88,12 @@ export class EquipmentPlacementSystem {
   private placedEquipment: PlacedEquipment[] = [];
   private placedSamples: PlacedSample[] = [];
   private placedLandmarks: PlacedLandmark[] = [];
+  private placedStorySpots: PlacedStorySpot[] = [];
   private reachableTiles: Set<number> = new Set();
   private isGenerated = false;
   private isSamplesGenerated = false;
   private isLandmarksGenerated = false;
+  private isStorySpotsGenerated = false;
 
   constructor(seed: string | number, world: WorldChunkManager, spawnTileX: number, spawnTileY: number) {
     this.seed = seed;
@@ -487,6 +501,103 @@ export class EquipmentPlacementSystem {
       this.generateLandmarks();
     }
     return this.placedLandmarks;
+  }
+
+  /**
+   * Deterministic placement of 16 biome-appropriate Story Spots (2 of each of 8 kinds)
+   * Rarer than minor finds, more common than major landmarks.
+   */
+  public generateStorySpots(): PlacedStorySpot[] {
+    if (this.isStorySpotsGenerated) return this.placedStorySpots;
+    if (!this.isGenerated) this.generate();
+    if (!this.isLandmarksGenerated) this.generateLandmarks();
+    if (!this.isSamplesGenerated) this.generateSamples();
+
+    const rng = new SeededRNG(typeof this.seed === 'number' ? this.seed + 55555 : this.seed + '_story_spots');
+    this.placedStorySpots = [];
+
+    const avoidCoords: [number, number, number][] = [
+      [this.spawnTileX, this.spawnTileY, 12],
+      [this.spawnTileX + 3, this.spawnTileY + 2, 10],
+      ...this.placedEquipment.map((e): [number, number, number] => [e.tileX, e.tileY, 8]),
+      ...this.placedLandmarks.map((lm): [number, number, number] => [lm.tileX, lm.tileY, 10]),
+      ...this.placedSamples.map((s): [number, number, number] => [s.tileX, s.tileY, 5]),
+    ];
+
+    const instancesPerKind = 2;
+    const totalCount = STORY_SPOT_LIST.length * instancesPerKind;
+
+    for (let i = 0; i < totalCount; i++) {
+      const def = STORY_SPOT_LIST[i % STORY_SPOT_LIST.length];
+      const ringIdx = Math.floor(i / STORY_SPOT_LIST.length);
+      const minDist = 14 + ringIdx * 36 + (i % STORY_SPOT_LIST.length) * 4;
+      const maxDist = Math.min(PLAY_RADIUS_TILES - 4, minDist + 28);
+
+      let bestCand: { x: number; y: number } | null = null;
+
+      for (let attempt = 0; attempt < 90; attempt++) {
+        const angle = rng.next() * Math.PI * 2;
+        const dist = minDist + rng.next() * Math.max(8, maxDist - minDist);
+        const cx = Math.round(this.spawnTileX + Math.cos(angle) * dist);
+        const cy = Math.round(this.spawnTileY + Math.sin(angle) * dist);
+
+        if (!this.reachableTiles.has(this.encodeCoord(cx, cy))) continue;
+        const biome = this.world.getTileBiome(cx, cy);
+        if (biome === 'water' || !def.preferredBiomes.includes(biome)) continue;
+
+        const tooClose = avoidCoords.some(([ax, ay, minAllowed]) => Math.hypot(cx - ax, cy - ay) < minAllowed);
+        if (tooClose) continue;
+
+        bestCand = { x: cx, y: cy };
+        break;
+      }
+
+      if (!bestCand) {
+        const matchingTiles: { x: number; y: number; dist: number }[] = [];
+        for (const encoded of this.reachableTiles) {
+          const { x, y } = this.decodeCoord(encoded);
+          const d = Math.hypot(x - this.spawnTileX, y - this.spawnTileY);
+          if (d < 12 || d > PLAY_RADIUS_TILES) continue;
+          const biome = this.world.getTileBiome(x, y);
+          if (biome !== 'water' && def.preferredBiomes.includes(biome)) {
+            const tooClose = avoidCoords.some(([ax, ay, minAllowed]) => Math.hypot(x - ax, y - ay) < Math.min(minAllowed, 6));
+            if (!tooClose) {
+              matchingTiles.push({ x, y, dist: d });
+            }
+          }
+        }
+        if (matchingTiles.length > 0) {
+          matchingTiles.sort((a, b) => Math.abs(a.dist - minDist) - Math.abs(b.dist - minDist));
+          const pickIdx = Math.floor(rng.next() * Math.min(matchingTiles.length, 16));
+          bestCand = { x: matchingTiles[pickIdx].x, y: matchingTiles[pickIdx].y };
+        }
+      }
+
+      if (bestCand) {
+        avoidCoords.push([bestCand.x, bestCand.y, 12]);
+        this.clearPropsAround(bestCand.x, bestCand.y, 1);
+        this.placedStorySpots.push({
+          id: `story_${def.id}_${i}`,
+          kind: def.id,
+          def,
+          tileX: bestCand.x,
+          tileY: bestCand.y,
+          worldX: bestCand.x * TILE_SIZE + TILE_SIZE / 2,
+          worldY: bestCand.y * TILE_SIZE + TILE_SIZE,
+          distanceFromSpawn: Math.round(Math.hypot(bestCand.x - this.spawnTileX, bestCand.y - this.spawnTileY)),
+        });
+      }
+    }
+
+    this.isStorySpotsGenerated = true;
+    return this.placedStorySpots;
+  }
+
+  public getStorySpotsList(): PlacedStorySpot[] {
+    if (!this.isStorySpotsGenerated) {
+      this.generateStorySpots();
+    }
+    return this.placedStorySpots;
   }
 }
 

@@ -17,7 +17,7 @@ import type { CardinalDirection, TouchDirectionalState } from '../../systems/use
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
-import type { MinorFindToastData, SolTimeDisplay, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
+import type { MinorFindToastData, SolTimeDisplay, StorySpotToastData, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
   isLaunching: boolean;
@@ -38,6 +38,7 @@ export interface WorldHudProps {
   partToast: { partName: string; iconKey: string } | null;
   sampleToast: { name: string; fact: string } | null;
   minorFindToast: MinorFindToastData | null;
+  storySpotToast: StorySpotToastData | null;
   landmarkToast: { name: string; fact: string } | null;
   saveToast: string | null;
   novaBubble: { text: string; mood?: string } | null;
@@ -93,6 +94,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   partToast,
   sampleToast,
   minorFindToast,
+  storySpotToast,
   landmarkToast,
   saveToast,
   novaBubble,
@@ -319,6 +321,34 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             </div>
             <div className="text-[11px] text-slate-300 font-mono mt-0.5 leading-snug">
               {minorFindToast.fact}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Story Spot Discovered Toast */}
+      {storySpotToast && !landmarkToast && (
+        <div
+          data-testid="story-spot-toast"
+          className="absolute bottom-20 left-1/2 -translate-x-1/2 z-45 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-amber-400/80 text-slate-100 shadow-[0_0_30px_rgba(245,158,11,0.4)] flex items-center gap-3 max-w-md w-[92vw] sm:w-auto pointer-events-none select-none"
+        >
+          <div className="p-2 rounded-xl bg-amber-950/80 border border-amber-500/50 text-amber-300 shrink-0">
+            <Compass className="w-5 h-5 text-amber-400" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10px] font-mono text-amber-300 uppercase tracking-wider font-bold">
+                {storySpotToast.category}
+              </span>
+              {storySpotToast.isNewKind && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40">
+                  CODEX +1 RP
+                </span>
+              )}
+            </div>
+            <div className="text-sm font-bold text-white leading-tight">{storySpotToast.name}</div>
+            <div className="text-[11px] text-slate-300 font-mono mt-0.5 leading-snug">
+              {storySpotToast.fact}
             </div>
           </div>
         </div>

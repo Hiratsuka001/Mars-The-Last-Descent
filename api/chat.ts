@@ -138,6 +138,7 @@ const MARS_CONTEXT_KEYS = [
   'isShipRepaired',
   'nearObjectName',
   'minorFindsCount',
+  'discoveredStorySpotKinds',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -193,7 +194,8 @@ export function validateGameContext(
       !isFiniteInRange(raw.moraleBoostS, 0, 1000) ||
       typeof raw.isShipRepaired !== 'boolean' ||
       (raw.nearObjectName !== undefined && !isSafeString(raw.nearObjectName, 120)) ||
-      (raw.minorFindsCount !== undefined && !isFiniteInRange(raw.minorFindsCount, 0, 100_000))
+      (raw.minorFindsCount !== undefined && !isFiniteInRange(raw.minorFindsCount, 0, 100_000)) ||
+      (raw.discoveredStorySpotKinds !== undefined && !isStringArray(raw.discoveredStorySpotKinds, 16))
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -221,6 +223,7 @@ export function validateGameContext(
       isShipRepaired: raw.isShipRepaired,
       nearObjectName: raw.nearObjectName,
       minorFindsCount: raw.minorFindsCount !== undefined ? Math.floor(raw.minorFindsCount) : undefined,
+      discoveredStorySpotKinds: raw.discoveredStorySpotKinds !== undefined ? [...raw.discoveredStorySpotKinds] : undefined,
     };
     return { ok: true, value: validMars };
   }

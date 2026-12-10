@@ -14,10 +14,12 @@ import type {
   WorldNovaDialogue,
   SolTimeDisplay,
   MinorFindToastData,
+  StorySpotToastData,
 } from './world/worldTypes';
 export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem } from '../world/chunk';
 import { MINOR_FIND_DEFS } from '../data/minorFinds';
+import type { PlacedStorySpot } from '../world/placement';
 import { CollisionSystem } from '../world/collision';
 import { EquipmentPlacementSystem, PlacedEquipment, PlacedSample, PlacedLandmark } from '../world/placement';
 import { SHIP_PARTS, EquipmentDefinition, EQUIPMENT_DEFINITIONS } from '../data/equipment';
@@ -123,6 +125,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const nearbyMinorFindRef = useRef<MinorFindItem | null>(null);
   const [minorFindToast, setMinorFindToast] = useState<MinorFindToastData | null>(null);
   const minorFindToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Story Spots State (16 biome-appropriate geological micro-scenes across 8 kinds)
+  const storySpotsListRef = useRef<PlacedStorySpot[]>([]);
+  const [discoveredStorySpotIds, setDiscoveredStorySpotIds] = useState<string[]>([]);
+  const discoveredStorySpotIdsRef = useRef<string[]>([]);
+  discoveredStorySpotIdsRef.current = discoveredStorySpotIds;
+  const [discoveredStorySpotKinds, setDiscoveredStorySpotKinds] = useState<string[]>([]);
+  const discoveredStorySpotKindsRef = useRef<string[]>([]);
+  discoveredStorySpotKindsRef.current = discoveredStorySpotKinds;
+  const [storySpotToast, setStorySpotToast] = useState<StorySpotToastData | null>(null);
+  const storySpotToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Procedural Natural Landmarks State (5 per world)
   const landmarksListRef = useRef<PlacedLandmark[]>([]);
@@ -396,8 +409,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     equipmentListRef.current = placementRef.current.generate();
     samplesListRef.current = placementRef.current.generateSamples();
     landmarksListRef.current = placementRef.current.generateLandmarks();
+    storySpotsListRef.current = placementRef.current.generateStorySpots();
 
-    // Exclude spawn, ship, equipment, samples, and landmarks from minor find spawns
+    // Exclude spawn, ship, equipment, samples, landmarks, and story spots from minor find spawns
     worldRef.current.setMinorFindExclusions([
       { tileX: safeSpawn.tileX, tileY: safeSpawn.tileY, radius: 7 },
       { tileX: shipTx, tileY: shipTy, radius: 5 },
@@ -408,6 +422,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         tileY: lm.tileY,
         radius: Math.ceil(lm.widthTiles / 2) + 1,
       })),
+      ...storySpotsListRef.current.map((ss) => ({ tileX: ss.tileX, tileY: ss.tileY, radius: 2.5 })),
     ]);
 
     // Register obstacle box for canyon rim chasm (walkable around, not over)
@@ -439,6 +454,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       minorFindProgressRef.current = typeof worldSave.minorFindProgress === 'number' ? worldSave.minorFindProgress : 0;
       setDiscoveredLandmarkIds(worldSave.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = worldSave.discoveredLandmarkIds || [];
+      const loadedSpotIds = Array.isArray(worldSave.discoveredStorySpotIds) ? worldSave.discoveredStorySpotIds : [];
+      const loadedSpotKinds = Array.isArray(worldSave.discoveredStorySpotKinds) ? worldSave.discoveredStorySpotKinds : [];
+      setDiscoveredStorySpotIds(loadedSpotIds);
+      discoveredStorySpotIdsRef.current = loadedSpotIds;
+      setDiscoveredStorySpotKinds(loadedSpotKinds);
+      discoveredStorySpotKindsRef.current = loadedSpotKinds;
       const loadedSounded = Array.isArray(worldSave.soundedLandmarkIds) ? worldSave.soundedLandmarkIds : [];
       setSoundedLandmarkIds(loadedSounded);
       soundedLandmarksRef.current = loadedSounded;
@@ -625,6 +646,23 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getNova = () => novaRef.current;
     window.__getSamplesList = () => samplesListRef.current;
     window.__getLandmarksList = () => landmarksListRef.current;
+    window.__getStorySpotsList = () => storySpotsListRef.current;
+    window.__teleportToStorySpot = (indexOrKind: number | string = 0) => {
+      const spots = storySpotsListRef.current;
+      const target = typeof indexOrKind === 'number'
+        ? spots[indexOrKind]
+        : spots.find((s) => s.kind === indexOrKind || s.id === indexOrKind);
+      if (!target) return { success: false };
+      playerRef.current.x = target.worldX;
+      playerRef.current.y = target.worldY + 20;
+      playerRef.current.facing = 'up';
+      novaRef.current.x = playerRef.current.x - 16;
+      novaRef.current.y = playerRef.current.y;
+      cameraRef.current.x = playerRef.current.x;
+      cameraRef.current.y = playerRef.current.y;
+      fogRef.current.revealArea(target.tileX, target.tileY, 18);
+      return { success: true, id: target.id, kind: target.kind, name: target.def.name };
+    };
     window.__getMinorFindsNearby = () => {
       const pTileX = Math.floor(playerRef.current.x / 16);
       const pTileY = Math.floor(playerRef.current.y / 16);
@@ -1101,6 +1139,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getNova;
       delete window.__getSamplesList;
       delete window.__getLandmarksList;
+      delete window.__getStorySpotsList;
+      delete window.__teleportToStorySpot;
       delete window.__getMinorFindsNearby;
       delete window.__teleportToNearestMinorFind;
       delete window.__getDiscoveredLandmarks;
@@ -1201,6 +1241,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
         minorFindProgress: minorFindProgressRef.current,
         discoveredLandmarkIds: discoveredLandmarksRef.current,
+        discoveredStorySpotIds: discoveredStorySpotIdsRef.current,
+        discoveredStorySpotKinds: discoveredStorySpotKindsRef.current,
         soundedLandmarkIds: soundedLandmarksRef.current,
         recoveredLogIds: recoveredLogIdsRef.current,
         solTime: solTimeRef.current,
@@ -1272,6 +1314,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       minorFindProgressRef.current = typeof saved.minorFindProgress === 'number' ? saved.minorFindProgress : 0;
       setDiscoveredLandmarkIds(saved.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = saved.discoveredLandmarkIds || [];
+      const loadedSpotIds = Array.isArray(saved.discoveredStorySpotIds) ? saved.discoveredStorySpotIds : [];
+      const loadedSpotKinds = Array.isArray(saved.discoveredStorySpotKinds) ? saved.discoveredStorySpotKinds : [];
+      setDiscoveredStorySpotIds(loadedSpotIds);
+      discoveredStorySpotIdsRef.current = loadedSpotIds;
+      setDiscoveredStorySpotKinds(loadedSpotKinds);
+      discoveredStorySpotKindsRef.current = loadedSpotKinds;
       const loadedLogs = Array.isArray(saved.recoveredLogIds)
         ? saved.recoveredLogIds
         : deriveLogIdsFromParts(saved.collectedPartIds || [], saved.completedEquipmentIds || []);
@@ -1330,6 +1378,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     minorFindProgressRef.current = 0;
     setDiscoveredLandmarkIds([]);
     discoveredLandmarksRef.current = [];
+    setDiscoveredStorySpotIds([]);
+    discoveredStorySpotIdsRef.current = [];
+    setDiscoveredStorySpotKinds([]);
+    discoveredStorySpotKindsRef.current = [];
     setRecoveredLogIds([]);
     recoveredLogIdsRef.current = [];
     setResearchPoints(0);
@@ -1525,6 +1577,56 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       novaBubbleTimerRef.current = 3.5;
       generalBubbleCooldownRef.current = 12.0;
     }
+  }, [triggerAutoSave]);
+
+  // Discover Story Spot micro-scene on approach
+  const triggerStorySpotDiscover = useCallback((spot: PlacedStorySpot) => {
+    if (discoveredStorySpotIdsRef.current.includes(spot.id)) return;
+
+    const nextSpotIds = [...discoveredStorySpotIdsRef.current, spot.id];
+    discoveredStorySpotIdsRef.current = nextSpotIds;
+    setDiscoveredStorySpotIds(nextSpotIds);
+
+    const isNewKind = !discoveredStorySpotKindsRef.current.includes(spot.kind);
+    if (isNewKind) {
+      const nextKinds = [...discoveredStorySpotKindsRef.current, spot.kind];
+      discoveredStorySpotKindsRef.current = nextKinds;
+      setDiscoveredStorySpotKinds(nextKinds);
+
+      const nextRP = researchPointsRef.current + 1;
+      researchPointsRef.current = nextRP;
+      setResearchPoints(nextRP);
+    }
+
+    sound.playLandmarkDiscovery();
+
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'story_spot_found',
+      detail: `${spot.def.name}${isNewKind ? ' (+1 RP)' : ''}`,
+    });
+
+    if (storySpotToastTimeoutRef.current) {
+      clearTimeout(storySpotToastTimeoutRef.current);
+    }
+    setStorySpotToast({
+      name: spot.def.name,
+      category: spot.def.category,
+      fact: spot.def.scienceFact,
+      isNewKind,
+    });
+    storySpotToastTimeoutRef.current = setTimeout(() => {
+      setStorySpotToast(null);
+    }, 5000);
+
+    setNovaBubble({
+      text: spot.def.novaReaction,
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 14.0;
+
+    triggerAutoSave(isNewKind);
   }, [triggerAutoSave]);
 
   // Deploy Depth Sounder Probe into Valles Marineris Abyss (+3 RP)
@@ -1888,6 +1990,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       isShipRepaired: isShipRepairedRef.current,
       nearObjectName,
       minorFindsCount: collectedMinorFindArrayRef.current.length,
+      discoveredStorySpotKinds: [...discoveredStorySpotKindsRef.current],
     };
   }, []);
 
@@ -1967,6 +2070,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         collectedSamplesRef,
         landmarksListRef,
         discoveredLandmarksRef,
+        storySpotsListRef,
+        discoveredStorySpotIdsRef,
         soundedLandmarksRef,
         completedRef,
         researchPointsRef,
@@ -2000,6 +2105,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         triggerShipInteract,
         triggerSampleCollect,
         triggerMinorFindCollect,
+        triggerStorySpotDiscover,
         triggerCanyonProbe,
         triggerSonarScan,
       });
@@ -2027,6 +2133,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbyMinorFindRef,
         landmarksListRef,
         discoveredLandmarksRef,
+        storySpotsListRef,
+        discoveredStorySpotIdsRef,
         completedRef,
         collectedPartIdsRef,
         isShipRepairedRef,
@@ -2056,7 +2164,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSampleCollect, triggerMinorFindCollect, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave]);
+  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave]);
 
   const handleTouchInteract = useCallback(() => {
     if (nearbyEquipment) {
@@ -2099,6 +2207,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         partToast={partToast}
         sampleToast={sampleToast}
         minorFindToast={minorFindToast}
+        storySpotToast={storySpotToast}
         landmarkToast={landmarkToast}
         saveToast={saveToast}
         novaBubble={novaBubble}
@@ -2174,6 +2283,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         completedEquipmentIds={completedEquipmentIds}
         collectedSampleIds={collectedSampleIds}
         collectedMinorFindsCount={collectedMinorFindIds.length}
+        discoveredStorySpotKinds={discoveredStorySpotKinds}
         discoveredLandmarkIds={discoveredLandmarkIds}
         recoveredLogIds={recoveredLogIds}
         researchPoints={researchPoints}

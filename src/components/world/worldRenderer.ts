@@ -3,6 +3,7 @@ import { SHIP_PARTS } from '../../data/equipment';
 import { GAME_CONSTANTS } from '../../data/gameFacts';
 import { atlas } from '../../render/atlas';
 import { drawLandmark } from '../../render/landmarkRender';
+import { drawStorySpot } from '../../render/storySpotRender';
 import {
   FogOfWarSystem,
   MINIMAP_VIEW_RADIUS,
@@ -13,7 +14,7 @@ import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import type { PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
-import type { PlacedEquipment, PlacedLandmark, PlacedSample } from '../../world/placement';
+import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type {
   CompassPointerSnapshot,
   FootprintDecal,
@@ -49,6 +50,8 @@ export interface WorldRenderParams {
   nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
+  storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
+  discoveredStorySpotIdsRef: React.MutableRefObject<string[]>;
   completedRef: React.MutableRefObject<string[]>;
   collectedPartIdsRef: React.MutableRefObject<string[]>;
   isShipRepairedRef: React.MutableRefObject<boolean>;
@@ -100,6 +103,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     nearbyMinorFindRef,
     landmarksListRef,
     discoveredLandmarksRef,
+    storySpotsListRef,
+    discoveredStorySpotIdsRef,
     completedRef,
     collectedPartIdsRef,
     isShipRepairedRef,
@@ -215,6 +220,22 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     }
   }
 
+  // Pass 1d: Flat ground-level Story Spots (bedrock, craters, frost, dust-devil tracks, veins, polygons)
+  const storySpots = storySpotsListRef.current;
+  const discoveredSpotIds = discoveredStorySpotIdsRef.current;
+  for (let i = 0; i < storySpots.length; i++) {
+    const spot = storySpots[i];
+    if (!spot.def.isGroundDecal) continue;
+    if (
+      spot.worldX + 32 >= minWorldX &&
+      spot.worldX - 32 <= maxWorldX &&
+      spot.worldY + 32 >= minWorldY &&
+      spot.worldY - 32 <= maxWorldY
+    ) {
+      drawStorySpot(ctx, spot, time, discoveredSpotIds.includes(spot.id));
+    }
+  }
+
   // Pass 2: Y-Sorted Entities
   const renderList: RenderEntity[] = [];
 
@@ -253,6 +274,25 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         }
       },
     });
+  }
+
+  // Relief Story Spots (Y-sorted outcrops & scarps)
+  for (let i = 0; i < storySpots.length; i++) {
+    const spot = storySpots[i];
+    if (spot.def.isGroundDecal) continue;
+    if (
+      spot.worldX + 32 >= minWorldX &&
+      spot.worldX - 32 <= maxWorldX &&
+      spot.worldY + 32 >= minWorldY &&
+      spot.worldY - 32 <= maxWorldY
+    ) {
+      const isDiscovered = discoveredSpotIds.includes(spot.id);
+      renderList.push({
+        type: 'storySpot',
+        sortY: spot.worldY,
+        render: (c) => drawStorySpot(c, spot, time, isDiscovered),
+      });
+    }
   }
 
   // Placed Science Samples
