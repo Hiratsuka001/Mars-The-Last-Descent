@@ -15,11 +15,14 @@ import type {
   SolTimeDisplay,
   MinorFindToastData,
   StorySpotToastData,
+  ActiveSupplyDrop,
+  SupplyDropHudState,
 } from './world/worldTypes';
 export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem } from '../world/chunk';
+import { SeededRNG } from '../world/noise';
 import { MINOR_FIND_DEFS } from '../data/minorFinds';
-import type { PlacedStorySpot } from '../world/placement';
+import { PLAY_RADIUS_TILES, type PlacedStorySpot } from '../world/placement';
 import { CollisionSystem } from '../world/collision';
 import { EquipmentPlacementSystem, PlacedEquipment, PlacedSample, PlacedLandmark } from '../world/placement';
 import { SHIP_PARTS, EquipmentDefinition, EQUIPMENT_DEFINITIONS } from '../data/equipment';
@@ -162,6 +165,20 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const isSprintingRef = useRef<boolean>(false);
   const boostSoundCooldownRef = useRef<number>(0);
   const moraleBoostTimerRef = useRef<number>(0);
+
+  // Orbital Supply Drops State
+  const supplyBoostTimerRef = useRef<number>(0);
+  const [supplyBoostHudSec, setSupplyBoostHudSec] = useState<number>(0);
+  const lastSupplyBoostSecRef = useRef<number>(0);
+  const nextSupplyDropTimerRef = useRef<number>(GAME_CONSTANTS.SUPPLY_DROP.FIRST_DELAY_S);
+  const activeSupplyDropRef = useRef<ActiveSupplyDrop | null>(null);
+  const [supplyDropHud, setSupplyDropHud] = useState<SupplyDropHudState | null>(null);
+  const lastSupplyHudSecRef = useRef<number>(0);
+  const [isNearSupplyDrop, setIsNearSupplyDrop] = useState<boolean>(false);
+  const isNearSupplyDropRef = useRef<boolean>(false);
+  const supplyDropCounterRef = useRef<number>(0);
+  const supplyDropsClaimedRef = useRef<number>(0);
+  const triggerSpawnSupplyDropRef = useRef<() => void>(() => {});
 
   // NOVA Sonar Ping & Compass Navigation State
   const [sonarCooldown, setSonarCooldown] = useState<number>(0);
@@ -460,6 +477,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       discoveredStorySpotIdsRef.current = loadedSpotIds;
       setDiscoveredStorySpotKinds(loadedSpotKinds);
       discoveredStorySpotKindsRef.current = loadedSpotKinds;
+      supplyDropsClaimedRef.current = typeof worldSave.supplyDropsClaimed === 'number' ? worldSave.supplyDropsClaimed : 0;
       const loadedSounded = Array.isArray(worldSave.soundedLandmarkIds) ? worldSave.soundedLandmarkIds : [];
       setSoundedLandmarkIds(loadedSounded);
       soundedLandmarksRef.current = loadedSounded;
@@ -647,6 +665,21 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getSamplesList = () => samplesListRef.current;
     window.__getLandmarksList = () => landmarksListRef.current;
     window.__getStorySpotsList = () => storySpotsListRef.current;
+    window.__spawnSupplyDrop = () => triggerSpawnSupplyDropRef.current();
+    window.__teleportToSupplyDrop = () => {
+      const drop = activeSupplyDropRef.current;
+      if (!drop) return { success: false };
+      drop.descendProgress = 1;
+      playerRef.current.x = drop.worldX + 14;
+      playerRef.current.y = drop.worldY;
+      playerRef.current.facing = 'left';
+      novaRef.current.x = playerRef.current.x + 16;
+      novaRef.current.y = playerRef.current.y;
+      cameraRef.current.x = playerRef.current.x;
+      cameraRef.current.y = playerRef.current.y;
+      fogRef.current.revealArea(drop.tileX, drop.tileY, 18);
+      return { success: true, id: drop.id, directionLabel: drop.directionLabel, distTiles: drop.distTiles };
+    };
     window.__teleportToStorySpot = (indexOrKind: number | string = 0) => {
       const spots = storySpotsListRef.current;
       const target = typeof indexOrKind === 'number'
@@ -1140,6 +1173,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getSamplesList;
       delete window.__getLandmarksList;
       delete window.__getStorySpotsList;
+      delete window.__spawnSupplyDrop;
+      delete window.__teleportToSupplyDrop;
       delete window.__teleportToStorySpot;
       delete window.__getMinorFindsNearby;
       delete window.__teleportToNearestMinorFind;
@@ -1243,6 +1278,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         discoveredLandmarkIds: discoveredLandmarksRef.current,
         discoveredStorySpotIds: discoveredStorySpotIdsRef.current,
         discoveredStorySpotKinds: discoveredStorySpotKindsRef.current,
+        supplyDropsClaimed: supplyDropsClaimedRef.current,
         soundedLandmarkIds: soundedLandmarksRef.current,
         recoveredLogIds: recoveredLogIdsRef.current,
         solTime: solTimeRef.current,
@@ -1320,6 +1356,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       discoveredStorySpotIdsRef.current = loadedSpotIds;
       setDiscoveredStorySpotKinds(loadedSpotKinds);
       discoveredStorySpotKindsRef.current = loadedSpotKinds;
+      supplyDropsClaimedRef.current = typeof saved.supplyDropsClaimed === 'number' ? saved.supplyDropsClaimed : 0;
       const loadedLogs = Array.isArray(saved.recoveredLogIds)
         ? saved.recoveredLogIds
         : deriveLogIdsFromParts(saved.collectedPartIds || [], saved.completedEquipmentIds || []);
@@ -1382,6 +1419,16 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     discoveredStorySpotIdsRef.current = [];
     setDiscoveredStorySpotKinds([]);
     discoveredStorySpotKindsRef.current = [];
+    activeSupplyDropRef.current = null;
+    setSupplyDropHud(null);
+    setIsNearSupplyDrop(false);
+    isNearSupplyDropRef.current = false;
+    supplyBoostTimerRef.current = 0;
+    setSupplyBoostHudSec(0);
+    lastSupplyBoostSecRef.current = 0;
+    nextSupplyDropTimerRef.current = GAME_CONSTANTS.SUPPLY_DROP.FIRST_DELAY_S;
+    supplyDropCounterRef.current = 0;
+    supplyDropsClaimedRef.current = 0;
     setRecoveredLogIds([]);
     recoveredLogIdsRef.current = [];
     setResearchPoints(0);
@@ -1628,6 +1675,158 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
     triggerAutoSave(isNewKind);
   }, [triggerAutoSave]);
+
+  // Spawn an Orbital Supply Drop 25-50 tiles away (skippable, never fires during modals/cinematics)
+  const triggerSpawnSupplyDrop = useCallback(() => {
+    if (activeSupplyDropRef.current) return;
+    const player = playerRef.current;
+    const pTileX = Math.floor(player.x / 16);
+    const pTileY = Math.floor(player.y / 16);
+    const shipTx = shipPosRef.current.tileX;
+    const shipTy = shipPosRef.current.tileY;
+
+    const dropIdx = supplyDropCounterRef.current++;
+    const rng = new SeededRNG(`${config.seed}_supply_drop_${dropIdx}`);
+    const minDist = GAME_CONSTANTS.SUPPLY_DROP.MIN_DIST_TILES;
+    const maxDist = GAME_CONSTANTS.SUPPLY_DROP.MAX_DIST_TILES;
+
+    let chosenTile: { x: number; y: number } | null = null;
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const angle = rng.next() * Math.PI * 2;
+      const dist = minDist + rng.next() * (maxDist - minDist);
+      const tx = Math.round(pTileX + Math.cos(angle) * dist);
+      const ty = Math.round(pTileY + Math.sin(angle) * dist);
+      if (Math.hypot(tx - shipTx, ty - shipTy) > PLAY_RADIUS_TILES) continue;
+      if (worldRef.current.getTileBiome(tx, ty) === 'water') continue;
+      if (!collisionRef.current.isTileWalkable(tx, ty)) continue;
+      chosenTile = { x: tx, y: ty };
+      break;
+    }
+
+    if (!chosenTile) {
+      nextSupplyDropTimerRef.current = 30;
+      return;
+    }
+
+    const worldX = chosenTile.x * 16 + 8;
+    const worldY = chosenTile.y * 16 + 14;
+    const dx = chosenTile.x - pTileX;
+    const dy = chosenTile.y - pTileY;
+    const distTiles = Math.round(Math.hypot(dx, dy));
+    const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+    const dirs = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+    const directionLabel = dirs[Math.round(deg / 45) % 8];
+
+    const drop: ActiveSupplyDrop = {
+      id: `drop_${dropIdx}`,
+      tileX: chosenTile.x,
+      tileY: chosenTile.y,
+      worldX,
+      worldY,
+      directionLabel,
+      distTiles,
+      timeLeftS: GAME_CONSTANTS.SUPPLY_DROP.DURATION_S,
+      totalS: GAME_CONSTANTS.SUPPLY_DROP.DURATION_S,
+      descendProgress: 0,
+    };
+    activeSupplyDropRef.current = drop;
+    lastSupplyHudSecRef.current = Math.ceil(drop.timeLeftS);
+    setSupplyDropHud({
+      directionLabel,
+      distTiles,
+      timeLeftS: Math.ceil(drop.timeLeftS),
+    });
+
+    sound.playSonarPing();
+    setNovaBubble({
+      text: `Orbital supply drop ${distTiles}m ${directionLabel}! ${GAME_CONSTANTS.SUPPLY_DROP.DURATION_S}s window.`,
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 5.0;
+    generalBubbleCooldownRef.current = 12.0;
+  }, [config.seed]);
+  triggerSpawnSupplyDropRef.current = triggerSpawnSupplyDrop;
+
+  const triggerExpireSupplyDrop = useCallback(() => {
+    if (!activeSupplyDropRef.current) return;
+    activeSupplyDropRef.current = null;
+    setSupplyDropHud(null);
+    setIsNearSupplyDrop(false);
+    isNearSupplyDropRef.current = false;
+    nextSupplyDropTimerRef.current = GAME_CONSTANTS.SUPPLY_DROP.INTERVAL_S;
+    setNovaBubble({
+      text: 'Supply capsule beacon timed out—no penalty, orbiter logged it.',
+      mood: 'idle',
+    });
+    novaBubbleTimerRef.current = 3.5;
+  }, []);
+
+  const triggerSupplyDropCollect = useCallback(() => {
+    const drop = activeSupplyDropRef.current;
+    if (!drop) return;
+
+    activeSupplyDropRef.current = null;
+    setSupplyDropHud(null);
+    setIsNearSupplyDrop(false);
+    isNearSupplyDropRef.current = false;
+    nextSupplyDropTimerRef.current = GAME_CONSTANTS.SUPPLY_DROP.INTERVAL_S;
+
+    sound.playSuccess();
+    triggerCameraShake(3.0, 0.22);
+
+    const rpGain = GAME_CONSTANTS.SUPPLY_DROP.RP_REWARD;
+    const nextPoints = researchPointsRef.current + rpGain;
+    researchPointsRef.current = nextPoints;
+    setResearchPoints(nextPoints);
+
+    supplyDropsClaimedRef.current += 1;
+    supplyBoostTimerRef.current = GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S;
+    lastSupplyBoostSecRef.current = GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S;
+    setSupplyBoostHudSec(GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S);
+    sprintEnergyRef.current = GAME_CONSTANTS.SPRINT.MAX;
+    setSprintEnergy(GAME_CONSTANTS.SPRINT.MAX);
+    sonarCooldownRef.current = 0;
+    setSonarCooldown(0);
+
+    if (!isReduceMotionEnabled()) {
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        particlesRef.current.push({
+          x: drop.worldX,
+          y: drop.worldY - 8,
+          vx: Math.cos(a) * 38,
+          vy: Math.sin(a) * 28 - 10,
+          alpha: 1,
+          size: 3,
+          color: i % 2 === 0 ? '#34d399' : '#38bdf8',
+          life: 0,
+          maxLife: 0.5,
+          shape: 'spark',
+        });
+      }
+    }
+
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'supply_drop_reached',
+      detail: `+${rpGain} RP & ${GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S}s Overcharge`,
+    });
+
+    setPartToast({
+      partName: `Supply Drop (+${rpGain} RP & Overcharge!)`,
+      iconKey: 'supply_capsule',
+    });
+    setTimeout(() => setPartToast(null), 3000);
+
+    setNovaBubble({
+      text: `Supply drop secured! +${rpGain} RP and ${GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S}s Thruster/Sonar Overcharge!`,
+      mood: 'celebrate',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 12.0;
+
+    triggerAutoSave(true);
+  }, [triggerAutoSave, triggerCameraShake]);
 
   // Deploy Depth Sounder Probe into Valles Marineris Abyss (+3 RP)
   const triggerCanyonProbe = useCallback(() => {
@@ -1991,6 +2190,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       nearObjectName,
       minorFindsCount: collectedMinorFindArrayRef.current.length,
       discoveredStorySpotKinds: [...discoveredStorySpotKindsRef.current],
+      supplyDropsClaimed: supplyDropsClaimedRef.current,
+      activeDropDirection: activeSupplyDropRef.current
+        ? `${activeSupplyDropRef.current.distTiles}m ${activeSupplyDropRef.current.directionLabel}`
+        : undefined,
     };
   }, []);
 
@@ -2055,6 +2258,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isSprintingRef,
         boostSoundCooldownRef,
         moraleBoostTimerRef,
+        supplyBoostTimerRef,
+        nextSupplyDropTimerRef,
+        activeSupplyDropRef,
+        isNearSupplyDropRef,
+        lastSupplyHudSecRef,
+        lastSupplyBoostSecRef,
         footprintsRef,
         particlesRef,
         novaTrotTargetRef,
@@ -2094,6 +2303,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         setLandmarkToast,
         setNearbyEquipment,
         setIsNearShip,
+        setIsNearSupplyDrop,
+        setSupplyDropHud,
+        setSupplyBoostHudSec,
         setNearbySample,
         setNearbyMinorFind,
         setCanProbeCanyon,
@@ -2103,6 +2315,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         triggerAutoSave,
         triggerEquipmentInteract,
         triggerShipInteract,
+        triggerSupplyDropCollect,
+        triggerSpawnSupplyDrop,
+        triggerExpireSupplyDrop,
         triggerSampleCollect,
         triggerMinorFindCollect,
         triggerStorySpotDiscover,
@@ -2138,6 +2353,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         completedRef,
         collectedPartIdsRef,
         isShipRepairedRef,
+        activeSupplyDropRef,
+        isNearSupplyDropRef,
         debugSpritesRef,
         solTimeRef,
         lightCanvasRef,
@@ -2164,13 +2381,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave]);
+  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave]);
 
   const handleTouchInteract = useCallback(() => {
     if (nearbyEquipment) {
       triggerEquipmentInteract(nearbyEquipment);
     } else if (isNearShip) {
       triggerShipInteract();
+    } else if (isNearSupplyDrop) {
+      triggerSupplyDropCollect();
     } else if (nearbySample) {
       triggerSampleCollect(nearbySample);
     } else if (canProbeCanyon) {
@@ -2178,7 +2397,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     } else if (nearbyMinorFind) {
       triggerMinorFindCollect(nearbyMinorFind);
     }
-  }, [nearbyEquipment, isNearShip, nearbySample, canProbeCanyon, nearbyMinorFind, triggerEquipmentInteract, triggerShipInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect]);
+  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, nearbySample, canProbeCanyon, nearbyMinorFind, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect]);
 
   return (
     <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
@@ -2208,6 +2427,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         sampleToast={sampleToast}
         minorFindToast={minorFindToast}
         storySpotToast={storySpotToast}
+        supplyDropHud={supplyDropHud}
+        supplyBoostHudSec={supplyBoostHudSec}
         landmarkToast={landmarkToast}
         saveToast={saveToast}
         novaBubble={novaBubble}
@@ -2235,6 +2456,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         onToggleNovaChat={() => setIsNovaChatOpen((prev) => !prev)}
         nearbyEquipment={nearbyEquipment}
         isNearShip={isNearShip}
+        isNearSupplyDrop={isNearSupplyDrop}
         isShipRepaired={isShipRepaired}
         nearbySample={nearbySample}
         nearbyMinorFind={nearbyMinorFind}

@@ -16,6 +16,7 @@ import type { PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type {
+  ActiveSupplyDrop,
   CompassPointerSnapshot,
   FootprintDecal,
   RenderEntity,
@@ -55,6 +56,8 @@ export interface WorldRenderParams {
   completedRef: React.MutableRefObject<string[]>;
   collectedPartIdsRef: React.MutableRefObject<string[]>;
   isShipRepairedRef: React.MutableRefObject<boolean>;
+  activeSupplyDropRef: React.MutableRefObject<ActiveSupplyDrop | null>;
+  isNearSupplyDropRef: React.MutableRefObject<boolean>;
   debugSpritesRef: React.MutableRefObject<{ playerSprite: string; novaSprite: string }>;
   solTimeRef: React.MutableRefObject<number>;
   lightCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -108,6 +111,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     completedRef,
     collectedPartIdsRef,
     isShipRepairedRef,
+    activeSupplyDropRef,
+    isNearSupplyDropRef,
     debugSpritesRef,
     solTimeRef,
     lightCanvasRef,
@@ -568,6 +573,53 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     }
   }
 
+  // Active Orbital Supply Drop Capsule
+  const activeDrop = activeSupplyDropRef.current;
+  if (
+    activeDrop &&
+    activeDrop.worldX >= minWorldX - 40 &&
+    activeDrop.worldX <= maxWorldX + 40 &&
+    activeDrop.worldY >= minWorldY - 160 &&
+    activeDrop.worldY <= maxWorldY + 40
+  ) {
+    renderList.push({
+      type: 'supplyDrop',
+      sortY: activeDrop.worldY,
+      render: (c) => {
+        const p = activeDrop.descendProgress;
+        const dropOffset = (1 - p) * (1 - p) * 140;
+        drawEllipseShadow(c, activeDrop.worldX, activeDrop.worldY - 2, 7 + p * 4, 3 + p * 1.5, 0.25 + p * 0.3);
+        atlas.drawSprite(
+          c,
+          'supply_capsule',
+          Math.round(activeDrop.worldX - 10),
+          Math.round(activeDrop.worldY - 21 - dropOffset),
+          20,
+          24,
+        );
+        if (p >= 0.85) {
+          const pulse = (Math.sin(time * 0.01) + 1) * 0.5;
+          c.strokeStyle = `rgba(52, 211, 153, ${0.35 + pulse * 0.5})`;
+          c.lineWidth = 1.2;
+          c.beginPath();
+          c.ellipse(activeDrop.worldX, activeDrop.worldY - 3, 14 + pulse * 3, 6 + pulse * 1.5, 0, 0, Math.PI * 2);
+          c.stroke();
+
+          c.fillStyle = `rgba(52, 211, 153, ${0.5 + pulse * 0.5})`;
+          c.beginPath();
+          c.arc(activeDrop.worldX, activeDrop.worldY - 19, 2 + pulse * 1.5, 0, Math.PI * 2);
+          c.fill();
+
+          if (isNearSupplyDropRef.current) {
+            const tagY = activeDrop.worldY - 30;
+            drawLabelBox(c, activeDrop.worldX, tagY, 'SUPPLY DROP [E]', '#10b981', '#6ee7b7', 12, 14, '8px monospace');
+            atlas.drawSprite(c, 'key_e', activeDrop.worldX - 6, tagY - 15, 12, 12);
+          }
+        }
+      },
+    });
+  }
+
   // Nova Companion
   renderList.push({
     type: 'nova',
@@ -754,6 +806,18 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         }
       }
 
+      if (activeDrop) {
+        const dScreenX = viewCenterW + (activeDrop.worldX - camRenderX) * cameraScale;
+        const dScreenY = viewCenterH + (activeDrop.worldY - 10 - camRenderY) * cameraScale;
+        const dGrad = lCtx.createRadialGradient(dScreenX, dScreenY, 6, dScreenX, dScreenY, 65);
+        dGrad.addColorStop(0, 'rgba(0, 0, 0, 0.92)');
+        dGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        lCtx.fillStyle = dGrad;
+        lCtx.beginPath();
+        lCtx.arc(dScreenX, dScreenY, 65, 0, Math.PI * 2);
+        lCtx.fill();
+      }
+
       ctx.drawImage(lc, 0, 0);
     }
   }
@@ -788,6 +852,51 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   // ==========================================
   // PASS 4: HOLOGRAPHIC DIRECTIONAL COMPASS VECTORS
   // ==========================================
+  if (activeDrop) {
+    const dx = (activeDrop.worldX - camRenderX) * cameraScale;
+    const dy = (activeDrop.worldY - camRenderY) * cameraScale;
+    const screenX = viewCenterW + dx;
+    const screenY = viewCenterH + dy;
+    const margin = 46;
+    const isOffscreen =
+      screenX < margin || screenX > canvas.width - margin || screenY < margin || screenY > canvas.height - margin;
+    if (isOffscreen) {
+      const angle = Math.atan2(dy, dx);
+      const bx = Math.max(margin, Math.min(canvas.width - margin, viewCenterW + Math.cos(angle) * (viewCenterW - margin)));
+      const by = Math.max(margin, Math.min(canvas.height - margin, viewCenterH + Math.sin(angle) * (viewCenterH - margin)));
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#10b981';
+      ctx.strokeStyle = '#ecfdf5';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-5, -6);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-5, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      const label = `DROP ${activeDrop.distTiles}m`;
+      ctx.save();
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'center';
+      const lw = ctx.measureText(label).width + 8;
+      const lx = Math.max(lw / 2 + 8, Math.min(canvas.width - lw / 2 - 8, bx - Math.cos(angle) * 20));
+      const ly = Math.max(24, Math.min(canvas.height - 14, by - Math.sin(angle) * 20));
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.6)';
+      ctx.fillRect(lx - lw / 2, ly - 8, lw, 12);
+      ctx.strokeRect(lx - lw / 2, ly - 8, lw, 12);
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText(label, lx, ly + 1);
+      ctx.restore();
+    }
+  }
+
   if (compassTimerRef.current > 0) {
     const uncompleted = equipmentList.filter((e) => !completedRef.current.includes(e.def.id));
     const margin = 55;
@@ -1008,6 +1117,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         sampleGlintTimerRef.current > 0,
         landmarksListRef.current,
         discoveredLandmarksRef.current,
+        activeDrop,
       );
     }
   }
@@ -1033,6 +1143,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         sampleGlintTimerRef.current > 0,
         landmarksListRef.current,
         discoveredLandmarksRef.current,
+        activeDrop,
       );
     }
   }

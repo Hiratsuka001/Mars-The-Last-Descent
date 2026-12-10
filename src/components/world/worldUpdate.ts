@@ -10,8 +10,10 @@ import type { CollisionSystem } from '../../world/collision';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type { PlayerUpgrades } from '../../systems/saveManager';
 import type {
+  ActiveSupplyDrop,
   FootprintDecal,
   SolTimeDisplay,
+  SupplyDropHudState,
   WorldNovaDialogue,
   WorldNovaState,
   WorldParticle,
@@ -39,6 +41,12 @@ export interface WorldUpdateParams {
   isSprintingRef: React.MutableRefObject<boolean>;
   boostSoundCooldownRef: React.MutableRefObject<number>;
   moraleBoostTimerRef: React.MutableRefObject<number>;
+  supplyBoostTimerRef: React.MutableRefObject<number>;
+  nextSupplyDropTimerRef: React.MutableRefObject<number>;
+  activeSupplyDropRef: React.MutableRefObject<ActiveSupplyDrop | null>;
+  isNearSupplyDropRef: React.MutableRefObject<boolean>;
+  lastSupplyHudSecRef: React.MutableRefObject<number>;
+  lastSupplyBoostSecRef: React.MutableRefObject<number>;
   footprintsRef: React.MutableRefObject<FootprintDecal[]>;
   particlesRef: React.MutableRefObject<WorldParticle[]>;
   novaTrotTargetRef: React.MutableRefObject<{ x: number; y: number; timer: number } | null>;
@@ -84,6 +92,9 @@ export interface WorldUpdateParams {
   setLandmarkToast: (v: { name: string; fact: string } | null) => void;
   setNearbyEquipment: (v: PlacedEquipment | null) => void;
   setIsNearShip: (v: boolean) => void;
+  setIsNearSupplyDrop: (v: boolean) => void;
+  setSupplyDropHud: (v: SupplyDropHudState | null) => void;
+  setSupplyBoostHudSec: (v: number) => void;
   setNearbySample: (v: PlacedSample | null) => void;
   setNearbyMinorFind: (v: MinorFindItem | null) => void;
   setCanProbeCanyon: (v: boolean) => void;
@@ -93,6 +104,9 @@ export interface WorldUpdateParams {
   triggerAutoSave: (force?: boolean) => void;
   triggerEquipmentInteract: (eq: PlacedEquipment) => void;
   triggerShipInteract: () => void;
+  triggerSupplyDropCollect: () => void;
+  triggerSpawnSupplyDrop: () => void;
+  triggerExpireSupplyDrop: () => void;
   triggerSampleCollect: (s: PlacedSample) => void;
   triggerMinorFindCollect: (mf: MinorFindItem) => void;
   triggerStorySpotDiscover: (spot: PlacedStorySpot) => void;
@@ -130,6 +144,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isSprintingRef,
     boostSoundCooldownRef,
     moraleBoostTimerRef,
+    supplyBoostTimerRef,
+    nextSupplyDropTimerRef,
+    activeSupplyDropRef,
+    isNearSupplyDropRef,
+    lastSupplyHudSecRef,
+    lastSupplyBoostSecRef,
     footprintsRef,
     particlesRef,
     novaTrotTargetRef,
@@ -169,6 +189,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     setLandmarkToast,
     setNearbyEquipment,
     setIsNearShip,
+    setIsNearSupplyDrop,
+    setSupplyDropHud,
+    setSupplyBoostHudSec,
     setNearbySample,
     setNearbyMinorFind,
     setCanProbeCanyon,
@@ -178,6 +201,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     triggerAutoSave,
     triggerEquipmentInteract,
     triggerShipInteract,
+    triggerSupplyDropCollect,
+    triggerSpawnSupplyDrop,
+    triggerExpireSupplyDrop,
     triggerSampleCollect,
     triggerMinorFindCollect,
     triggerStorySpotDiscover,
@@ -222,25 +248,36 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         : upgradesRef.current.jetpack
           ? 1
           : 0;
-    const drainRate = GAME_CONSTANTS.SPRINT.DRAIN_PER_S[jetpackLvl] ?? GAME_CONSTANTS.SPRINT.DRAIN_PER_S[0];
+    const rawDrainRate = GAME_CONSTANTS.SPRINT.DRAIN_PER_S[jetpackLvl] ?? GAME_CONSTANTS.SPRINT.DRAIN_PER_S[0];
+    const drainRate = supplyBoostTimerRef.current > 0 ? rawDrainRate * 0.45 : rawDrainRate;
     sprintEnergyRef.current = Math.max(0, sprintEnergyRef.current - dt * drainRate);
   } else {
+    const regenRate = supplyBoostTimerRef.current > 0 ? 45 : GAME_CONSTANTS.SPRINT.REGEN_PER_S;
     sprintEnergyRef.current = Math.min(
       GAME_CONSTANTS.SPRINT.MAX,
-      sprintEnergyRef.current + dt * GAME_CONSTANTS.SPRINT.REGEN_PER_S,
+      sprintEnergyRef.current + dt * regenRate,
     );
   }
   isSprintingRef.current = isSprinting;
   setSprintEnergy(Math.round(sprintEnergyRef.current));
 
-  // Morale boost from Petting NOVA
+  // Morale boost from Petting NOVA & Orbital Supply Boost
   if (moraleBoostTimerRef.current > 0) {
     moraleBoostTimerRef.current = Math.max(0, moraleBoostTimerRef.current - dt);
   }
+  if (!isPaused && !isLaunching && !showEnding && supplyBoostTimerRef.current > 0) {
+    supplyBoostTimerRef.current = Math.max(0, supplyBoostTimerRef.current - dt);
+    const boostSec = Math.ceil(supplyBoostTimerRef.current);
+    if (boostSec !== lastSupplyBoostSecRef.current) {
+      lastSupplyBoostSecRef.current = boostSec;
+      setSupplyBoostHudSec(boostSec);
+    }
+  }
   const moraleMult = moraleBoostTimerRef.current > 0 ? GAME_CONSTANTS.PET.SPEED_MULT : 1.0;
+  const supplyMult = supplyBoostTimerRef.current > 0 ? GAME_CONSTANTS.SUPPLY_DROP.BOOST_SPEED_MULT : 1.0;
   const sprintMult = isSprinting ? GAME_CONSTANTS.SPRINT_MULT : 1.0;
   const biomeMult = GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
-  const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult;
+  const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult;
 
   if (isMoving && !isPaused) {
     const length = Math.hypot(inputX, inputY) || 1;
@@ -736,6 +773,49 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   setCanProbeCanyon(nearCanyonProbe);
   canProbeCanyonRef.current = nearCanyonProbe;
 
+  // Orbital Supply Drop lifecycle (paused during modals, mini-games, or cinematics)
+  if (!isPaused && !isLaunching && !showEnding) {
+    const activeDrop = activeSupplyDropRef.current;
+    if (activeDrop) {
+      if (activeDrop.descendProgress < 1) {
+        activeDrop.descendProgress = Math.min(1, activeDrop.descendProgress + dt / 1.2);
+      }
+      activeDrop.timeLeftS = Math.max(0, activeDrop.timeLeftS - dt);
+      const ceilSec = Math.ceil(activeDrop.timeLeftS);
+      const curDist = Math.round(Math.hypot(player.x - activeDrop.worldX, player.y - activeDrop.worldY) / 16);
+      if (ceilSec !== lastSupplyHudSecRef.current || Math.abs(curDist - activeDrop.distTiles) >= 1) {
+        activeDrop.distTiles = curDist;
+        lastSupplyHudSecRef.current = ceilSec;
+        setSupplyDropHud({
+          directionLabel: activeDrop.directionLabel,
+          distTiles: curDist,
+          timeLeftS: ceilSec,
+        });
+      }
+      if (activeDrop.timeLeftS <= 0) {
+        triggerExpireSupplyDrop();
+      }
+    } else {
+      nextSupplyDropTimerRef.current -= dt;
+      if (nextSupplyDropTimerRef.current <= 0) {
+        triggerSpawnSupplyDrop();
+      }
+    }
+  }
+
+  let nearSupplyDrop = false;
+  if (activeSupplyDropRef.current && activeSupplyDropRef.current.descendProgress >= 0.85) {
+    const dDrop = Math.hypot(
+      player.x - activeSupplyDropRef.current.worldX,
+      player.y - activeSupplyDropRef.current.worldY,
+    );
+    nearSupplyDrop = dDrop <= GAME_CONSTANTS.SUPPLY_DROP.INTERACT_RADIUS_PX;
+  }
+  if (isNearSupplyDropRef.current !== nearSupplyDrop) {
+    setIsNearSupplyDrop(nearSupplyDrop);
+  }
+  isNearSupplyDropRef.current = nearSupplyDrop;
+
   // [E] / Enter interaction trigger
   const isInteract =
     heldKeysRef.current.has('KeyE') ||
@@ -751,6 +831,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
         triggerShipInteract();
+      } else if (nearSupplyDrop) {
+        triggerSupplyDropCollect();
       } else if (nearestSample) {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {
@@ -769,6 +851,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
         triggerShipInteract();
+      } else if (nearSupplyDrop) {
+        triggerSupplyDropCollect();
       } else if (nearestSample) {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {
@@ -797,7 +881,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
 
   // Sonar & Compass Cooldowns
   if (sonarCooldownRef.current > 0) {
-    sonarCooldownRef.current = Math.max(0, sonarCooldownRef.current - dt);
+    const sonarCoolMult = supplyBoostTimerRef.current > 0 ? 2.0 : 1.0;
+    sonarCooldownRef.current = Math.max(0, sonarCooldownRef.current - dt * sonarCoolMult);
     setSonarCooldown(Math.round(sonarCooldownRef.current * 10) / 10);
   }
   if (compassTimerRef.current > 0) {

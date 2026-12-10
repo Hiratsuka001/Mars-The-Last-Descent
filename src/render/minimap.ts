@@ -276,7 +276,8 @@ export class MinimapRenderer {
     collectedSampleIds?: string[],
     revealedSampleGlints?: boolean,
     landmarks?: PlacedLandmark[],
-    discoveredLandmarkIds?: string[]
+    discoveredLandmarkIds?: string[],
+    supplyDrop?: { tileX: number; tileY: number } | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -407,6 +408,42 @@ export class MinimapRenderer {
           targetCtx.stroke();
           targetCtx.restore();
         }
+      }
+    }
+
+    // 2d. Active Orbital Supply Drop Marker (HUD Minimap)
+    if (supplyDrop) {
+      const dx = supplyDrop.tileX - playerTileX;
+      const dy = supplyDrop.tileY - playerTileY;
+      const distTiles = Math.hypot(dx, dy);
+      const pulse = (Math.sin(time * 0.012) + 1) * 0.5;
+      if (distTiles <= MINIMAP_VIEW_RADIUS - 3) {
+        const mx = center + dx * scale;
+        const my = center + dy * scale;
+        targetCtx.fillStyle = `rgba(16, 185, 129, ${0.35 + pulse * 0.55})`;
+        targetCtx.beginPath();
+        targetCtx.arc(mx, my, 4 + pulse * 3, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = '#34d399';
+        targetCtx.fillRect(mx - 2, my - 2, 4, 4);
+        targetCtx.fillStyle = '#ffffff';
+        targetCtx.fillRect(mx - 1, my - 1, 2, 2);
+      } else {
+        const angle = Math.atan2(dy, dx);
+        const edgeR = radius - 8;
+        const ex = center + Math.cos(angle) * edgeR;
+        const ey = center + Math.sin(angle) * edgeR;
+        targetCtx.save();
+        targetCtx.translate(ex, ey);
+        targetCtx.rotate(angle);
+        targetCtx.fillStyle = pulse > 0.35 ? '#34d399' : '#6ee7b7';
+        targetCtx.beginPath();
+        targetCtx.moveTo(5, 0);
+        targetCtx.lineTo(-4, -3.5);
+        targetCtx.lineTo(-4, 3.5);
+        targetCtx.closePath();
+        targetCtx.fill();
+        targetCtx.restore();
       }
     }
 
@@ -614,7 +651,8 @@ export class MinimapRenderer {
     collectedSampleIds?: string[],
     revealedSampleGlints?: boolean,
     landmarks?: PlacedLandmark[],
-    discoveredLandmarkIds?: string[]
+    discoveredLandmarkIds?: string[],
+    supplyDrop?: { tileX: number; tileY: number } | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -749,6 +787,29 @@ export class MinimapRenderer {
           targetCtx.fillText(lm.def.name.split(' ')[0], mx, my + 13);
           targetCtx.restore();
         }
+      }
+    }
+
+    // 2d. Active Orbital Supply Drop Marker (Full Overlay Map)
+    if (supplyDrop) {
+      const dx = supplyDrop.tileX - playerTileX;
+      const dy = supplyDrop.tileY - playerTileY;
+      if (Math.hypot(dx, dy) <= OVERLAY_VIEW_RADIUS - 2) {
+        const mx = center + dx * scale;
+        const my = center + dy * scale;
+        const pulse = (Math.sin(time * 0.012) + 1) * 0.5;
+        targetCtx.fillStyle = `rgba(16, 185, 129, ${0.35 + pulse * 0.55})`;
+        targetCtx.beginPath();
+        targetCtx.arc(mx, my, 6 + pulse * 4, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = '#34d399';
+        targetCtx.fillRect(mx - 3, my - 3, 6, 6);
+        targetCtx.fillStyle = '#ffffff';
+        targetCtx.fillRect(mx - 1.5, my - 1.5, 3, 3);
+        targetCtx.fillStyle = '#6ee7b7';
+        targetCtx.font = 'bold 9px monospace';
+        targetCtx.textAlign = 'center';
+        targetCtx.fillText('SUPPLY DROP', mx, my - 9);
       }
     }
 

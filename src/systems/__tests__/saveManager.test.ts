@@ -77,6 +77,7 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(migrated.worldSave?.minorFindProgress).toBe(0);
     expect(migrated.worldSave?.discoveredStorySpotIds).toEqual([]);
     expect(migrated.worldSave?.discoveredStorySpotKinds).toEqual([]);
+    expect(migrated.worldSave?.supplyDropsClaimed).toBe(0);
     // Legacy worldSave without moonChapter marks moonChapter completed so existing Mars players aren't sent back
     expect(migrated.moonChapter?.completed).toBe(true);
     expect(hasSavedWorldRun()).toBe(true);

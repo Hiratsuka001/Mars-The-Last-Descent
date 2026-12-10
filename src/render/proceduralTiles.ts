@@ -1197,4 +1197,38 @@ export const PROCEDURAL_TILE_DEFS: ProceduralTileConfig[] = [
       { x: 6, y: 9, color: '#38bdf8' }, { x: 7, y: 9, color: '#334155' }, { x: 8, y: 9, color: '#1e293b' }, { x: 9, y: 9, color: '#0284c7' },
     ],
   },
+  {
+    key: 'supply_capsule',
+    name: 'Orbital Supply Capsule',
+    biome: 'rocky',
+    width: 20,
+    height: 24,
+    pixels: [
+      // Contact shadow
+      { x: 5, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 6, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 7, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 8, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 9, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 10, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 11, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 12, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 13, y: 21, color: 'rgba(0,0,0,0.45)' }, { x: 14, y: 21, color: 'rgba(0,0,0,0.45)' },
+      // Parachute shroud trailing off left side
+      { x: 2, y: 17, color: '#f97316' }, { x: 3, y: 17, color: '#f8fafc' }, { x: 4, y: 18, color: '#ea580c' }, { x: 3, y: 19, color: '#f8fafc' }, { x: 4, y: 19, color: '#fb923c' },
+      // Antenna & beacon tip
+      { x: 9, y: 3, color: '#22d3ee' }, { x: 10, y: 3, color: '#67e8f9' },
+      { x: 9, y: 4, color: '#94a3b8' }, { x: 10, y: 4, color: '#64748b' },
+      { x: 9, y: 5, color: '#94a3b8' }, { x: 10, y: 5, color: '#64748b' },
+      // Conical aeroshell top
+      { x: 8, y: 6, color: '#e2e8f0' }, { x: 9, y: 6, color: '#ffffff' }, { x: 10, y: 6, color: '#cbd5e1' }, { x: 11, y: 6, color: '#94a3b8' },
+      { x: 7, y: 7, color: '#f8fafc' }, { x: 8, y: 7, color: '#e2e8f0' }, { x: 9, y: 7, color: '#cbd5e1' }, { x: 10, y: 7, color: '#94a3b8' }, { x: 11, y: 7, color: '#64748b' }, { x: 12, y: 7, color: '#475569' },
+      // Capsule body with emerald/orange NASA stripe
+      { x: 6, y: 8, color: '#ffffff' }, { x: 7, y: 8, color: '#f8fafc' }, { x: 8, y: 8, color: '#e2e8f0' }, { x: 9, y: 8, color: '#cbd5e1' }, { x: 10, y: 8, color: '#94a3b8' }, { x: 11, y: 8, color: '#64748b' }, { x: 12, y: 8, color: '#475569' }, { x: 13, y: 8, color: '#334155' },
+      { x: 6, y: 9, color: '#34d399' }, { x: 7, y: 9, color: '#10b981' }, { x: 8, y: 9, color: '#10b981' }, { x: 9, y: 9, color: '#059669' }, { x: 10, y: 9, color: '#059669' }, { x: 11, y: 9, color: '#047857' }, { x: 12, y: 9, color: '#065f46' }, { x: 13, y: 9, color: '#064e3b' },
+      { x: 6, y: 10, color: '#f8fafc' }, { x: 7, y: 10, color: '#e2e8f0' }, { x: 8, y: 10, color: '#38bdf8' }, { x: 9, y: 10, color: '#e0f2fe' }, { x: 10, y: 10, color: '#cbd5e1' }, { x: 11, y: 10, color: '#94a3b8' }, { x: 12, y: 10, color: '#475569' }, { x: 13, y: 10, color: '#334155' },
+      { x: 6, y: 11, color: '#e2e8f0' }, { x: 7, y: 11, color: '#cbd5e1' }, { x: 8, y: 11, color: '#94a3b8' }, { x: 9, y: 11, color: '#64748b' }, { x: 10, y: 11, color: '#475569' }, { x: 11, y: 11, color: '#475569' }, { x: 12, y: 11, color: '#334155' }, { x: 13, y: 11, color: '#1e293b' },
+      { x: 6, y: 12, color: '#f97316' }, { x: 7, y: 12, color: '#ea580c' }, { x: 8, y: 12, color: '#ea580c' }, { x: 9, y: 12, color: '#c2410c' }, { x: 10, y: 12, color: '#c2410c' }, { x: 11, y: 12, color: '#9a3412' }, { x: 12, y: 12, color: '#7c2d12' }, { x: 13, y: 12, color: '#431407' },
+      { x: 6, y: 13, color: '#cbd5e1' }, { x: 7, y: 13, color: '#94a3b8' }, { x: 8, y: 13, color: '#64748b' }, { x: 9, y: 13, color: '#475569' }, { x: 10, y: 13, color: '#475569' }, { x: 11, y: 13, color: '#334155' }, { x: 12, y: 13, color: '#1e293b' }, { x: 13, y: 13, color: '#0f172a' },
+      // Dark ablative heat-shield base & landing struts
+      { x: 5, y: 14, color: '#475569' }, { x: 6, y: 14, color: '#334155' }, { x: 7, y: 14, color: '#1e293b' }, { x: 8, y: 14, color: '#1e293b' }, { x: 9, y: 14, color: '#0f172a' }, { x: 10, y: 14, color: '#0f172a' }, { x: 11, y: 14, color: '#0f172a' }, { x: 12, y: 14, color: '#0f172a' }, { x: 13, y: 14, color: '#020617' }, { x: 14, y: 14, color: '#020617' },
+      { x: 6, y: 15, color: '#334155' }, { x: 7, y: 15, color: '#1e293b' }, { x: 8, y: 15, color: '#0f172a' }, { x: 9, y: 15, color: '#0f172a' }, { x: 10, y: 15, color: '#020617' }, { x: 11, y: 15, color: '#020617' }, { x: 12, y: 15, color: '#020617' }, { x: 13, y: 15, color: '#020617' },
+      // Landing legs
+      { x: 5, y: 16, color: '#94a3b8' }, { x: 4, y: 17, color: '#64748b' }, { x: 4, y: 18, color: '#475569' },
+      { x: 14, y: 16, color: '#94a3b8' }, { x: 15, y: 17, color: '#64748b' }, { x: 15, y: 18, color: '#475569' },
+      { x: 9, y: 16, color: '#64748b' }, { x: 10, y: 16, color: '#475569' }, { x: 9, y: 17, color: '#475569' }, { x: 10, y: 17, color: '#334155' },
+    ],
+  },
 ];

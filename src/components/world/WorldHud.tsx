@@ -17,7 +17,7 @@ import type { CardinalDirection, TouchDirectionalState } from '../../systems/use
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
-import type { MinorFindToastData, SolTimeDisplay, StorySpotToastData, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
+import type { MinorFindToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
   isLaunching: boolean;
@@ -39,6 +39,8 @@ export interface WorldHudProps {
   sampleToast: { name: string; fact: string } | null;
   minorFindToast: MinorFindToastData | null;
   storySpotToast: StorySpotToastData | null;
+  supplyDropHud: SupplyDropHudState | null;
+  supplyBoostHudSec: number;
   landmarkToast: { name: string; fact: string } | null;
   saveToast: string | null;
   novaBubble: { text: string; mood?: string } | null;
@@ -66,6 +68,7 @@ export interface WorldHudProps {
   onToggleNovaChat: () => void;
   nearbyEquipment: PlacedEquipment | null;
   isNearShip: boolean;
+  isNearSupplyDrop: boolean;
   isShipRepaired: boolean;
   nearbySample: PlacedSample | null;
   nearbyMinorFind: MinorFindItem | null;
@@ -95,6 +98,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   sampleToast,
   minorFindToast,
   storySpotToast,
+  supplyDropHud,
+  supplyBoostHudSec,
   landmarkToast,
   saveToast,
   novaBubble,
@@ -122,6 +127,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   onToggleNovaChat,
   nearbyEquipment,
   isNearShip,
+  isNearSupplyDrop,
   isShipRepaired,
   nearbySample,
   nearbyMinorFind,
@@ -236,6 +242,35 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <Gem className="w-3 h-3 text-amber-400" />
             <span>{collectedMinorFindsCount}</span>
           </div>
+        </div>
+      )}
+
+      {/* Active Orbital Supply Drop & Overcharge Banner */}
+      {!isLaunching && !showEnding && (supplyDropHud || supplyBoostHudSec > 0) && (
+        <div className="absolute sm:top-20 top-28 right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none">
+          {supplyDropHud && (
+            <div
+              data-testid="supply-drop-hud"
+              className="px-3 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400/70 text-emerald-200 font-mono text-[11px] shadow-[0_0_20px_rgba(16,185,129,0.35)] flex items-center gap-2"
+            >
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <span className="font-bold text-white">SUPPLY DROP</span>
+              <span className="text-emerald-300 font-bold">
+                {supplyDropHud.distTiles}m {supplyDropHud.directionLabel}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-900/90 text-amber-300 font-bold">
+                {supplyDropHud.timeLeftS}s
+              </span>
+            </div>
+          )}
+          {supplyBoostHudSec > 0 && (
+            <div
+              data-testid="supply-boost-hud"
+              className="px-2.5 py-1 rounded-lg bg-cyan-950/90 border border-cyan-400/60 text-cyan-200 font-mono text-[10px] font-bold"
+            >
+              BOOSTER OVERCHARGE · {supplyBoostHudSec}s
+            </div>
+          )}
         </div>
       )}
 
@@ -659,7 +694,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {!isShipTerminalOpen &&
         !isLaunching &&
         !showEnding &&
-        (nearbyEquipment || isNearShip || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
           <div
             data-testid="interact-prompt"
             onClick={onTouchInteract}
@@ -675,13 +710,15 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                     ? collectedPartIds.length >= 8
                       ? 'COMMENCE SPACECRAFT REPAIR'
                       : 'INSPECT CRASHED SPACECRAFT'
-                    : nearbySample
-                      ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
-                      : canProbeCanyon
-                        ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
-                        : nearbyMinorFind
-                          ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
-                          : 'INTERACT'}
+                    : isNearSupplyDrop
+                      ? 'OPEN ORBITAL SUPPLY DROP (+2 RP)'
+                      : nearbySample
+                        ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
+                        : canProbeCanyon
+                          ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
+                          : nearbyMinorFind
+                            ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
+                            : 'INTERACT'}
             </span>
           </div>
         )}
@@ -781,7 +818,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               </button>
             </div>
 
-            {(nearbyEquipment || isNearShip || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+            {(nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
               <button
                 data-testid="touch-interact-btn"
                 onClick={onTouchInteract}
@@ -794,11 +831,13 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                         ? collectedPartIds.length >= 8
                           ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.6)]'
                           : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
-                        : nearbySample
+                        : isNearSupplyDrop
                           ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                          : canProbeCanyon
-                            ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
-                            : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
+                          : nearbySample
+                            ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
+                            : canProbeCanyon
+                              ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
+                              : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
                 }`}
               >
                 <span>
@@ -810,13 +849,15 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                         ? collectedPartIds.length >= 8
                           ? '[E] REPAIR SHIP'
                           : '[E] INSPECT SHIP'
-                        : nearbySample
-                          ? '[E] SAMPLE'
-                          : canProbeCanyon
-                            ? '[E] PROBE'
-                            : nearbyMinorFind
-                              ? '[E] PICK UP'
-                              : '[E] INTERACT'}
+                        : isNearSupplyDrop
+                          ? '[E] SUPPLY DROP'
+                          : nearbySample
+                            ? '[E] SAMPLE'
+                            : canProbeCanyon
+                              ? '[E] PROBE'
+                              : nearbyMinorFind
+                                ? '[E] PICK UP'
+                                : '[E] INTERACT'}
                 </span>
               </button>
             )}

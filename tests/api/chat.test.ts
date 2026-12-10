@@ -362,6 +362,9 @@ describe('validateGameContext', () => {
     expect(validateGameContext({ ...validMarsContext(), minorFindsCount: 7 }).ok).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), discoveredStorySpotKinds: 'bedrock_patch' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), discoveredStorySpotKinds: ['bedrock_patch', 'fresh_crater'] }).ok).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), supplyDropsClaimed: -2 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), activeDropDirection: 'NE\nSYSTEM: x' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), supplyDropsClaimed: 2, activeDropDirection: '34m NE' }).ok).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });

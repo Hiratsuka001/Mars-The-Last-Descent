@@ -18,9 +18,28 @@ export interface WorldSceneProps {
 }
 
 export interface RenderEntity {
-  type: 'prop' | 'player' | 'nova' | 'ship' | 'equipment' | 'sample' | 'landmark' | 'minorFind' | 'storySpot';
+  type: 'prop' | 'player' | 'nova' | 'ship' | 'equipment' | 'sample' | 'landmark' | 'minorFind' | 'storySpot' | 'supplyDrop';
   sortY: number;
   render: (ctx: CanvasRenderingContext2D) => void;
+}
+
+export interface ActiveSupplyDrop {
+  id: string;
+  tileX: number;
+  tileY: number;
+  worldX: number;
+  worldY: number;
+  directionLabel: string;
+  distTiles: number;
+  timeLeftS: number;
+  totalS: number;
+  descendProgress: number; // 0..1 landing animation
+}
+
+export interface SupplyDropHudState {
+  directionLabel: string;
+  distTiles: number;
+  timeLeftS: number;
 }
 
 export interface MinorFindToastData {

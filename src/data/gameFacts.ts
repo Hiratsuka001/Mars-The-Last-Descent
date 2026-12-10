@@ -20,6 +20,17 @@ export const GAME_CONSTANTS = {
     NIGHT_BONUS_TICKS: 2,
     INTERACT_RADIUS_PX: 26,
   },
+  SUPPLY_DROP: {
+    FIRST_DELAY_S: 90,
+    INTERVAL_S: 165,
+    MIN_DIST_TILES: 25,
+    MAX_DIST_TILES: 50,
+    DURATION_S: 75,
+    RP_REWARD: 2,
+    BOOST_DURATION_S: 25,
+    BOOST_SPEED_MULT: 1.25,
+    INTERACT_RADIUS_PX: 34,
+  },
   CALIBRATION: {
     gimbal: { target: 0, tolerance: 2, start: 12 },
     powerBusHz: { min: 58, max: 62, target: 60, start: 30 },
