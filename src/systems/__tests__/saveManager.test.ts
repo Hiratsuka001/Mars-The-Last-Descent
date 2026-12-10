@@ -71,10 +71,25 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(migrated.currentChapter).toBe(4);
     expect(migrated.worldSave?.version).toBe(3);
     expect(migrated.worldSave?.recoveredLogIds).toEqual(['log_sojourner', 'log_opportunity']);
-    expect(migrated.worldSave?.upgrades).toEqual({ jetpack: 1, scan: 2, minimap: 2 });
+    expect(migrated.worldSave?.upgrades).toEqual({
+      jetpack: 1,
+      scan: 2,
+      minimap: 2,
+      stormResist: 0,
+      headlamp: 0,
+      coldResist: 0,
+      drone: 0,
+      droneRange: 0,
+      droneBattery: 0,
+      rockAnalyser: 0,
+    });
     expect(migrated.worldSave?.solTime).toBe(0.35);
     expect(migrated.worldSave?.collectedMinorFindIds).toEqual([]);
+    expect(migrated.worldSave?.collectedMinorFindCategories).toEqual([]);
     expect(migrated.worldSave?.minorFindProgress).toBe(0);
+    expect(migrated.worldSave?.analysedSampleIds).toEqual([]);
+    expect(migrated.worldSave?.analysedMinorFindCategories).toEqual([]);
+    expect(migrated.worldSave?.mysterySiteDiscovered).toBe(false);
     expect(migrated.worldSave?.discoveredStorySpotIds).toEqual([]);
     expect(migrated.worldSave?.discoveredStorySpotKinds).toEqual([]);
     expect(migrated.worldSave?.supplyDropsClaimed).toBe(0);
@@ -195,6 +210,94 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(progress.moonChapter?.relicIds).toEqual(['moon_luna9']);
     expect(progress.moonChapter?.completed).toBe(true);
     expect(hasSavedWorldRun()).toBe(true);
+  });
+
+  it('clamps new suit, drone, and rockAnalyser upgrades to their per-line max levels', () => {
+    const payload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 77,
+        upgrades: {
+          stormResist: 99,
+          headlamp: 2,
+          coldResist: -3,
+          drone: 4,
+          droneRange: 3,
+          droneBattery: 1,
+          rockAnalyser: true,
+        },
+      },
+    });
+    const parsed = parseSavedProgressPayload(payload);
+    expect(parsed?.worldSave?.upgrades).toEqual({
+      jetpack: 0,
+      scan: 0,
+      minimap: 0,
+      stormResist: 3,
+      headlamp: 2,
+      coldResist: 0,
+      drone: 1,
+      droneRange: 3,
+      droneBattery: 1,
+      rockAnalyser: 1,
+    });
+  });
+
+  it('sanitizes rock analyser fields cleanly and rejects unknown IDs', () => {
+    const payload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 77,
+        collectedMinorFindCategories: ['meteorite', 'invalid_rock', 'meteorite', 'frost'],
+        analysedSampleIds: ['sample_hematite_blueberry', 'fake_sample', 'sample_hematite_blueberry'],
+        analysedMinorFindCategories: ['meteorite', 'fake_cat', 42],
+        mysterySiteDiscovered: true,
+      },
+    });
+    const parsed = parseSavedProgressPayload(payload);
+    expect(parsed?.worldSave?.collectedMinorFindCategories).toEqual(['meteorite', 'frost']);
+    expect(parsed?.worldSave?.analysedSampleIds).toEqual(['sample_hematite_blueberry']);
+    expect(parsed?.worldSave?.analysedMinorFindCategories).toEqual(['meteorite']);
+    expect(parsed?.worldSave?.mysterySiteDiscovered).toBe(true);
+  });
+
+  it('persists and clamps Mars rover position and battery while preserving legacy saves without rover', () => {
+    const legacy = parseSavedProgressPayload(
+      JSON.stringify({ version: 3, currentChapter: 4, worldSave: { seed: 42 } }),
+    );
+    expect(legacy?.worldSave?.rover).toBeUndefined();
+
+    const valid = parseSavedProgressPayload(
+      JSON.stringify({
+        version: 3,
+        currentChapter: 4,
+        worldSave: {
+          seed: 42,
+          rover: { x: 412.46, y: -128.33, angle: 1.5708, battery: 145, isDriving: 1 },
+        },
+      }),
+    );
+    expect(valid?.worldSave?.rover).toEqual({
+      x: 412.5,
+      y: -128.3,
+      angle: 1.571,
+      battery: 100,
+      isDriving: true,
+    });
+
+    const invalid = parseSavedProgressPayload(
+      JSON.stringify({
+        version: 3,
+        currentChapter: 4,
+        worldSave: {
+          seed: 42,
+          rover: { x: 'bad', y: 10, battery: 50 },
+        },
+      }),
+    );
+    expect(invalid?.worldSave?.rover).toBeUndefined();
   });
 
   it('saves and resets all storage keys cleanly', () => {

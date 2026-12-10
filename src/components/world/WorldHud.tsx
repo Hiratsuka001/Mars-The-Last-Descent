@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Compass,
   Flame,
+  Gauge,
   Gem,
   ListChecks,
   Microscope,
@@ -23,6 +24,9 @@ import type { CardinalDirection, TouchDirectionalState } from '../../systems/use
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
+import type { DroneHudState } from './drone';
+import type { RoverHudState } from './rover';
+import type { SignalStatusSnapshot } from './signal';
 import type { DustStormHudState, MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
@@ -40,7 +44,7 @@ export interface WorldHudProps {
   researchPoints: number;
   collectedPartIds: string[];
   completedEquipmentIds: string[];
-  logToast: { number: number; reaction: string; probeName: string } | null;
+  logToast: { number: number; reaction: string; probeName: string; text?: string } | null;
   partToast: { partName: string; iconKey: string; headerLabel?: string } | null;
   sampleToast: { name: string; fact: string } | null;
   minorFindToast: MinorFindToastData | null;
@@ -48,6 +52,7 @@ export interface WorldHudProps {
   supplyDropHud: SupplyDropHudState | null;
   supplyBoostHudSec: number;
   stormHud: DustStormHudState;
+  signalHud: SignalStatusSnapshot;
   activeQuests: ActiveQuestState[];
   completedQuestsCount: number;
   questToast: QuestToastData | null;
@@ -72,6 +77,10 @@ export interface WorldHudProps {
   onTeleportToEquipment: (tileX: number, tileY: number) => void;
   sprintEnergy: number;
   sonarCooldown: number;
+  droneHud: DroneHudState;
+  onTriggerDroneToggle: () => void;
+  roverHud: RoverHudState;
+  onTriggerRoverToggle: () => void;
   onTriggerSonarScan: () => void;
   onTriggerPetNova: () => void;
   onOpenNovaChat: () => void;
@@ -79,6 +88,7 @@ export interface WorldHudProps {
   nearbyEquipment: PlacedEquipment | null;
   isNearShip: boolean;
   isNearSupplyDrop: boolean;
+  isNearMysterySite: boolean;
   isShipRepaired: boolean;
   nearbySample: PlacedSample | null;
   nearbyMinorFind: MinorFindItem | null;
@@ -111,6 +121,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   supplyDropHud,
   supplyBoostHudSec,
   stormHud,
+  signalHud,
   activeQuests,
   completedQuestsCount,
   questToast,
@@ -135,6 +146,10 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   onTeleportToEquipment,
   sprintEnergy,
   sonarCooldown,
+  droneHud,
+  onTriggerDroneToggle,
+  roverHud,
+  onTriggerRoverToggle,
   onTriggerSonarScan,
   onTriggerPetNova,
   onOpenNovaChat,
@@ -142,6 +157,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   nearbyEquipment,
   isNearShip,
   isNearSupplyDrop,
+  isNearMysterySite,
   isShipRepaired,
   nearbySample,
   nearbyMinorFind,
@@ -276,6 +292,30 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         </div>
       )}
 
+      {/* Active Scout Drone Telemetry Pill */}
+      {!isLaunching && !showEnding && !isShipTerminalOpen && droneHud.visible && droneHud.phase !== 'docked' && (
+        <div
+          data-testid="drone-hud"
+          className="absolute sm:top-16 sm:bottom-auto bottom-[168px] left-4 sm:left-1/2 sm:-translate-x-1/2 z-40 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-950/92 border border-cyan-400/80 text-cyan-200 font-mono text-[10px] sm:text-[11px] shadow-[0_0_24px_rgba(34,211,238,0.35)] flex items-center gap-2 pointer-events-auto select-none max-w-[215px] sm:max-w-[92vw]"
+        >
+          <span className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
+          <span className="font-bold text-white whitespace-nowrap truncate">
+            {droneHud.phase === 'flying'
+              ? `DRONE · ${droneHud.battery}% (${droneHud.timeLeftS}s) · ${droneHud.tetherDistTiles}/${droneHud.maxTetherTiles}t`
+              : 'DRONE RETURNING…'}
+          </span>
+          {droneHud.phase === 'flying' && (
+            <button
+              type="button"
+              onClick={onTriggerDroneToggle}
+              className="hidden sm:inline-block px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 cursor-pointer shrink-0"
+            >
+              [X] RECALL
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Active NOVA Side-Quests Tracker */}
       {!isLaunching && !showEnding && !isShipTerminalOpen && !(showDebug && isDebugMode) && activeQuests.length > 0 && (
         <div
@@ -342,9 +382,43 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         </div>
       )}
 
-      {/* Active Orbital Supply Drop, Dust Storm & Overcharge Banner */}
-      {!isLaunching && !showEnding && (supplyDropHud || supplyBoostHudSec > 0 || stormHud.phase !== 'clear') && (
-        <div className="absolute sm:top-20 top-[102px] right-2.5 sm:right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none max-w-[175px] sm:max-w-none">
+      {/* Active Orbital Supply Drop, Dust Storm, Signal Meter & Overcharge Banner */}
+      {!isLaunching && !showEnding && (
+        <div className="absolute sm:top-20 top-[102px] right-2.5 sm:right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none max-w-[178px] sm:max-w-none">
+          <div
+            data-testid="signal-hud"
+            title={signalHud.hintLine}
+            className={`px-2.5 sm:px-3 py-1 rounded-xl border font-mono text-[10px] sm:text-[11px] shadow-lg flex items-center gap-1.5 sm:gap-2 ${
+              signalHud.discovered
+                ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
+                : signalHud.locked
+                  ? 'bg-fuchsia-950/90 border-fuchsia-400/80 text-fuchsia-100 shadow-[0_0_18px_rgba(217,70,239,0.35)]'
+                  : 'bg-slate-950/85 border-purple-500/40 text-purple-200'
+            }`}
+          >
+            <Radio className={`w-3 h-3 shrink-0 ${signalHud.locked && !signalHud.discovered ? 'text-fuchsia-300 animate-pulse' : 'text-purple-400'}`} />
+            <span className="font-bold text-white">SIGNAL</span>
+            <span className="flex items-end gap-0.5 h-2.5" aria-hidden="true">
+              {[1, 2, 3, 4, 5].map((b) => (
+                <span
+                  key={b}
+                  className={`w-1 rounded-xs ${
+                    b <= signalHud.bars
+                      ? signalHud.discovered
+                        ? 'bg-emerald-400'
+                        : signalHud.locked
+                          ? 'bg-fuchsia-400'
+                          : 'bg-purple-400'
+                      : 'bg-slate-800'
+                  }`}
+                  style={{ height: `${3 + b * 1.4}px` }}
+                />
+              ))}
+            </span>
+            <span className={`font-bold ${signalHud.discovered ? 'text-emerald-300' : signalHud.locked ? 'text-fuchsia-300' : 'text-purple-300'}`}>
+              {signalHud.hudLabel}
+            </span>
+          </div>
           {stormHud.phase !== 'clear' && (
             <div
               data-testid="storm-hud"
@@ -366,7 +440,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                   ? `STORM IN ${stormHud.timeLeftS}s`
                   : stormHud.isSheltered
                     ? 'STORM · SHELTERED'
-                    : 'DUST STORM (-22% SPD)'}
+                    : (stormHud.penaltyPct ?? 22) === 0
+                      ? 'STORM · SEALED'
+                      : `DUST STORM (-${stormHud.penaltyPct ?? 22}% SPD)`}
               </span>
               {stormHud.phase === 'active' && (
                 <span className="px-1.5 py-0.5 rounded bg-slate-900/90 text-amber-300 font-bold">
@@ -398,6 +474,24 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               BOOSTER OVERCHARGE · {supplyBoostHudSec}s
             </div>
           )}
+          {roverHud.unlocked && (
+            <div
+              data-testid="mobile-rover-hud"
+              className={`sm:hidden px-2.5 py-0.5 rounded-lg border font-mono text-[10px] font-bold flex items-center gap-1.5 ${
+                roverHud.isDriving
+                  ? 'bg-amber-950/90 border-amber-400/80 text-amber-200'
+                  : roverHud.isDepleted
+                    ? 'bg-red-950/90 border-red-400/70 text-red-200'
+                    : 'bg-slate-950/85 border-amber-500/50 text-amber-200'
+              }`}
+            >
+              <Gauge className="w-3 h-3 text-amber-400" />
+              <span>{roverHud.isDriving ? 'LRV' : roverHud.isRecharging ? 'CHG' : 'ROVER'}</span>
+              <span className={roverHud.batteryPct > 20 ? 'text-amber-300' : 'text-red-400'}>
+                {roverHud.batteryPct}%
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -405,23 +499,28 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {logToast && (
         <div
           data-testid="log-toast"
-          className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200 max-w-md pointer-events-none select-none"
+          className="absolute top-[150px] sm:top-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-start gap-2.5 animate-in fade-in zoom-in-95 duration-200 w-[min(92vw,28rem)] pointer-events-none select-none"
         >
-          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300 shrink-0">
-            <Radio className="w-5 h-5 text-cyan-400" />
+          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300 shrink-0 mt-0.5">
+            <Radio className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span data-testid="log-toast-title" className="text-xs font-bold text-white font-mono uppercase tracking-wider">
-                LOG {logToast.number}/8 recovered
+              <span data-testid="log-toast-title" className="text-xs font-bold text-white font-mono uppercase tracking-wider truncate">
+                LOG {logToast.number}/8 recovered · {logToast.probeName}
               </span>
-              <span data-testid="fiction-tag" className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase">
+              <span data-testid="fiction-tag" className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase shrink-0">
                 FICTION
               </span>
             </div>
             <div data-testid="log-toast-reaction" className="text-[11px] text-cyan-200 font-mono italic mt-0.5 leading-snug">
               Nova: "{logToast.reaction}"
             </div>
+            {logToast.text && (
+              <p data-testid="log-toast-text" className="text-[10px] text-slate-200 mt-1 leading-snug line-clamp-3">
+                "{logToast.text}"
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -702,7 +801,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       )}
 
       {/* Autosave Notification Toast */}
-      {saveToast && (
+      {saveToast && !logToast && !partToast && !sampleToast && !minorFindToast && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-xl bg-slate-950/95 border border-emerald-500/60 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-2 text-xs font-mono animate-in fade-in duration-200 pointer-events-none">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{saveToast}</span>
@@ -711,7 +810,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 
       {/* Desktop Ability Deck (Bottom Left) */}
       {!isLaunching && !showEnding && (
-        <div className="hidden sm:flex absolute bottom-4 left-4 z-20 flex-col gap-2 pointer-events-none">
+        <div className="hidden sm:flex absolute bottom-4 left-4 z-20 flex-col items-start gap-2 pointer-events-none">
           <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 shadow-xl pointer-events-auto">
             <Flame className={`w-4 h-4 ${sprintEnergy > 20 ? 'text-amber-400 animate-pulse' : 'text-slate-500'}`} />
             <div className="flex flex-col gap-1 w-32">
@@ -754,6 +853,91 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               SPACE / Q
             </span>
           </button>
+
+          {droneHud.visible && (
+            <button
+              data-testid="desktop-drone-btn"
+              onClick={onTriggerDroneToggle}
+              className={`flex items-center gap-2.5 p-2 rounded-xl backdrop-blur-md border shadow-xl pointer-events-auto transition-all cursor-pointer ${
+                droneHud.phase === 'flying'
+                  ? 'bg-sky-950/90 border-sky-400 text-sky-100 shadow-[0_0_15px_rgba(56,189,248,0.35)]'
+                  : droneHud.battery >= 20 && droneHud.phase === 'docked'
+                    ? 'bg-slate-950/90 border-cyan-500/50 hover:bg-slate-900 text-cyan-200'
+                    : 'bg-slate-950/80 border-slate-800 text-slate-500'
+              }`}
+              title="Launch or Recall Scout Drone [X]"
+            >
+              <Compass className={`w-4 h-4 ${droneHud.phase === 'flying' ? 'text-amber-300 animate-spin-slow' : 'text-cyan-400'}`} />
+              <div className="text-left font-mono text-[10px]">
+                <div className="font-bold uppercase tracking-wider">
+                  {droneHud.phase === 'flying'
+                    ? `DRONE FLYING (${droneHud.timeLeftS}s)`
+                    : droneHud.phase === 'returning'
+                      ? 'DRONE RETURNING'
+                      : droneHud.battery >= 20
+                        ? `SCOUT DRONE (${droneHud.battery}%)`
+                        : `CHARGING (${droneHud.battery}%)`}
+                </div>
+                <div className="text-[9px] text-slate-400">
+                  {droneHud.phase === 'flying' ? 'Steer with WASD · Reveals finds' : 'Reveals fog, finds & samples'}
+                </div>
+              </div>
+              <span className="ml-auto px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
+                X
+              </span>
+            </button>
+          )}
+
+          {roverHud.unlocked && (
+            <button
+              data-testid="rover-hud"
+              onClick={onTriggerRoverToggle}
+              className={`flex items-center gap-2.5 p-2 rounded-xl backdrop-blur-md border shadow-xl pointer-events-auto transition-all cursor-pointer ${
+                roverHud.isDriving
+                  ? 'bg-amber-950/90 border-amber-400 text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.35)]'
+                  : roverHud.isDepleted
+                    ? 'bg-slate-950/85 border-red-500/60 text-red-200'
+                    : 'bg-slate-950/90 border-amber-500/50 hover:bg-slate-900 text-amber-200'
+              }`}
+              title="Board or Exit Mars LRV Rover [R]"
+            >
+              <Gauge className={`w-4 h-4 ${roverHud.isDriving ? 'text-amber-300' : roverHud.isDepleted ? 'text-red-400' : 'text-amber-400'}`} />
+              <div className="text-left font-mono text-[10px] w-40">
+                <div className="flex items-center justify-between font-bold uppercase tracking-wider">
+                  <span>
+                    {roverHud.isDriving
+                      ? `LRV ${roverHud.speedKmh} KM/H`
+                      : roverHud.isDepleted
+                        ? 'ROVER EMPTY'
+                        : roverHud.isRecharging
+                          ? 'SOLAR CHARGING'
+                          : 'MARS ROVER'}
+                  </span>
+                  <span className={roverHud.batteryPct > 20 ? 'text-amber-300' : 'text-red-400'}>
+                    {roverHud.batteryPct}%
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+                  <div
+                    className={`h-full transition-all duration-100 ${
+                      roverHud.batteryPct > 20 ? 'bg-gradient-to-r from-amber-500 to-yellow-300' : 'bg-red-500'
+                    }`}
+                    style={{ width: `${roverHud.batteryPct}%` }}
+                  />
+                </div>
+                <div className="text-[9px] text-slate-400 mt-0.5 truncate">
+                  {roverHud.blockedBySnow
+                    ? 'Ice locked: mesh tires skip snow'
+                    : roverHud.isDriving
+                      ? 'Park in daylight to solar-charge'
+                      : 'No snow crossing · [R] near rover'}
+                </div>
+              </div>
+              <span className="ml-auto px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
+                R
+              </span>
+            </button>
+          )}
 
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 backdrop-blur-sm border border-slate-800/80 text-[10px] font-mono text-slate-400">
             <span className="text-cyan-400 font-bold">WASD:</span> Move
@@ -817,11 +1001,41 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         </div>
       )}
 
+      {/* Desktop Rover Board / Exit Prompt */}
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        roverHud.unlocked &&
+        (roverHud.isDriving || roverHud.isNearRover) && (
+          <div
+            data-testid="rover-action-prompt"
+            onClick={onTriggerRoverToggle}
+            className={`hidden sm:flex absolute ${
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+                ? 'bottom-28'
+                : 'bottom-14'
+            } left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border ${
+              roverHud.isDepleted && !roverHud.isDriving ? 'border-red-400/70' : 'border-amber-400'
+            } text-xs font-mono items-center gap-3 cursor-pointer pointer-events-auto shadow-[0_0_24px_rgba(245,158,11,0.35)]`}
+          >
+            <span className="p-1 px-2 rounded-lg bg-amber-400 text-slate-950 font-bold font-mono">[R]</span>
+            <span className="text-white font-bold">
+              {roverHud.isDriving
+                ? `EXIT MARS ROVER (LRV · ${roverHud.batteryPct}%)`
+                : roverHud.isDepleted
+                  ? 'ROVER BATTERY EMPTY · SOLAR RECHARGE IN DAYLIGHT'
+                  : `BOARD MARS ROVER (LRV · ${roverHud.batteryPct}%)`}
+            </span>
+          </div>
+        )}
+
       {/* Desktop Proximity Interaction Prompt Banner */}
       {!isShipTerminalOpen &&
         !isLaunching &&
         !showEnding &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+        droneHud.phase !== 'flying' &&
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind) && (
           <div
             data-testid="interact-prompt"
             onClick={onTouchInteract}
@@ -839,13 +1053,15 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                       : 'INSPECT CRASHED SPACECRAFT'
                     : isNearSupplyDrop
                       ? 'OPEN ORBITAL SUPPLY DROP (+2 RP)'
-                      : nearbySample
-                        ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
-                        : canProbeCanyon
-                          ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
-                          : nearbyMinorFind
-                            ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
-                            : 'INTERACT'}
+                      : isNearMysterySite
+                        ? 'INSPECT PRECURSOR BEACON (+6 RP)'
+                        : nearbySample
+                          ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
+                          : canProbeCanyon
+                            ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
+                            : nearbyMinorFind
+                              ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
+                              : 'INTERACT'}
             </span>
           </div>
         )}
@@ -904,7 +1120,30 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </div>
 
           <div className="flex flex-col items-end gap-2 pointer-events-auto">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              {droneHud.visible && (
+                <button
+                  data-testid="touch-drone-btn"
+                  onClick={onTriggerDroneToggle}
+                  className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border font-mono text-[9px] font-bold shadow-lg transition-transform active:scale-95 ${
+                    droneHud.phase === 'flying'
+                      ? 'bg-sky-500/90 border-sky-300 text-slate-950 shadow-[0_0_15px_rgba(56,189,248,0.5)]'
+                      : droneHud.battery >= 20 && droneHud.phase === 'docked'
+                        ? 'bg-emerald-700/90 active:bg-emerald-600 border-emerald-400 text-emerald-50 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
+                        : 'bg-slate-900/80 border-slate-800 text-slate-500'
+                  }`}
+                >
+                  <Compass className="w-4 h-4" />
+                  <span>
+                    {droneHud.phase === 'flying'
+                      ? 'RECALL'
+                      : droneHud.battery >= 20
+                        ? 'DRONE'
+                        : `${droneHud.battery}%`}
+                  </span>
+                </button>
+              )}
+
               <button
                 onPointerDown={(e) => {
                   try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
@@ -944,53 +1183,96 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                 <span>{sonarCooldown > 0 ? `${sonarCooldown}s` : 'SCAN'}</span>
               </button>
             </div>
-
-            {(nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
-              <button
-                data-testid="touch-interact-btn"
-                onClick={onTouchInteract}
-                className={`px-5 py-3 rounded-2xl font-bold font-mono text-xs shadow-lg animate-pulse flex items-center gap-2 cursor-pointer ${
-                  nearbyEquipment
-                    ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
-                    : isShipRepaired
-                      ? 'bg-sky-400 active:bg-sky-300 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.6)]'
-                      : isNearShip
-                        ? collectedPartIds.length >= 8
-                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.6)]'
-                          : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
-                        : isNearSupplyDrop
-                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                          : nearbySample
-                            ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                            : canProbeCanyon
-                              ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
-                              : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
-                }`}
-              >
-                <span>
-                  {nearbyEquipment
-                    ? '[E] SALVAGE'
-                    : isShipRepaired
-                      ? '[E] LAUNCH'
-                      : isNearShip
-                        ? collectedPartIds.length >= 8
-                          ? '[E] REPAIR SHIP'
-                          : '[E] INSPECT SHIP'
-                        : isNearSupplyDrop
-                          ? '[E] SUPPLY DROP'
-                          : nearbySample
-                            ? '[E] SAMPLE'
-                            : canProbeCanyon
-                              ? '[E] PROBE'
-                              : nearbyMinorFind
-                                ? '[E] PICK UP'
-                                : '[E] INTERACT'}
-                </span>
-              </button>
-            )}
           </div>
         </div>
       )}
+
+      {/* Mobile Rover Touch Board/Exit Button */}
+
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        roverHud.unlocked &&
+        (roverHud.isDriving || roverHud.isNearRover) && (
+          <button
+            data-testid="touch-rover-btn"
+            onClick={onTriggerRoverToggle}
+            className={`sm:hidden fixed ${
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+                ? 'bottom-[212px]'
+                : 'bottom-[164px]'
+            } left-4 z-30 px-3.5 py-2.5 rounded-2xl font-bold font-mono text-xs shadow-lg flex items-center gap-2 cursor-pointer pointer-events-auto border ${
+              roverHud.isDriving
+                ? 'bg-amber-400 active:bg-amber-300 border-amber-200 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.55)]'
+                : roverHud.isDepleted
+                  ? 'bg-slate-900/95 border-red-400/70 text-red-200'
+                  : 'bg-amber-500 active:bg-amber-400 border-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.5)] animate-pulse'
+            }`}
+          >
+            <Gauge className="w-4 h-4" />
+            <span>
+              {roverHud.isDriving
+                ? `[R] EXIT LRV (${roverHud.batteryPct}%)`
+                : roverHud.isDepleted
+                  ? `EMPTY (${roverHud.batteryPct}%)`
+                  : `[R] DRIVE LRV (${roverHud.batteryPct}%)`}
+            </span>
+          </button>
+        )}
+
+      {/* Mobile Proximity Action Button (floating above D-pad, never colliding with minimap) */}
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+          <button
+            data-testid="touch-interact-btn"
+            onClick={onTouchInteract}
+            className={`sm:hidden fixed bottom-[164px] left-4 z-30 px-4 py-2.5 rounded-2xl font-bold font-mono text-xs shadow-lg animate-pulse flex items-center gap-2 cursor-pointer pointer-events-auto ${
+              nearbyEquipment
+                ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
+                : isShipRepaired
+                  ? 'bg-sky-400 active:bg-sky-300 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.6)]'
+                  : isNearShip
+                    ? collectedPartIds.length >= 8
+                      ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.6)]'
+                      : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
+                    : isNearSupplyDrop
+                      ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
+                      : isNearMysterySite
+                        ? 'bg-fuchsia-400 active:bg-fuchsia-300 text-slate-950 shadow-[0_0_20px_rgba(217,70,239,0.6)]'
+                        : nearbySample
+                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
+                          : canProbeCanyon
+                            ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
+                            : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
+            }`}
+          >
+            <span>
+              {nearbyEquipment
+                ? '[E] SALVAGE'
+                : isShipRepaired
+                  ? '[E] LAUNCH'
+                  : isNearShip
+                    ? collectedPartIds.length >= 8
+                      ? '[E] REPAIR SHIP'
+                      : '[E] INSPECT SHIP'
+                    : isNearSupplyDrop
+                      ? '[E] SUPPLY DROP'
+                      : isNearMysterySite
+                        ? '[E] BEACON'
+                        : nearbySample
+                          ? '[E] SAMPLE'
+                          : canProbeCanyon
+                            ? '[E] PROBE'
+                            : nearbyMinorFind
+                              ? '[E] PICK UP'
+                              : '[E] INTERACT'}
+            </span>
+          </button>
+        )}
     </>
   );
 };

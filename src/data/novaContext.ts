@@ -4,6 +4,15 @@ import { LANDMARK_DEFINITIONS } from './landmarks';
 import { MOON_RELICS, MOON_MONUMENTS, MOON_ROCKS, MOON_SECRETS, MOON_ICE_DEPOSITS } from './moonMap';
 import { GAME_CONSTANTS } from './gameFacts';
 import { QUEST_DEFINITIONS } from './quests';
+import {
+  ALL_UPGRADE_KEYS,
+  getNextUpgradeCost,
+  getUpgradeLevel,
+  isUpgradePrerequisiteMet,
+  UPGRADE_SPECS_BY_KEY,
+  type PlayerUpgradesState,
+  type UpgradeKey,
+} from './upgrades';
 
 export type NovaEventType =
   | 'part_salvaged'
@@ -13,6 +22,12 @@ export type NovaEventType =
   | 'supply_drop_reached'
   | 'quest_completed'
   | 'storm_started'
+  | 'drone_launched'
+  | 'rock_analysed'
+  | 'signal_level_changed'
+  | 'final_site_found'
+  | 'rover_boarded'
+  | 'rover_depleted'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -46,7 +61,18 @@ export interface MarsGameContext {
   discoveredLandmarkIds: string[];
   canyonSounded: boolean;
   researchPoints: number;
-  upgrades: { jetpack: number; scan: number; minimap: number };
+  upgrades: {
+    jetpack: number;
+    scan: number;
+    minimap: number;
+    stormResist?: number;
+    headlamp?: number;
+    coldResist?: number;
+    drone?: number;
+    droneRange?: number;
+    droneBattery?: number;
+    rockAnalyser?: number;
+  };
   sprintEnergy: number;
   sonarCooldownS: number;
   moraleBoostS: number;
@@ -60,6 +86,15 @@ export interface MarsGameContext {
   completedQuestIds?: string[];
   stormState?: 'clear' | 'warning' | 'active';
   isSheltered?: boolean;
+  analysedSampleIds?: string[];
+  analysedMinorCategories?: string[];
+  signalStrengthPct?: number;
+  signalDirection?: 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+  signalDistanceTiles?: number;
+  mysterySiteDiscovered?: boolean;
+  roverUnlocked?: boolean;
+  isDrivingRover?: boolean;
+  roverBatteryPct?: number;
 }
 
 export interface MoonGameContext {
@@ -109,30 +144,24 @@ export function getMissingEquipment(ctx: MarsGameContext): EquipmentDefinition[]
 }
 
 export interface AffordableUpgradeOption {
-  key: 'jetpack' | 'scan' | 'minimap';
+  key: UpgradeKey;
   label: string;
   nextLevel: number;
   cost: number;
 }
 
-const UPGRADE_LABELS: Record<'jetpack' | 'scan' | 'minimap', string> = {
-  jetpack: 'Jetpack',
-  scan: 'Scan',
-  minimap: 'Minimap',
-};
-
 export function getCheapestAffordableUpgrade(ctx: MarsGameContext): AffordableUpgradeOption | null {
-  const keys: Array<'jetpack' | 'scan' | 'minimap'> = ['jetpack', 'scan', 'minimap'];
   const affordable: AffordableUpgradeOption[] = [];
+  const upState = ctx.upgrades as PlayerUpgradesState;
 
-  for (const key of keys) {
-    const currentLvl = ctx.upgrades[key] || 0;
-    if (currentLvl >= 2) continue;
-    const cost = GAME_CONSTANTS.UPGRADE_COST[key][currentLvl];
-    if (ctx.researchPoints >= cost) {
+  for (const key of ALL_UPGRADE_KEYS) {
+    if (!isUpgradePrerequisiteMet(upState, key)) continue;
+    const currentLvl = getUpgradeLevel(upState, key);
+    const cost = getNextUpgradeCost(key, currentLvl);
+    if (cost !== null && ctx.researchPoints >= cost) {
       affordable.push({
         key,
-        label: UPGRADE_LABELS[key],
+        label: UPGRADE_SPECS_BY_KEY[key].shortLabel,
         nextLevel: currentLvl + 1,
         cost,
       });
@@ -169,6 +198,18 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} quest completed${suffix}`;
     case 'storm_started':
       return `- ${timePrefix} dust storm arrived${suffix}`;
+    case 'drone_launched':
+      return `- ${timePrefix} launched scout drone`;
+    case 'rock_analysed':
+      return `- ${timePrefix} analysed specimen${suffix}`;
+    case 'signal_level_changed':
+      return `- ${timePrefix} mystery signal upgraded${suffix}`;
+    case 'final_site_found':
+      return `- ${timePrefix} discovered precursor beacon site${suffix}`;
+    case 'rover_boarded':
+      return `- ${timePrefix} boarded Mars LRV rover`;
+    case 'rover_depleted':
+      return `- ${timePrefix} Mars rover battery depleted (recharges parked in daylight)`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -261,17 +302,20 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `missing_parts: ${missingList.length > 0 ? missingList.join(', ') : 'none'}`,
     `samples: ${ctx.collectedSampleIds.length}/${Object.keys(SCIENCE_SAMPLES).length} = ${sampleNames.length > 0 ? sampleNames.join(', ') : 'none'}`,
     `minor_finds: ${ctx.minorFindsCount ?? 0} collected`,
+    `analysed_codex_entries: ${(ctx.analysedSampleIds?.length ?? 0) + (ctx.analysedMinorCategories?.length ?? 0)}/14`,
+    `mystery_signal: ${ctx.mysterySiteDiscovered ? 'decoded (Ares-IV Precursor Beacon found)' : `${ctx.signalStrengthPct ?? 12}%${ctx.signalDirection ? ` bearing ${ctx.signalDirection}` : ''}${ctx.signalDistanceTiles !== undefined ? ` (${ctx.signalDistanceTiles}m)` : ''}`}`,
     `story_spots: ${(ctx.discoveredStorySpotKinds ?? []).length}/8 cataloged`,
     `supply_drops: ${ctx.supplyDropsClaimed ?? 0} claimed${ctx.activeDropDirection ? ` (active beacon ${ctx.activeDropDirection})` : ''}`,
     `side_quests: ${(ctx.completedQuestIds ?? []).length} done; active = ${describeActiveQuests(ctx.activeQuestIds)}`,
     `dust_storm: ${ctx.stormState || 'clear'}${ctx.stormState === 'active' ? (ctx.isSheltered ? ' (sheltered)' : ' (exposed)') : ''}`,
     `landmarks: ${ctx.discoveredLandmarkIds.length}/${Object.keys(LANDMARK_DEFINITIONS).length} discovered = ${landmarkNames.length > 0 ? landmarkNames.join(', ') : 'none'}; depth_sounder_used: ${ctx.canyonSounded}`,
     `research_points: ${ctx.researchPoints}`,
-    `upgrades: jetpack L${ctx.upgrades.jetpack}, scan L${ctx.upgrades.scan}, minimap L${ctx.upgrades.minimap}`,
+    `upgrades: jetpack L${ctx.upgrades.jetpack}, scan L${ctx.upgrades.scan}, minimap L${ctx.upgrades.minimap}, stormResist L${ctx.upgrades.stormResist ?? 0}, headlamp L${ctx.upgrades.headlamp ?? 0}, coldResist L${ctx.upgrades.coldResist ?? 0}, drone L${ctx.upgrades.drone ?? 0}, droneRange L${ctx.upgrades.droneRange ?? 0}, droneBattery L${ctx.upgrades.droneBattery ?? 0}, rockAnalyser L${ctx.upgrades.rockAnalyser ?? 0}`,
     `jetpack_energy: ${Math.round(ctx.sprintEnergy)}/${GAME_CONSTANTS.SPRINT.MAX}`,
     `sonar: ${ctx.sonarCooldownS <= 0 ? 'ready' : `cooldown ${ctx.sonarCooldownS.toFixed(1)}s`}`,
     `morale_boost: ${ctx.moraleBoostS > 0 ? `active (${ctx.moraleBoostS.toFixed(1)}s left)` : 'inactive'}`,
     `ship_repaired: ${ctx.isShipRepaired}`,
+    `mars_rover: ${ctx.roverUnlocked ? (ctx.isDrivingRover ? `driving (${ctx.roverBatteryPct ?? 100}% battery)` : `parked (${ctx.roverBatteryPct ?? 100}% battery)`) : 'locked (salvage Apollo LRV wreck)'}`,
     `near_object: ${ctx.nearObjectName || 'none'}`,
   ].join('\n');
 }

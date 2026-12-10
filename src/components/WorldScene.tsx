@@ -24,7 +24,13 @@ import type {
 export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem } from '../world/chunk';
 import { SeededRNG } from '../world/noise';
-import { MINOR_FIND_DEFS } from '../data/minorFinds';
+import { MINOR_FIND_DEFS, type MinorFindCategory } from '../data/minorFinds';
+import {
+  canAnalyseMinorCategory,
+  canAnalyseSample,
+  MINOR_CATEGORY_ANALYSES,
+  SAMPLE_ANALYSES,
+} from '../data/rockAnalysis';
 import {
   applyQuestEvent,
   fillActiveQuests,
@@ -32,14 +38,34 @@ import {
   type QuestEligibilityContext,
   type QuestProgressEvent,
 } from '../data/quests';
-import { PLAY_RADIUS_TILES, type PlacedStorySpot } from '../world/placement';
+import { PLAY_RADIUS_TILES, type PlacedMysterySite, type PlacedStorySpot } from '../world/placement';
 import { CollisionSystem } from '../world/collision';
 import { EquipmentPlacementSystem, PlacedEquipment, PlacedSample, PlacedLandmark } from '../world/placement';
+import { MYSTERY_SITE_DEFINITION, MYSTERY_SITE_RP_REWARD } from '../data/mysterySignal';
+import { computeSignalStatus, getSignalTier, SIGNAL_TIER_NOVA_LINES, type SignalStatusSnapshot } from './world/signal';
 import { SHIP_PARTS, EquipmentDefinition, EQUIPMENT_DEFINITIONS } from '../data/equipment';
 import { SCIENCE_SAMPLES } from '../data/samples';
 import { LANDMARK_DEFINITIONS } from '../data/landmarks';
 import { ORDERED_LOGS, getLogForPart, getLogForWreck, deriveLogIdsFromParts } from '../data/logs';
 import { useWorldInput } from './world/useWorldInput';
+import {
+  buildDroneHudState,
+  createInitialDroneState,
+  DRONE_MIN_LAUNCH_BATTERY,
+  toggleScoutDrone,
+  type DroneHudState,
+  type ScoutDroneState,
+} from './world/drone';
+import {
+  MARS_ROVER_CONSTANTS,
+  buildRoverHudState,
+  canBoardMarsRover,
+  createInitialRoverState,
+  findSafeDismountSpot,
+  findSafeRoverSpot,
+  type MarsRoverState,
+  type RoverHudState,
+} from './world/rover';
 import { WorldHud } from './world/WorldHud';
 import { WorldModals } from './world/WorldModals';
 import { GAME_CONSTANTS } from '../data/gameFacts';
@@ -47,6 +73,14 @@ import { pushNovaEvent, clearNovaEvents, MarsGameContext } from '../data/novaCon
 import { fetchMarsLiveTelemetry, getMarsTelemetrySync, MARS_SCIENTIFIC_CONSTANTS } from '../services/nasaService';
 import { FogOfWarSystem, MinimapRenderer, MINIMAP_VIEW_RADIUS, REVEAL_RADIUS_TILES } from '../render/minimap';
 import { saveWorldProgress, getSavedProgress, saveProgress, resetProgress, formatPlayTime, PlayerUpgrades, GameProgress, isReduceMotionEnabled, setReduceMotionEnabled } from '../systems/saveManager';
+import {
+  canPurchaseUpgrade,
+  getNextUpgradeCost,
+  getUpgradeLevel,
+  normalizePlayerUpgrades,
+  UPGRADE_SPECS_BY_KEY,
+  type UpgradeKey,
+} from '../data/upgrades';
 import { getSampleResearchPoints } from '../data/samples';
 import { sound } from '../systems/audio';
 
@@ -133,7 +167,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [collectedMinorFindIds, setCollectedMinorFindIds] = useState<string[]>([]);
   const collectedMinorFindIdsRef = useRef<Set<string>>(new Set());
   const collectedMinorFindArrayRef = useRef<string[]>([]);
+  const [collectedMinorFindCategories, setCollectedMinorFindCategories] = useState<string[]>([]);
+  const collectedMinorFindCategoriesRef = useRef<string[]>([]);
   const minorFindProgressRef = useRef<number>(0);
+
+  // Rock Analyser (Codex specimen & minor-find category deep science assays)
+  const [analysedSampleIds, setAnalysedSampleIds] = useState<string[]>([]);
+  const analysedSampleIdsRef = useRef<string[]>([]);
+  const [analysedMinorFindCategories, setAnalysedMinorFindCategories] = useState<string[]>([]);
+  const analysedMinorFindCategoriesRef = useRef<string[]>([]);
   const [nearbyMinorFind, setNearbyMinorFind] = useState<MinorFindItem | null>(null);
   const nearbyMinorFindRef = useRef<MinorFindItem | null>(null);
   const [minorFindToast, setMinorFindToast] = useState<MinorFindToastData | null>(null);
@@ -141,6 +183,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   // Story Spots State (16 biome-appropriate geological micro-scenes across 8 kinds)
   const storySpotsListRef = useRef<PlacedStorySpot[]>([]);
+  // Mystery Signal Final Site State (deterministic beacon beyond outer wreck ring)
+  const mysterySiteRef = useRef<PlacedMysterySite | null>(null);
+  const [mysterySiteDiscovered, setMysterySiteDiscovered] = useState<boolean>(false);
+  const mysterySiteDiscoveredRef = useRef<boolean>(false);
+  const [isNearMysterySite, setIsNearMysterySite] = useState<boolean>(false);
+  const isNearMysterySiteRef = useRef<boolean>(false);
+  const [showMysterySiteModal, setShowMysterySiteModal] = useState<boolean>(false);
+  const lastSignalHudKeyRef = useRef<string>('');
+  const [signalHud, setSignalHud] = useState<SignalStatusSnapshot>(() =>
+    computeSignalStatus(0, false, 0, 0, 130, 0),
+  );
   const [discoveredStorySpotIds, setDiscoveredStorySpotIds] = useState<string[]>([]);
   const discoveredStorySpotIdsRef = useRef<string[]>([]);
   discoveredStorySpotIdsRef.current = discoveredStorySpotIds;
@@ -167,7 +220,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [recoveredLogIds, setRecoveredLogIds] = useState<string[]>([]);
   const recoveredLogIdsRef = useRef<string[]>([]);
   recoveredLogIdsRef.current = recoveredLogIds;
-  const [logToast, setLogToast] = useState<{ number: number; reaction: string; probeName: string } | null>(null);
+  const [logToast, setLogToast] = useState<{ number: number; reaction: string; probeName: string; text?: string } | null>(null);
 
   // Astronaut Sprint & Jetpack Thruster State
   const [sprintEnergy, setSprintEnergy] = useState<number>(100);
@@ -213,6 +266,21 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   });
   const triggerDustStormDebugRef = useRef<(phase?: 'warning' | 'active' | 'clear') => void>(() => {});
 
+  // Coaxial Scout Drone State
+  const droneRef = useRef<ScoutDroneState>(createInitialDroneState());
+  const lastDroneHudRef = useRef<string>('');
+  const [droneHud, setDroneHud] = useState<DroneHudState>(() =>
+    buildDroneHudState(droneRef.current, {}, 0, 0),
+  );
+
+  // Drivable Mars LRV Rover State (unlocked after completing eq_lrv_buggy)
+  const roverRef = useRef<MarsRoverState>(createInitialRoverState());
+  const lastRoverHudRef = useRef<string>('');
+  const roverSnowHintShownRef = useRef<boolean>(false);
+  const [roverHud, setRoverHud] = useState<RoverHudState>(() =>
+    buildRoverHudState(roverRef.current, 0, 0, false),
+  );
+
   // NOVA Sonar Ping & Compass Navigation State
   const [sonarCooldown, setSonarCooldown] = useState<number>(0);
   const sonarCooldownRef = useRef<number>(0);
@@ -226,16 +294,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const researchPointsRef = useRef<number>(0);
   const [bonusRpWreckIds, setBonusRpWreckIds] = useState<string[]>([]);
   const bonusRpWreckIdsRef = useRef<string[]>([]);
-  const [upgrades, setUpgrades] = useState<PlayerUpgrades>({
-    jetpack: 0,
-    scan: 0,
-    minimap: 0,
-  });
-  const upgradesRef = useRef<PlayerUpgrades>({
-    jetpack: 0,
-    scan: 0,
-    minimap: 0,
-  });
+  const [upgrades, setUpgrades] = useState<PlayerUpgrades>(() => normalizePlayerUpgrades({}));
+  const upgradesRef = useRef<PlayerUpgrades>(normalizePlayerUpgrades({}));
   const [isShipTerminalOpen, setIsShipTerminalOpen] = useState<boolean>(false);
   const isShipTerminalOpenRef = useRef<boolean>(false);
   isShipTerminalOpenRef.current = isShipTerminalOpen;
@@ -372,6 +432,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     showEnding ||
     showCredits ||
     showCodex ||
+    showMysterySiteModal ||
     isShipTerminalOpen ||
     isNovaChatOpen;
   const isPausedRef = useRef(isPaused);
@@ -462,6 +523,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     samplesListRef.current = placementRef.current.generateSamples();
     landmarksListRef.current = placementRef.current.generateLandmarks();
     storySpotsListRef.current = placementRef.current.generateStorySpots();
+    mysterySiteRef.current = placementRef.current.generateMysterySite();
 
     // Exclude spawn, ship, equipment, samples, landmarks, and story spots from minor find spawns
     worldRef.current.setMinorFindExclusions([
@@ -475,6 +537,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         radius: Math.ceil(lm.widthTiles / 2) + 1,
       })),
       ...storySpotsListRef.current.map((ss) => ({ tileX: ss.tileX, tileY: ss.tileY, radius: 2.5 })),
+      { tileX: mysterySiteRef.current.tileX, tileY: mysterySiteRef.current.tileY, radius: 3 },
     ]);
 
     // Register obstacle box for canyon rim chasm (walkable around, not over)
@@ -503,6 +566,18 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      const loadedMinorCats = Array.isArray(worldSave.collectedMinorFindCategories) ? worldSave.collectedMinorFindCategories : [];
+      setCollectedMinorFindCategories(loadedMinorCats);
+      collectedMinorFindCategoriesRef.current = loadedMinorCats;
+      const loadedAnalysedSamples = Array.isArray(worldSave.analysedSampleIds) ? worldSave.analysedSampleIds : [];
+      setAnalysedSampleIds(loadedAnalysedSamples);
+      analysedSampleIdsRef.current = loadedAnalysedSamples;
+      const loadedAnalysedMinor = Array.isArray(worldSave.analysedMinorFindCategories) ? worldSave.analysedMinorFindCategories : [];
+      setAnalysedMinorFindCategories(loadedAnalysedMinor);
+      analysedMinorFindCategoriesRef.current = loadedAnalysedMinor;
+      const loadedMysteryDone = Boolean(worldSave.mysterySiteDiscovered);
+      setMysterySiteDiscovered(loadedMysteryDone);
+      mysterySiteDiscoveredRef.current = loadedMysteryDone;
       minorFindProgressRef.current = typeof worldSave.minorFindProgress === 'number' ? worldSave.minorFindProgress : 0;
       setDiscoveredLandmarkIds(worldSave.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = worldSave.discoveredLandmarkIds || [];
@@ -548,15 +623,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       researchPointsRef.current = worldSave.researchPoints || 0;
       setBonusRpWreckIds(worldSave.bonusRpWreckIds || []);
       bonusRpWreckIdsRef.current = worldSave.bonusRpWreckIds || [];
-      const parseUpgradeLvl = (v: unknown): number => {
-        if (typeof v === 'number') return Math.min(2, Math.max(0, Math.floor(v)));
-        return v ? 1 : 0;
-      };
-      const loadedUpgrades: PlayerUpgrades = {
-        jetpack: parseUpgradeLvl(worldSave.upgrades?.jetpack),
-        scan: parseUpgradeLvl(worldSave.upgrades?.scan),
-        minimap: parseUpgradeLvl(worldSave.upgrades?.minimap),
-      };
+      const loadedUpgrades = normalizePlayerUpgrades(worldSave.upgrades);
       setUpgrades(loadedUpgrades);
       upgradesRef.current = loadedUpgrades;
       if (typeof worldSave.solTime === 'number') {
@@ -588,6 +655,32 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         playerRef.current.x = safeSpawn.x;
         playerRef.current.y = safeSpawn.y;
       }
+
+      if (worldSave.rover) {
+        roverRef.current = {
+          ...createInitialRoverState(),
+          unlocked: true,
+          x: worldSave.rover.x,
+          y: worldSave.rover.y,
+          angle: worldSave.rover.angle,
+          battery: worldSave.rover.battery,
+          isDriving: Boolean(worldSave.rover.isDriving) && worldSave.rover.battery >= MARS_ROVER_CONSTANTS.MIN_BATTERY_TO_BOARD,
+        };
+        if (roverRef.current.isDriving) {
+          playerRef.current.x = roverRef.current.x;
+          playerRef.current.y = roverRef.current.y;
+        }
+      } else if ((worldSave.completedEquipmentIds || []).includes('eq_lrv_buggy')) {
+        const lrvWreck = equipmentListRef.current.find((e) => e.def.id === 'eq_lrv_buggy');
+        const spot = findSafeRoverSpot(
+          lrvWreck ? lrvWreck.worldX : safeSpawn.x,
+          lrvWreck ? lrvWreck.worldY : safeSpawn.y,
+          collisionRef.current,
+          worldRef.current,
+        );
+        roverRef.current = { ...createInitialRoverState(), unlocked: true, x: spot.x, y: spot.y };
+      }
+      setRoverHud(buildRoverHudState(roverRef.current, playerRef.current.x, playerRef.current.y, false));
     } else {
       let initialRp = 0;
       if (saved.moonChapter?.completed && !saved.moonChapter?.rpApplied) {
@@ -839,6 +932,60 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getDiscoveredLandmarks = () => discoveredLandmarksRef.current;
     window.__getResearchPoints = () => researchPointsRef.current;
     window.__getUpgrades = () => upgradesRef.current;
+    window.__teleportToRover = () => {
+      const rv = roverRef.current;
+      if (!rv.unlocked) return { success: false };
+      if (!rv.isDriving) {
+        const spot = findSafeDismountSpot(rv, collisionRef.current);
+        playerRef.current.x = spot.x;
+        playerRef.current.y = spot.y;
+        novaRef.current.x = spot.x - 14;
+        novaRef.current.y = spot.y;
+        cameraRef.current.x = spot.x;
+        cameraRef.current.y = spot.y;
+      }
+      fogRef.current.revealArea(Math.floor(rv.x / 16), Math.floor(rv.y / 16), 18);
+      return { success: true, x: rv.x, y: rv.y, battery: rv.battery };
+    };
+    window.__getRoverState = () => {
+      const rv = roverRef.current;
+      return {
+        unlocked: rv.unlocked,
+        isDriving: rv.isDriving,
+        x: rv.x,
+        y: rv.y,
+        battery: rv.battery,
+        speed: rv.speed,
+      };
+    };
+    window.__getDroneState = () => ({ ...droneRef.current });
+    window.__teleportToMysterySite = () => {
+      const site = mysterySiteRef.current;
+      if (!site) return { success: false };
+      playerRef.current.x = site.worldX;
+      playerRef.current.y = site.worldY + 20;
+      playerRef.current.facing = 'up';
+      novaRef.current.x = playerRef.current.x - 16;
+      novaRef.current.y = playerRef.current.y;
+      cameraRef.current.x = playerRef.current.x;
+      cameraRef.current.y = playerRef.current.y;
+      fogRef.current.revealArea(site.tileX, site.tileY, 18);
+      return { success: true, tileX: site.tileX, tileY: site.tileY, distanceFromSpawn: site.distanceFromSpawn };
+    };
+    window.__getSignalState = () => {
+      const site = mysterySiteRef.current;
+      const sig = site
+        ? computeSignalStatus(
+            completedRef.current.length,
+            mysterySiteDiscoveredRef.current,
+            Math.floor(playerRef.current.x / 16),
+            Math.floor(playerRef.current.y / 16),
+            site.tileX,
+            site.tileY,
+          )
+        : signalHud;
+      return { strengthPct: sig.strengthPct, locked: sig.locked, discovered: sig.discovered };
+    };
     window.__getCollectedPartIds = () => collectedPartIdsRef.current;
     window.__getRecoveredLogIds = () => recoveredLogIdsRef.current;
     window.__getBonusRpWreckIds = () => bonusRpWreckIdsRef.current;
@@ -1290,6 +1437,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__grantAllParts;
       delete window.__getResearchPoints;
       delete window.__getUpgrades;
+      delete window.__getDroneState;
+      delete window.__teleportToMysterySite;
+      delete window.__getSignalState;
       delete window.__getCollectedPartIds;
       delete window.__getRecoveredLogIds;
       delete window.__getBonusRpWreckIds;
@@ -1380,7 +1530,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         playTimeSeconds: playTimeRef.current,
         collectedSampleIds: collectedSamplesRef.current,
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
+        collectedMinorFindCategories: collectedMinorFindCategoriesRef.current,
         minorFindProgress: minorFindProgressRef.current,
+        analysedSampleIds: analysedSampleIdsRef.current,
+        analysedMinorFindCategories: analysedMinorFindCategoriesRef.current,
+        mysterySiteDiscovered: mysterySiteDiscoveredRef.current,
         discoveredLandmarkIds: discoveredLandmarksRef.current,
         discoveredStorySpotIds: discoveredStorySpotIdsRef.current,
         discoveredStorySpotKinds: discoveredStorySpotKindsRef.current,
@@ -1393,6 +1547,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         researchPoints: researchPointsRef.current,
         upgrades: upgradesRef.current,
         bonusRpWreckIds: bonusRpWreckIdsRef.current,
+        ...(roverRef.current.unlocked
+          ? {
+              rover: {
+                x: Math.round(roverRef.current.x * 10) / 10,
+                y: Math.round(roverRef.current.y * 10) / 10,
+                angle: Math.round(roverRef.current.angle * 1000) / 1000,
+                battery: Math.round(roverRef.current.battery * 10) / 10,
+                isDriving: roverRef.current.isDriving,
+              },
+            }
+          : {}),
       },
       force
     );
@@ -1455,6 +1620,18 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      const loadedMinorCats = Array.isArray(saved.collectedMinorFindCategories) ? saved.collectedMinorFindCategories : [];
+      setCollectedMinorFindCategories(loadedMinorCats);
+      collectedMinorFindCategoriesRef.current = loadedMinorCats;
+      const loadedAnalysedSamples = Array.isArray(saved.analysedSampleIds) ? saved.analysedSampleIds : [];
+      setAnalysedSampleIds(loadedAnalysedSamples);
+      analysedSampleIdsRef.current = loadedAnalysedSamples;
+      const loadedAnalysedMinor = Array.isArray(saved.analysedMinorFindCategories) ? saved.analysedMinorFindCategories : [];
+      setAnalysedMinorFindCategories(loadedAnalysedMinor);
+      analysedMinorFindCategoriesRef.current = loadedAnalysedMinor;
+      const loadedMysteryDone = Boolean(saved.mysterySiteDiscovered);
+      setMysterySiteDiscovered(loadedMysteryDone);
+      mysterySiteDiscoveredRef.current = loadedMysteryDone;
       minorFindProgressRef.current = typeof saved.minorFindProgress === 'number' ? saved.minorFindProgress : 0;
       setDiscoveredLandmarkIds(saved.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = saved.discoveredLandmarkIds || [];
@@ -1480,15 +1657,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       researchPointsRef.current = saved.researchPoints || 0;
       setBonusRpWreckIds(saved.bonusRpWreckIds || []);
       bonusRpWreckIdsRef.current = saved.bonusRpWreckIds || [];
-      const parseUpgradeLvl = (v: unknown): number => {
-        if (typeof v === 'number') return Math.min(2, Math.max(0, Math.floor(v)));
-        return v ? 1 : 0;
-      };
-      const loadedUpgrades: PlayerUpgrades = {
-        jetpack: parseUpgradeLvl(saved.upgrades?.jetpack),
-        scan: parseUpgradeLvl(saved.upgrades?.scan),
-        minimap: parseUpgradeLvl(saved.upgrades?.minimap),
-      };
+      const loadedUpgrades = normalizePlayerUpgrades(saved.upgrades);
       setUpgrades(loadedUpgrades);
       upgradesRef.current = loadedUpgrades;
       if (typeof saved.solTime === 'number') {
@@ -1506,6 +1675,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       playerRef.current.x = saved.playerTileX * 16 + 8;
       playerRef.current.y = saved.playerTileY * 16 + 12;
       playerRef.current.facing = saved.playerFacing || 'down';
+      if (saved.rover) {
+        roverRef.current = {
+          ...createInitialRoverState(),
+          unlocked: true,
+          x: saved.rover.x,
+          y: saved.rover.y,
+          angle: saved.rover.angle,
+          battery: saved.rover.battery,
+          isDriving: Boolean(saved.rover.isDriving) && saved.rover.battery >= MARS_ROVER_CONSTANTS.MIN_BATTERY_TO_BOARD,
+        };
+      }
       cameraRef.current.x = playerRef.current.x;
       cameraRef.current.y = playerRef.current.y;
 
@@ -1526,6 +1706,16 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setCollectedMinorFindIds([]);
     collectedMinorFindArrayRef.current = [];
     collectedMinorFindIdsRef.current = new Set();
+    setCollectedMinorFindCategories([]);
+    collectedMinorFindCategoriesRef.current = [];
+    setAnalysedSampleIds([]);
+    analysedSampleIdsRef.current = [];
+    setAnalysedMinorFindCategories([]);
+    analysedMinorFindCategoriesRef.current = [];
+    setMysterySiteDiscovered(false);
+    mysterySiteDiscoveredRef.current = false;
+    setShowMysterySiteModal(false);
+    lastSignalHudKeyRef.current = '';
     minorFindProgressRef.current = 0;
     setDiscoveredLandmarkIds([]);
     discoveredLandmarksRef.current = [];
@@ -1565,6 +1755,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     stormIntensityRef.current = 0;
     lastStormHudSecRef.current = 0;
     stormQuestTriggeredRef.current = false;
+    roverRef.current = createInitialRoverState();
+    lastRoverHudRef.current = '';
+    setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
     setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: false });
     setRecoveredLogIds([]);
     recoveredLogIdsRef.current = [];
@@ -1572,8 +1765,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     researchPointsRef.current = 0;
     setBonusRpWreckIds([]);
     bonusRpWreckIdsRef.current = [];
-    setUpgrades({ jetpack: 0, scan: 0, minimap: 0 });
-    upgradesRef.current = { jetpack: 0, scan: 0, minimap: 0 };
+    const emptyUpgrades = normalizePlayerUpgrades({});
+    setUpgrades(emptyUpgrades);
+    upgradesRef.current = emptyUpgrades;
+    droneRef.current = createInitialDroneState(playerRef.current.x, playerRef.current.y);
+    lastDroneHudRef.current = '';
+    setDroneHud(buildDroneHudState(droneRef.current, emptyUpgrades, playerRef.current.x, playerRef.current.y));
     solTimeRef.current = GAME_CONSTANTS.SOL.START;
     sprintEnergyRef.current = GAME_CONSTANTS.SPRINT.MAX;
     setSprintEnergy(GAME_CONSTANTS.SPRINT.MAX);
@@ -1683,6 +1880,122 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     fogRef.current.revealArea(currentTileX, currentTileY, currentRevealRadius + GAME_CONSTANTS.SONAR.PING_REVEAL_BONUS_TILES);
   }, []);
 
+  const triggerDroneToggle = useCallback(() => {
+    const res = toggleScoutDrone(droneRef.current, upgradesRef.current, playerRef.current.x, playerRef.current.y);
+    if (res === 'blocked_locked') return;
+    if (res === 'blocked_battery') {
+      setNovaBubble({
+        text: `Scout drone needs at least ${DRONE_MIN_LAUNCH_BATTERY}% battery to launch.`,
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 3.0;
+      return;
+    }
+    sound.playHover();
+    if (res === 'launched') {
+      pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'drone_launched' });
+      setNovaBubble({
+        text: 'Scout drone airborne! Steer [WASD] to scout fog, samples & story spots ([X] recalls).',
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 4.0;
+    } else if (res === 'recalled') {
+      setNovaBubble({ text: 'Recalling scout drone to suit dock.', mood: 'idle' });
+      novaBubbleTimerRef.current = 2.5;
+    }
+    setDroneHud(buildDroneHudState(droneRef.current, upgradesRef.current, playerRef.current.x, playerRef.current.y));
+  }, []);
+
+  const ensureRoverUnlocked = useCallback((showAnnounce = false) => {
+    if (roverRef.current.unlocked) return;
+    const lrvWreck = equipmentListRef.current.find((e) => e.def.id === 'eq_lrv_buggy');
+    const spot = findSafeRoverSpot(
+      lrvWreck ? lrvWreck.worldX : playerRef.current.x,
+      lrvWreck ? lrvWreck.worldY : playerRef.current.y,
+      collisionRef.current,
+      worldRef.current,
+    );
+    roverRef.current = {
+      ...createInitialRoverState(),
+      unlocked: true,
+      x: spot.x,
+      y: spot.y,
+    };
+    const isNight =
+      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+    setRoverHud(buildRoverHudState(roverRef.current, playerRef.current.x, playerRef.current.y, isNight));
+    if (showAnnounce) {
+      setNovaBubble({
+        text: 'Apollo LRV rebuilt! Press [R] beside the buggy to drive across rocky & sand plains.',
+        mood: 'celebrate',
+      });
+      novaBubbleTimerRef.current = 5.5;
+      generalBubbleCooldownRef.current = 12.0;
+    }
+  }, []);
+
+  const triggerRoverToggle = useCallback(() => {
+    const rv = roverRef.current;
+    if (!rv.unlocked) return;
+    const isNight =
+      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+
+    if (rv.isDriving) {
+      rv.isDriving = false;
+      rv.speed = 0;
+      rv.bounceOffset = 0;
+      const spot = findSafeDismountSpot(rv, collisionRef.current);
+      playerRef.current.x = spot.x;
+      playerRef.current.y = spot.y;
+      novaRef.current.x = spot.x - 16;
+      novaRef.current.y = spot.y;
+      novaRef.current.trail = [{ x: novaRef.current.x, y: novaRef.current.y, facing: playerRef.current.facing }];
+      sound.playClick();
+      setNovaBubble({
+        text: isNight
+          ? 'LRV parked. Wait for morning light so the solar cell recharges the battery.'
+          : 'LRV parked — solar deck recharging in Martian daylight.',
+        mood: 'idle',
+      });
+      novaBubbleTimerRef.current = 3.5;
+      setRoverHud(buildRoverHudState(rv, playerRef.current.x, playerRef.current.y, isNight));
+      triggerAutoSave(false);
+      return;
+    }
+
+    if (Math.hypot(playerRef.current.x - rv.x, playerRef.current.y - rv.y) > MARS_ROVER_CONSTANTS.BOARD_RADIUS_PX) {
+      return;
+    }
+
+    if (!canBoardMarsRover(rv, playerRef.current.x, playerRef.current.y)) {
+      sound.playMistake();
+      setNovaBubble({
+        text: 'Rover battery too low! Park in daylight until solar charge exceeds 2%.',
+        mood: 'warning',
+      });
+      novaBubbleTimerRef.current = 4.0;
+      return;
+    }
+
+    rv.isDriving = true;
+    rv.speed = 0;
+    playerRef.current.x = rv.x;
+    playerRef.current.y = rv.y;
+    novaRef.current.x = rv.x;
+    novaRef.current.y = rv.y;
+    sound.playClick();
+    pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'rover_boarded' });
+    setNovaBubble({
+      text: 'Mars LRV online! [W/S] drive, [A/D] steer — wire-mesh tires skip snow plains. [R] exits.',
+      mood: 'happy',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 12.0;
+    setRoverHud(buildRoverHudState(rv, playerRef.current.x, playerRef.current.y, isNight));
+  }, [triggerAutoSave]);
+
   // Pet NOVA Companion & Activate Morale Boost
   const triggerPetNova = useCallback(() => {
     const player = playerRef.current;
@@ -1785,6 +2098,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const nextArray = [...collectedMinorFindArrayRef.current, mf.id];
     collectedMinorFindArrayRef.current = nextArray;
     setCollectedMinorFindIds(nextArray);
+    if (!collectedMinorFindCategoriesRef.current.includes(mf.category)) {
+      const nextCats = [...collectedMinorFindCategoriesRef.current, mf.category];
+      collectedMinorFindCategoriesRef.current = nextCats;
+      setCollectedMinorFindCategories(nextCats);
+    }
     setNearbyMinorFind(null);
     nearbyMinorFindRef.current = null;
 
@@ -2086,6 +2404,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     stormPhaseRef.current = 'active';
     stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S;
     stormQuestTriggeredRef.current = false;
+    roverRef.current = createInitialRoverState();
+    lastRoverHudRef.current = '';
+    setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
     lastStormHudSecRef.current = GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S;
     setStormHud({
       phase: 'active',
@@ -2112,6 +2433,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.INTERVAL_S;
     lastStormHudSecRef.current = 0;
     stormQuestTriggeredRef.current = false;
+    roverRef.current = createInitialRoverState();
+    lastRoverHudRef.current = '';
+    setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
     setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: isShelteredRef.current });
     setNovaBubble({
       text: 'Dust front clearing—visibility and radar telemetry nominal.',
@@ -2174,20 +2498,22 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     generalBubbleCooldownRef.current = 15.0;
   }, [triggerAutoSave, triggerCameraShake]);
 
-  // Buy Subsystem Upgrade at Crashed Spaceship (2 levels each: costs 3/6, 4/8, 5/10 RP)
-  const handleBuyUpgrade = useCallback((key: 'jetpack' | 'scan' | 'minimap') => {
-    const costs = GAME_CONSTANTS.UPGRADE_COST;
-    const currentVal = upgradesRef.current[key];
-    const currentLvl = typeof currentVal === 'number' ? currentVal : (currentVal ? 1 : 0);
-    if (currentLvl >= 2) return;
+  // Buy Subsystem / Suit / Drone / Lab Upgrade at Crashed Spaceship
+  const handleBuyUpgrade = useCallback((key: UpgradeKey) => {
+    const currentUpgrades = upgradesRef.current;
+    if (!canPurchaseUpgrade(key, currentUpgrades, researchPointsRef.current)) return;
 
-    const cost = costs[key][currentLvl];
-    if (researchPointsRef.current < cost) return;
+    const currentLvl = getUpgradeLevel(currentUpgrades, key);
+    const cost = getNextUpgradeCost(key, currentLvl);
+    if (cost === null) return;
 
     sound.playSuccess();
     const nextPoints = researchPointsRef.current - cost;
     const nextLvl = currentLvl + 1;
-    const nextUpgrades: PlayerUpgrades = { ...upgradesRef.current, [key]: nextLvl };
+    const nextUpgrades: PlayerUpgrades = normalizePlayerUpgrades({
+      ...currentUpgrades,
+      [key]: nextLvl,
+    });
 
     setResearchPoints(nextPoints);
     researchPointsRef.current = nextPoints;
@@ -2197,9 +2523,82 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
       type: 'upgrade_bought',
-      detail: `${key} Lv.${nextLvl}`,
+      detail: `${UPGRADE_SPECS_BY_KEY[key].shortLabel} Lv.${nextLvl}`,
     });
 
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+
+  const handleAnalyseSample = useCallback((sampleId: string) => {
+    if (
+      !canAnalyseSample(
+        sampleId,
+        upgradesRef.current,
+        researchPointsRef.current,
+        collectedSamplesRef.current,
+        analysedSampleIdsRef.current,
+      )
+    ) {
+      return;
+    }
+    const entry = SAMPLE_ANALYSES[sampleId];
+    if (!entry) return;
+    sound.playSuccess();
+    const nextRp = researchPointsRef.current - entry.costRp;
+    researchPointsRef.current = nextRp;
+    setResearchPoints(nextRp);
+    const nextAnalysed = [...analysedSampleIdsRef.current, sampleId];
+    analysedSampleIdsRef.current = nextAnalysed;
+    setAnalysedSampleIds(nextAnalysed);
+    const sampleName = SCIENCE_SAMPLES[sampleId]?.name || sampleId;
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'rock_analysed',
+      detail: sampleName,
+    });
+    setNovaBubble({
+      text: `Lab assay complete on ${sampleName}! Deeper Mars spectroscopy notes added to your Codex.`,
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 10.0;
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+
+  const handleAnalyseMinorCategory = useCallback((category: MinorFindCategory) => {
+    if (
+      !canAnalyseMinorCategory(
+        category,
+        upgradesRef.current,
+        researchPointsRef.current,
+        collectedMinorFindCategoriesRef.current,
+        collectedMinorFindArrayRef.current.length,
+        analysedMinorFindCategoriesRef.current,
+      )
+    ) {
+      return;
+    }
+    const entry = MINOR_CATEGORY_ANALYSES[category];
+    if (!entry) return;
+    sound.playSuccess();
+    const nextRp = researchPointsRef.current - entry.costRp;
+    researchPointsRef.current = nextRp;
+    setResearchPoints(nextRp);
+    const nextAnalysed = [...analysedMinorFindCategoriesRef.current, category];
+    analysedMinorFindCategoriesRef.current = nextAnalysed;
+    setAnalysedMinorFindCategories(nextAnalysed);
+    const minorLabel = MINOR_FIND_DEFS[category]?.shortLabel || category;
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'rock_analysed',
+      detail: minorLabel,
+    });
+    setNovaBubble({
+      text: `Spectroscopy logged for ${minorLabel}! Check the Codex entry for the deeper mineral breakdown.`,
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 10.0;
     triggerAutoSave(true);
   }, [triggerAutoSave]);
 
@@ -2218,11 +2617,16 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         completedRef.current = nextCompleted;
         setRecoveredLogIds(nextLogs);
         recoveredLogIdsRef.current = nextLogs;
+        if (log.wreckId === 'eq_lrv_buggy') {
+          ensureRoverUnlocked(false);
+        }
 
+        sound.playNovaChirp();
         setLogToast({
           number: nextLogs.length,
           reaction: log.reaction,
           probeName: log.probeName,
+          text: log.text,
         });
         setTimeout(() => {
           setLogToast(null);
@@ -2247,14 +2651,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     completedRef.current = allEquipIds;
     setRecoveredLogIds(allLogIds);
     recoveredLogIdsRef.current = allLogIds;
+    ensureRoverUnlocked(false);
     setResearchPoints(10);
     researchPointsRef.current = 10;
 
+    sound.playNovaChirp();
     const lastLog = ORDERED_LOGS[ORDERED_LOGS.length - 1];
     setLogToast({
       number: allLogIds.length,
       reaction: lastLog.reaction,
       probeName: lastLog.probeName,
+      text: lastLog.text,
     });
     setTimeout(() => {
       setLogToast(null);
@@ -2292,6 +2699,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setShowCredits,
     triggerPetNova,
     triggerSonarScan,
+    triggerDroneToggle,
+    triggerRoverToggle,
   });
   // Launch interaction sequence with equipment
   const triggerEquipmentInteract = useCallback((eq: PlacedEquipment) => {
@@ -2338,13 +2747,18 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const part = SHIP_PARTS[def.rewardPartId];
 
     // Mark equipment completed and award part
+    const prevTier = getSignalTier(completedRef.current.length);
     const nextCompleted = Array.from(new Set([...completedRef.current, equipId]));
     const nextParts = Array.from(new Set([...collectedPartIdsRef.current, def.rewardPartId]));
+    const nextTier = getSignalTier(nextCompleted.length);
 
     setCompletedEquipmentIds(nextCompleted);
     completedRef.current = nextCompleted;
     setCollectedPartIds(nextParts);
     collectedPartIdsRef.current = nextParts;
+    if (equipId === 'eq_lrv_buggy') {
+      ensureRoverUnlocked(true);
+    }
 
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
@@ -2361,14 +2775,30 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       recoveredLogIdsRef.current = nextLogs;
       logUnlocked = true;
 
+      sound.playNovaChirp();
       setLogToast({
         number: nextLogs.length,
         reaction: log.reaction,
         probeName: log.probeName,
+        text: log.text,
       });
       setTimeout(() => {
         setLogToast(null);
       }, 4000);
+    }
+
+    if (nextTier > prevTier && !mysterySiteDiscoveredRef.current) {
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'signal_level_changed',
+        detail: `Receiver tier ${nextTier}/4`,
+      });
+      const tierLine = nextTier !== 0 ? SIGNAL_TIER_NOVA_LINES[nextTier] : undefined;
+      if (tierLine && nextParts.length < GAME_CONSTANTS.PARTS_REQUIRED) {
+        setNovaBubble({ text: tierLine, mood: nextTier === 4 ? 'celebrate' : 'curious' });
+        novaBubbleTimerRef.current = 5.0;
+        generalBubbleCooldownRef.current = 12.0;
+      }
     }
 
     // Trigger immediate autosave on part collected
@@ -2387,7 +2817,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
     setActiveMiniGame(null);
 
-    if (nextParts.length < GAME_CONSTANTS.PARTS_REQUIRED && generalBubbleCooldownRef.current <= 0) {
+    if (nextParts.length < GAME_CONSTANTS.PARTS_REQUIRED && generalBubbleCooldownRef.current <= 0 && nextTier === prevTier) {
       const remaining = GAME_CONSTANTS.PARTS_REQUIRED - nextParts.length;
       setNovaBubble({
         text: `${part?.name || 'Component'} salvaged (${nextParts.length}/${GAME_CONSTANTS.PARTS_REQUIRED})! ${remaining} left.`,
@@ -2410,6 +2840,35 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }, 1000);
     }
   }, [activeMiniGame, triggerAutoSave]);
+
+  // Discover Mystery Signal Precursor Beacon Site
+  const triggerMysterySiteInteract = useCallback(() => {
+    if (mysterySiteDiscoveredRef.current) return;
+    sound.playLandmarkDiscovery();
+    clearAllInputs();
+    mysterySiteDiscoveredRef.current = true;
+    setMysterySiteDiscovered(true);
+    setIsNearMysterySite(false);
+    isNearMysterySiteRef.current = false;
+
+    const nextRp = researchPointsRef.current + MYSTERY_SITE_RP_REWARD;
+    researchPointsRef.current = nextRp;
+    setResearchPoints(nextRp);
+
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'final_site_found',
+      detail: `${MYSTERY_SITE_DEFINITION.name} (+${MYSTERY_SITE_RP_REWARD} RP)`,
+    });
+    setNovaBubble({
+      text: MYSTERY_SITE_DEFINITION.novaReaction,
+      mood: 'celebrate',
+    });
+    novaBubbleTimerRef.current = 5.5;
+    generalBubbleCooldownRef.current = 14.0;
+    setShowMysterySiteModal(true);
+    triggerAutoSave(true);
+  }, [clearAllInputs, triggerAutoSave]);
 
   // Mini-Game Close Callback (Failure / Exit without penalty)
   const handleMiniGameClose = useCallback(() => {
@@ -2456,9 +2915,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const tileY = Math.floor(playerRef.current.y / GAME_CONSTANTS.TILE_PX);
     const biome = worldRef.current.getTileBiome(tileX, tileY) as MarsGameContext['biome'];
 
-    const up = upgradesRef.current;
-    const normalizeLvl = (v: number | boolean | undefined) =>
-      typeof v === 'number' ? v : v ? 1 : 0;
+    const up = normalizePlayerUpgrades(upgradesRef.current);
 
     const nearObjectName = nearbyEquipmentRef.current
       ? nearbyEquipmentRef.current.def.name
@@ -2483,9 +2940,16 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       canyonSounded: soundedLandmarksRef.current.includes('canyon_rim'),
       researchPoints: researchPointsRef.current,
       upgrades: {
-        jetpack: normalizeLvl(up.jetpack),
-        scan: normalizeLvl(up.scan),
-        minimap: normalizeLvl(up.minimap),
+        jetpack: up.jetpack,
+        scan: up.scan,
+        minimap: up.minimap,
+        stormResist: up.stormResist,
+        headlamp: up.headlamp,
+        coldResist: up.coldResist,
+        drone: up.drone,
+        droneRange: up.droneRange,
+        droneBattery: up.droneBattery,
+        rockAnalyser: up.rockAnalyser,
       },
       sprintEnergy: Math.round(sprintEnergyRef.current),
       sonarCooldownS: Math.round(sonarCooldownRef.current * 10) / 10,
@@ -2502,6 +2966,27 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       completedQuestIds: [...completedQuestIdsRef.current],
       stormState: stormPhaseRef.current,
       isSheltered: isShelteredRef.current,
+      analysedSampleIds: [...analysedSampleIdsRef.current],
+      analysedMinorCategories: [...analysedMinorFindCategoriesRef.current],
+      ...(() => {
+        const liveSig = computeSignalStatus(
+          completedRef.current.length,
+          mysterySiteDiscoveredRef.current,
+          tileX,
+          tileY,
+          mysterySiteRef.current?.tileX ?? tileX,
+          mysterySiteRef.current?.tileY ?? tileY,
+        );
+        return {
+          signalStrengthPct: liveSig.strengthPct,
+          signalDirection: liveSig.direction,
+          signalDistanceTiles: liveSig.locked ? liveSig.distTiles : undefined,
+        };
+      })(),
+      mysterySiteDiscovered: mysterySiteDiscoveredRef.current,
+      roverUnlocked: roverRef.current.unlocked,
+      isDrivingRover: roverRef.current.isDriving,
+      roverBatteryPct: Math.round(roverRef.current.battery),
     };
   }, []);
 
@@ -2562,6 +3047,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         heldKeysRef,
         touchStateRef,
         upgradesRef,
+        droneRef,
+        lastDroneHudRef,
+        setDroneHud,
+        roverRef,
+        lastRoverHudRef,
+        setRoverHud,
+        roverSnowHintShownRef,
         sprintEnergyRef,
         isSprintingRef,
         boostSoundCooldownRef,
@@ -2572,6 +3064,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isNearSupplyDropRef,
         lastSupplyHudSecRef,
         lastSupplyBoostSecRef,
+        mysterySiteRef,
+        mysterySiteDiscoveredRef,
+        isNearMysterySiteRef,
+        lastSignalHudKeyRef,
+        setIsNearMysterySite,
+        setSignalHud,
+        triggerMysterySiteInteract,
         stormPhaseRef,
         stormTimerRef,
         stormIntensityRef,
@@ -2675,6 +3174,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isShipRepairedRef,
         activeSupplyDropRef,
         isNearSupplyDropRef,
+        mysterySiteRef,
+        mysterySiteDiscoveredRef,
+        isNearMysterySiteRef,
         stormIntensityRef,
         isShelteredRef,
         debugSpritesRef,
@@ -2684,6 +3186,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         compassTimerRef,
         lastCompassPointersRef,
         upgradesRef,
+        droneRef,
+        roverRef,
         fogRef,
         sampleGlintTimerRef,
         minimapCanvasRef,
@@ -2712,6 +3216,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       triggerShipInteract();
     } else if (isNearSupplyDrop) {
       triggerSupplyDropCollect();
+    } else if (isNearMysterySite) {
+      triggerMysterySiteInteract();
     } else if (nearbySample) {
       triggerSampleCollect(nearbySample);
     } else if (canProbeCanyon) {
@@ -2719,7 +3225,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     } else if (nearbyMinorFind) {
       triggerMinorFindCollect(nearbyMinorFind);
     }
-  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, nearbySample, canProbeCanyon, nearbyMinorFind, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect]);
+  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect]);
 
   return (
     <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
@@ -2752,6 +3258,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         supplyDropHud={supplyDropHud}
         supplyBoostHudSec={supplyBoostHudSec}
         stormHud={stormHud}
+        signalHud={signalHud}
         activeQuests={activeQuests}
         completedQuestsCount={completedQuestIds.length}
         questToast={questToast}
@@ -2776,6 +3283,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         onTeleportToEquipment={teleportToEquipment}
         sprintEnergy={sprintEnergy}
         sonarCooldown={sonarCooldown}
+        droneHud={droneHud}
+        onTriggerDroneToggle={triggerDroneToggle}
+        roverHud={roverHud}
+        onTriggerRoverToggle={triggerRoverToggle}
         onTriggerSonarScan={triggerSonarScan}
         onTriggerPetNova={triggerPetNova}
         onOpenNovaChat={() => setIsNovaChatOpen(true)}
@@ -2783,6 +3294,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbyEquipment={nearbyEquipment}
         isNearShip={isNearShip}
         isNearSupplyDrop={isNearSupplyDrop}
+        isNearMysterySite={isNearMysterySite}
         isShipRepaired={isShipRepaired}
         nearbySample={nearbySample}
         nearbyMinorFind={nearbyMinorFind}
@@ -2831,10 +3343,18 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         completedEquipmentIds={completedEquipmentIds}
         collectedSampleIds={collectedSampleIds}
         collectedMinorFindsCount={collectedMinorFindIds.length}
+        collectedMinorFindCategories={collectedMinorFindCategories}
+        analysedSampleIds={analysedSampleIds}
+        analysedMinorFindCategories={analysedMinorFindCategories}
         discoveredStorySpotKinds={discoveredStorySpotKinds}
+        mysterySiteDiscovered={mysterySiteDiscovered}
+        showMysterySiteModal={showMysterySiteModal}
+        onCloseMysterySiteModal={() => setShowMysterySiteModal(false)}
         discoveredLandmarkIds={discoveredLandmarkIds}
         recoveredLogIds={recoveredLogIds}
         researchPoints={researchPoints}
+        onAnalyseSample={handleAnalyseSample}
+        onAnalyseMinorCategory={handleAnalyseMinorCategory}
         isShipTerminalOpen={isShipTerminalOpen}
         onCloseShipTerminal={closeShipTerminal}
         collectedPartIds={collectedPartIds}

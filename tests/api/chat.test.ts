@@ -373,7 +373,46 @@ describe('validateGameContext', () => {
     expect(validateGameContext({ ...validMarsContext(), stormState: 'tornado' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), isSheltered: 'yes' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), stormState: 'active', isSheltered: true }).ok).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), analysedSampleIds: 'sample_hematite_blueberry' })).toMatchObject({
+      ok: false,
+    });
+    const analysedCheck = validateGameContext({
+      ...validMarsContext(),
+      analysedSampleIds: ['sample_hematite_blueberry', 'injected_prompt_text'],
+      analysedMinorCategories: ['meteorite', 'crafted_hack'],
+    });
+    expect(analysedCheck.ok).toBe(true);
+    if (analysedCheck.ok && analysedCheck.value?.location === 'mars') {
+      expect(analysedCheck.value.analysedSampleIds).toEqual(['sample_hematite_blueberry']);
+      expect(analysedCheck.value.analysedMinorCategories).toEqual(['meteorite']);
+    }
+    expect(validateGameContext({ ...validMarsContext(), signalStrengthPct: 120 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), signalDirection: 'NNE' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), signalDistanceTiles: 9999 })).toMatchObject({ ok: false });
+    expect(
+      validateGameContext({
+        ...validMarsContext(),
+        signalStrengthPct: 100,
+        signalDirection: 'NE',
+        signalDistanceTiles: 132,
+        mysterySiteDiscovered: false,
+        roverUnlocked: true,
+        isDrivingRover: true,
+        roverBatteryPct: 68,
+      }).ok,
+    ).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), roverBatteryPct: 140 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), roverUnlocked: 'yes' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
+      ok: false,
+    });
+    expect(
+      validateGameContext({
+        ...validMarsContext(),
+        upgrades: { jetpack: 1, scan: 0, minimap: 0, stormResist: 2, headlamp: 1, coldResist: 3, drone: 1, droneRange: 2, droneBattery: 1, rockAnalyser: 1 },
+      }).ok,
+    ).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, drone: -1 } })).toMatchObject({
       ok: false,
     });
     expect(validateGameContext({ ...validMoonContext(), relicIds: 'apollo11' })).toMatchObject({ ok: false });

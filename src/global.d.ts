@@ -60,6 +60,16 @@ declare global {
     __getRecoveredLogs?: () => string[];
     __getResearchPoints?: () => number;
     __getUpgrades?: () => PlayerUpgrades;
+    __getDroneState?: () => {
+      phase: 'docked' | 'flying' | 'returning';
+      x: number;
+      y: number;
+      battery: number;
+    };
+    __teleportToMysterySite?: () => { success: boolean; tileX?: number; tileY?: number; distanceFromSpawn?: number };
+    __getSignalState?: () => { strengthPct: number; locked: boolean; discovered: boolean };
+    __teleportToRover?: () => { success: boolean; x?: number; y?: number; battery?: number };
+    __getRoverState?: () => { unlocked: boolean; isDriving: boolean; x: number; y: number; battery: number; speed: number };
     __getCollectedPartIds?: () => string[];
     __getRecoveredLogIds?: () => string[];
     __getBonusRpWreckIds?: () => string[];

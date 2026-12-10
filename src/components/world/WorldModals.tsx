@@ -1,6 +1,16 @@
 import React from 'react';
-import { Sparkles, Wrench, X } from 'lucide-react';
-import { GAME_CONSTANTS } from '../../data/gameFacts';
+import { Radio, Sparkles, Wrench, X } from 'lucide-react';
+import { MYSTERY_SITE_DEFINITION, MYSTERY_SITE_RP_REWARD } from '../../data/mysterySignal';
+import { drawMysteryBeaconScene } from '../../render/storySpotRender';
+import {
+  getNextUpgradeCost,
+  getUpgradeLevel,
+  isUpgradePrerequisiteMet,
+  UPGRADE_SPECS,
+  UPGRADE_SPECS_BY_KEY,
+  type UpgradeCategory,
+  type UpgradeKey,
+} from '../../data/upgrades';
 import type { MarsGameContext } from '../../data/novaContext';
 import { sound } from '../../systems/audio';
 import { getSavedProgress, type PlayerUpgrades } from '../../systems/saveManager';
@@ -24,44 +34,10 @@ import { SpacecraftRepairScene } from '../SpacecraftRepairScene';
 import { TileDebugModal } from '../TileDebugModal';
 import type { WorldActiveMiniGame, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
-interface UpgradeCardSpec {
-  key: 'jetpack' | 'scan' | 'minimap';
-  title: string;
-  description: string;
-  effects: [string, string, string];
-}
-
-const UPGRADE_CARDS: UpgradeCardSpec[] = [
-  {
-    key: 'jetpack',
-    title: 'Jetpack Thruster Capacitor',
-    description: 'Extended thruster sprint duration with reduced battery drain rate.',
-    effects: [
-      'Sprint Drain: Standard (100%)',
-      'Sprint Drain: -30% (Lv.1)',
-      'Sprint Drain: -50% (Lv.2 Max)',
-    ],
-  },
-  {
-    key: 'scan',
-    title: 'Deep Resonance Sonar Antenna',
-    description: "Expands NOVA's acoustic radar ping wave radius.",
-    effects: [
-      'Scan Radius: 280m (Standard)',
-      'Scan Radius: 350m (+25% Lv.1)',
-      'Scan Radius: 420m (+50% Lv.2 Max)',
-    ],
-  },
-  {
-    key: 'minimap',
-    title: 'Orbital Cartography Uplink',
-    description: 'Expands the fog-of-war exploration reveal radius.',
-    effects: [
-      'Reveal Radius: 18 tiles (Standard)',
-      'Reveal Radius: 22 tiles (+4 Lv.1)',
-      'Reveal Radius: 26 tiles (+8 Lv.2 Max)',
-    ],
-  },
+const TERMINAL_SECTIONS: Array<{ title: string; categories: UpgradeCategory[]; colsClass: string }> = [
+  { title: 'Core Subsystems', categories: ['core'], colsClass: 'grid-cols-1 sm:grid-cols-3' },
+  { title: 'Suit & Night Optics', categories: ['suit'], colsClass: 'grid-cols-1 sm:grid-cols-3' },
+  { title: 'Scout Drone & Codex Lab', categories: ['drone', 'science'], colsClass: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4' },
 ];
 
 export interface WorldModalsProps {
@@ -90,16 +66,24 @@ export interface WorldModalsProps {
   completedEquipmentIds: string[];
   collectedSampleIds: string[];
   collectedMinorFindsCount?: number;
+  collectedMinorFindCategories?: string[];
+  analysedSampleIds?: string[];
+  analysedMinorFindCategories?: string[];
   discoveredStorySpotKinds?: string[];
+  mysterySiteDiscovered?: boolean;
+  showMysterySiteModal?: boolean;
+  onCloseMysterySiteModal?: () => void;
   discoveredLandmarkIds: string[];
   recoveredLogIds: string[];
   researchPoints: number;
+  onAnalyseSample?: (sampleId: string) => void;
+  onAnalyseMinorCategory?: (category: import('../../data/minorFinds').MinorFindCategory) => void;
   isShipTerminalOpen: boolean;
   onCloseShipTerminal: () => void;
   collectedPartIds: string[];
   isShipRepaired: boolean;
   upgrades: PlayerUpgrades;
-  onBuyUpgrade: (key: 'jetpack' | 'scan' | 'minimap') => void;
+  onBuyUpgrade: (key: UpgradeKey) => void;
   onTerminalStartLaunch: () => void;
   onTerminalStartRepair: () => void;
   isRepairing: boolean;
@@ -142,10 +126,18 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
   completedEquipmentIds,
   collectedSampleIds,
   collectedMinorFindsCount = 0,
+  collectedMinorFindCategories = [],
+  analysedSampleIds = [],
+  analysedMinorFindCategories = [],
   discoveredStorySpotKinds = [],
+  mysterySiteDiscovered = false,
+  showMysterySiteModal = false,
+  onCloseMysterySiteModal,
   discoveredLandmarkIds,
   recoveredLogIds,
   researchPoints,
+  onAnalyseSample,
+  onAnalyseMinorCategory,
   isShipTerminalOpen,
   onCloseShipTerminal,
   collectedPartIds,
@@ -304,12 +296,19 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
           completedEquipmentIds={completedEquipmentIds}
           collectedSampleIds={collectedSampleIds}
           collectedMinorFindsCount={collectedMinorFindsCount}
+          collectedMinorFindCategories={collectedMinorFindCategories}
+          analysedSampleIds={analysedSampleIds}
+          analysedMinorFindCategories={analysedMinorFindCategories}
+          upgrades={upgrades}
           discoveredStorySpotKinds={discoveredStorySpotKinds}
+          mysterySiteDiscovered={mysterySiteDiscovered}
           discoveredLandmarkIds={discoveredLandmarkIds}
           recoveredLogIds={recoveredLogIds}
           researchPoints={researchPoints}
           moonRelicIds={getSavedProgress().moonChapter?.relicIds || []}
           onClose={onCloseCodex}
+          onAnalyseSample={onAnalyseSample}
+          onAnalyseMinorCategory={onAnalyseMinorCategory}
         />
       )}
 
@@ -399,65 +398,86 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Subsystem Upgrades:</div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {UPGRADE_CARDS.map((card) => {
-                    const rawVal = upgrades[card.key];
-                    const lvl = typeof rawVal === 'number' ? rawVal : rawVal ? 1 : 0;
-                    const isMax = lvl >= 2;
-                    const cost = isMax ? 0 : GAME_CONSTANTS.UPGRADE_COST[card.key][lvl];
-                    const canAfford = !isMax && researchPoints >= cost;
-                    const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
-                    const effectText = card.effects[lvl] ?? card.effects[0];
-                    return (
-                      <div
-                        key={card.key}
-                        className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2.5"
-                      >
-                        <div className="space-y-1">
-                          <div className="font-bold text-white flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-sans tracking-tight">{card.title}</span>
-                            {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
-                          </div>
-                          <div className="flex items-center gap-1.5 py-0.5">
-                            <div className="flex items-center gap-1">
-                              <span
-                                className={`w-2 h-2 rounded-full ${
-                                  lvl >= 1 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'
-                                }`}
-                              />
-                              <span
-                                className={`w-2 h-2 rounded-full ${
-                                  lvl >= 2 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'
-                                }`}
-                              />
-                            </div>
-                            <span className="text-[10px] font-mono text-slate-400">Level {lvl}/2</span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 leading-snug">{card.description}</div>
-                          <div data-testid={`effect-value-${card.key}`} className="text-[10px] text-cyan-300 font-bold pt-0.5">
-                            {effectText}
-                          </div>
-                        </div>
-                        <button
-                          data-testid={`buy-upgrade-${card.key}`}
-                          onClick={() => onBuyUpgrade(card.key)}
-                          disabled={isMax || !canAfford}
-                          className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
-                            isMax
-                              ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
-                              : canAfford
-                                ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
-                                : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
-                          }`}
-                        >
-                          {isMax ? 'Owned' : canAfford ? `Buy (${cost} RP)` : `Need ${needed} more RP`}
-                        </button>
+              <div className="space-y-3 pt-0.5">
+                {TERMINAL_SECTIONS.map((section) => {
+                  const cards = UPGRADE_SPECS.filter((s) => section.categories.includes(s.category));
+                  return (
+                    <div key={section.title} className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                        {section.title}:
                       </div>
-                    );
-                  })}
-                </div>
+                      <div className={`grid ${section.colsClass} gap-2.5`}>
+                        {cards.map((card) => {
+                          const lvl = getUpgradeLevel(upgrades, card.key);
+                          const isMax = lvl >= card.maxLevel;
+                          const cost = getNextUpgradeCost(card.key, lvl) ?? 0;
+                          const prereqMet = isUpgradePrerequisiteMet(upgrades, card.key);
+                          const prereqTitle = card.requires
+                            ? UPGRADE_SPECS_BY_KEY[card.requires].shortLabel
+                            : '';
+                          const canAfford = !isMax && prereqMet && researchPoints >= cost;
+                          const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
+                          const effectText = card.effects[lvl] ?? card.effects[0];
+                          return (
+                            <div
+                              key={card.key}
+                              data-testid={`upgrade-card-${card.key}`}
+                              className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2"
+                            >
+                              <div className="space-y-1">
+                                <div className="font-bold text-white flex items-center justify-between gap-1.5">
+                                  <span className="text-xs font-sans tracking-tight">{card.title}</span>
+                                  {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
+                                </div>
+                                <div className="flex items-center gap-1.5 py-0.5">
+                                  <div className="flex items-center gap-1">
+                                    {Array.from({ length: card.maxLevel }, (_, idx) => (
+                                      <span
+                                        key={idx}
+                                        className={`w-2 h-2 rounded-full ${
+                                          lvl >= idx + 1
+                                            ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]'
+                                            : 'bg-slate-800 border border-slate-700'
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+                                  <span className="text-[10px] font-mono text-slate-400">
+                                    Level {lvl}/{card.maxLevel}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-400 leading-snug">{card.description}</div>
+                                <div data-testid={`effect-value-${card.key}`} className="text-[10px] text-cyan-300 font-bold pt-0.5">
+                                  {effectText}
+                                </div>
+                              </div>
+                              <button
+                                data-testid={`buy-upgrade-${card.key}`}
+                                onClick={() => onBuyUpgrade(card.key)}
+                                disabled={isMax || !canAfford}
+                                className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
+                                  isMax
+                                    ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
+                                    : canAfford
+                                      ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
+                                      : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
+                                }`}
+                              >
+                                {isMax
+                                  ? 'Owned'
+                                  : !prereqMet
+                                    ? `Requires ${prereqTitle}`
+                                    : canAfford
+                                      ? `Buy (${cost} RP)`
+                                      : `Need ${needed} more RP`}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -471,6 +491,90 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
                 className="ml-auto px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold font-mono text-xs cursor-pointer transition-colors"
               >
                 Exit Terminal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mystery Signal Final Site Discovery Modal */}
+      {showMysterySiteModal && onCloseMysterySiteModal && (
+        <div
+          data-testid="mystery-site-modal"
+          onClick={onCloseMysterySiteModal}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg rounded-2xl bg-slate-950 border border-fuchsia-500/50 shadow-[0_0_55px_rgba(217,70,239,0.3)] overflow-hidden text-slate-100 cursor-default"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-900/75 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Radio className="w-5 h-5 text-fuchsia-400 shrink-0" />
+                <div>
+                  <div className="flex items-center gap-2 text-[10px] font-mono text-fuchsia-300 uppercase font-bold tracking-wider">
+                    <span>401.5 MHz SIGNAL SOURCE</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[8px]">
+                      FICTION
+                    </span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-bold font-display text-white">
+                    {MYSTERY_SITE_DEFINITION.name}
+                  </h3>
+                </div>
+              </div>
+              <button
+                data-testid="close-mystery-site-modal"
+                onClick={onCloseMysterySiteModal}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-900/70 border border-fuchsia-500/30">
+                <canvas
+                  width={96}
+                  height={72}
+                  className="w-24 h-18 rounded-lg bg-[#632617] border border-slate-800 shrink-0"
+                  ref={(node) => {
+                    if (!node) return;
+                    const c = node.getContext('2d');
+                    if (!c) return;
+                    c.clearRect(0, 0, 96, 72);
+                    c.imageSmoothingEnabled = false;
+                    c.save();
+                    c.scale(1.6, 1.6);
+                    drawMysteryBeaconScene(c, 30, 38, 1200, true, true);
+                    c.restore();
+                  }}
+                />
+                <div className="space-y-1">
+                  <div className="text-emerald-300 font-mono font-bold text-xs">
+                    +{MYSTERY_SITE_RP_REWARD} RESEARCH POINTS · CODEX UPDATED
+                  </div>
+                  <p className="text-slate-200 leading-relaxed">{MYSTERY_SITE_DEFINITION.discoverySummary}</p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-cyan-950/30 border border-cyan-500/35 space-y-1">
+                <div className="text-[10px] font-mono text-cyan-300 font-bold uppercase tracking-wider">
+                  Real Mars Mission Science · Electra UHF Relay
+                </div>
+                <p className="text-slate-200 leading-relaxed">{MYSTERY_SITE_DEFINITION.scienceFact}</p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 font-mono text-[11px] text-fuchsia-200 italic">
+                NOVA: "{MYSTERY_SITE_DEFINITION.novaReaction}"
+              </div>
+
+              <button
+                type="button"
+                onClick={onCloseMysterySiteModal}
+                className="w-full py-2 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-slate-950 font-bold font-mono text-xs cursor-pointer transition-colors"
+              >
+                Continue Expedition →
               </button>
             </div>
           </div>

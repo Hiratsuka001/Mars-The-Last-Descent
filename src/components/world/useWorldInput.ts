@@ -28,6 +28,8 @@ const WORLD_GAME_KEY_CODES = new Set([
   'ShiftRight',
   'KeyQ',
   'KeyP',
+  'KeyX',
+  'KeyR',
 ]);
 
 export interface UseWorldInputParams {
@@ -53,6 +55,8 @@ export interface UseWorldInputParams {
   setShowCredits: React.Dispatch<React.SetStateAction<boolean>>;
   triggerPetNova: () => void;
   triggerSonarScan: () => void;
+  triggerDroneToggle: () => void;
+  triggerRoverToggle: () => void;
 }
 
 /**
@@ -82,6 +86,8 @@ export function useWorldInput(params: UseWorldInputParams): void {
     setShowCredits,
     triggerPetNova,
     triggerSonarScan,
+    triggerDroneToggle,
+    triggerRoverToggle,
   } = params;
 
   useEffect(() => {
@@ -217,6 +223,22 @@ export function useWorldInput(params: UseWorldInputParams): void {
         return;
       }
 
+      if (e.code === 'KeyX' || e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        if (!isPausedRef.current) {
+          triggerDroneToggle();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        if (!isPausedRef.current) {
+          triggerRoverToggle();
+        }
+        return;
+      }
+
       if (e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         sound.playClick();
@@ -268,5 +290,6 @@ export function useWorldInput(params: UseWorldInputParams): void {
     teleportNearestRef,
     triggerPetNova,
     triggerSonarScan,
+    triggerDroneToggle,
   ]);
 }

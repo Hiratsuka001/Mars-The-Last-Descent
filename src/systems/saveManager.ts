@@ -7,11 +7,20 @@
 import { SerializedFogOfWar } from '../render/minimap';
 import { deriveLogIdsFromParts } from '../data/logs';
 import { QUEST_DEFINITIONS, type ActiveQuestState } from '../data/quests';
+import {
+  ALL_MINOR_ANALYSIS_CATEGORIES,
+  ALL_SAMPLE_ANALYSIS_IDS,
+} from '../data/rockAnalysis';
+import { normalizePlayerUpgrades, type PlayerUpgradesState } from '../data/upgrades';
 
-export interface PlayerUpgrades {
-  jetpack?: number; // 0, 1, 2
-  scan?: number;    // 0, 1, 2
-  minimap?: number; // 0, 1, 2
+export type PlayerUpgrades = PlayerUpgradesState;
+
+export interface SavedRoverState {
+  x: number;
+  y: number;
+  angle: number;
+  battery: number;
+  isDriving?: boolean;
 }
 
 export interface WorldSaveData {
@@ -35,12 +44,17 @@ export interface WorldSaveData {
   upgrades?: PlayerUpgrades;
   bonusRpWreckIds?: string[];
   collectedMinorFindIds?: string[];
+  collectedMinorFindCategories?: string[];
   minorFindProgress?: number;
+  analysedSampleIds?: string[];
+  analysedMinorFindCategories?: string[];
+  mysterySiteDiscovered?: boolean;
   discoveredStorySpotIds?: string[];
   discoveredStorySpotKinds?: string[];
   supplyDropsClaimed?: number;
   activeQuests?: ActiveQuestState[];
   completedQuestIds?: string[];
+  rover?: SavedRoverState;
 }
 
 export interface MoonChapterData {
@@ -74,6 +88,19 @@ const STORAGE_KEY_V2 = 'beyond_depth_save_v2';
 const STORAGE_KEY_V1 = 'beyond_depth_save_v1';
 
 const VALID_FACINGS = new Set(['up', 'down', 'left', 'right']);
+const VALID_SAMPLE_IDS = new Set<string>(ALL_SAMPLE_ANALYSIS_IDS);
+const VALID_MINOR_CATEGORIES = new Set<string>(ALL_MINOR_ANALYSIS_CATEGORIES);
+
+function toKnownUniqueIds(value: unknown, valid: ReadonlySet<string>): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && valid.has(item) && !out.includes(item)) {
+      out.push(item);
+    }
+  }
+  return out;
+}
 
 function createDefaultMoonChapter(completed = false): MoonChapterData {
   return {
@@ -138,14 +165,6 @@ function toFiniteNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function parseUpgradeLevel(v: unknown): number {
-  if (typeof v === 'number' && Number.isFinite(v)) {
-    return Math.min(2, Math.max(0, Math.round(v)));
-  }
-  if (v === true) return 1;
-  return 0;
-}
-
 function sanitizeExploredFog(raw: unknown): SerializedFogOfWar | null {
   if (!isPlainObject(raw)) return null;
   if (!isPlainObject(raw.chunks)) return null;
@@ -176,6 +195,22 @@ function sanitizeActiveQuests(raw: unknown): ActiveQuestState[] {
     if (out.length >= 2) break;
   }
   return out;
+}
+
+function sanitizeRoverState(raw: unknown): SavedRoverState | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const x = toFiniteNumber(raw.x, Number.NaN);
+  const y = toFiniteNumber(raw.y, Number.NaN);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const angle = toFiniteNumber(raw.angle, 0);
+  const battery = Math.max(0, Math.min(100, toFiniteNumber(raw.battery, 100)));
+  return {
+    x: Math.round(x * 10) / 10,
+    y: Math.round(y * 10) / 10,
+    angle: Number.isFinite(angle) ? Math.round(angle * 1000) / 1000 : 0,
+    battery: Math.round(battery * 10) / 10,
+    isDriving: Boolean(raw.isDriving),
+  };
 }
 
 /**
@@ -225,19 +260,20 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     recoveredLogIds,
     solTime: toFiniteNumber(raw.solTime, 0.35),
     researchPoints: Math.max(0, toFiniteNumber(raw.researchPoints, 0)),
-    upgrades: {
-      jetpack: parseUpgradeLevel(upgradesRaw.jetpack),
-      scan: parseUpgradeLevel(upgradesRaw.scan),
-      minimap: parseUpgradeLevel(upgradesRaw.minimap),
-    },
+    upgrades: normalizePlayerUpgrades(upgradesRaw),
     bonusRpWreckIds: toStringArray(raw.bonusRpWreckIds),
     collectedMinorFindIds: toStringArray(raw.collectedMinorFindIds),
+    collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
+    analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),
+    analysedMinorFindCategories: toKnownUniqueIds(raw.analysedMinorFindCategories, VALID_MINOR_CATEGORIES),
+    mysterySiteDiscovered: Boolean(raw.mysterySiteDiscovered),
     discoveredStorySpotIds: toStringArray(raw.discoveredStorySpotIds),
     discoveredStorySpotKinds: toStringArray(raw.discoveredStorySpotKinds),
     supplyDropsClaimed: Math.max(0, Math.floor(toFiniteNumber(raw.supplyDropsClaimed, 0))),
     activeQuests: sanitizeActiveQuests(raw.activeQuests),
     completedQuestIds: toStringArray(raw.completedQuestIds),
+    ...(sanitizeRoverState(raw.rover) ? { rover: sanitizeRoverState(raw.rover) } : {}),
   };
 }
 

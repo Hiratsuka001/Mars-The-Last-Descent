@@ -217,6 +217,7 @@ In open-world exploration, periodic **Martian dust storms** sweep across the map
 - **Move:** [W][A][S][D] or Arrow Keys / on-screen D-pad
 - **Jetpack Sprint:** Hold [Shift] / BOOST (x${GAME_CONSTANTS.SPRINT_MULT} speed; drains ${GAME_CONSTANTS.SPRINT.DRAIN_PER_S.join('/')} energy/s)
 - **Interact / Salvage / Sample:** [E] or [Enter], or [Space] when next to an object
+- **Scout Drone:** [X] / DRONE (once unlocked at the ship)
 - **Sonar Ping:** [Q], or [Space] in open terrain / SCAN
 - **Pet NOVA:** [P] within ${GAME_CONSTANTS.PET.RANGE_PX} px / tap NOVA (+${Math.round((GAME_CONSTANTS.PET.SPEED_MULT - 1) * 100)}% speed for ${GAME_CONSTANTS.PET.DURATION_S} s)
 - **Map & Codex:** [M] Tactical Map, [C] Mission Codex
@@ -487,6 +488,7 @@ Ship: the Ascendant-IV ascent vehicle (crashed). Core loop: explore -> Sonar-sca
 - Move: [W][A][S][D] or arrows / on-screen D-pad
 - Jetpack sprint: hold [Shift] / hold BOOST
 - Sonar ping: [Q], or [Space] in open terrain / tap SCAN
+- Scout Drone: [X] / tap DRONE (once unlocked at the ship)
 - Interact / salvage / sample: [E] or [Enter], and [Space] when next to an object / proximity action button
 - Pet NOVA: [P] when within ${GAME_CONSTANTS.PET.RANGE_PX} px (under 3 tiles) of NOVA / tap NOVA
 - Tactical map: [M] or click the minimap
@@ -515,10 +517,23 @@ Earn RP:
 - Valles Marineris Depth Sounder: +${GAME_CONSTANTS.RP.DEPTH_SOUNDER} RP, once
 - 3-star mini-game performance: +${GAME_CONSTANTS.RP.BONUS_3_STAR} RP, once per wreck
 - Moon prequel carry-over: min(${GAME_CONSTANTS.RP.MOON_CARRYOVER_CAP}, relics + 1 if orange soil found), once when starting Mars
-Spend RP at the crashed ship (costs L1 / L2, optional):
+Spend RP at the crashed ship (costs per level, optional):
 - Jetpack: ${GAME_CONSTANTS.UPGRADE_COST.jetpack[0]} / ${GAME_CONSTANTS.UPGRADE_COST.jetpack[1]} RP
 - Scan: ${GAME_CONSTANTS.UPGRADE_COST.scan[0]} / ${GAME_CONSTANTS.UPGRADE_COST.scan[1]} RP
 - Minimap: ${GAME_CONSTANTS.UPGRADE_COST.minimap[0]} / ${GAME_CONSTANTS.UPGRADE_COST.minimap[1]} RP
+- Suit lines (Storm Resist 5/10/18, UV Headlamp 5/10/17, Cold Resist 5/10/17 RP)
+- Scout Drone unlock (6 RP) + Range (5/11/18 RP) + Battery (5/11/18 RP)
+- Rock Analyser unlock (8 RP; enables spending RP in Codex to assay samples & minor finds)
+
+# Mystery Signal & Audio Log Trail (FICTIONAL framing + REAL orbital radio)
+- Real NASA/ESA Mars orbiters relay UHF packets near 401.5 MHz via the Electra radio standard; NOVA tracks a faint fictional homing signal on that band across the Mars chapter.
+- Each salvaged wreck upgrades receiver clarity; at 6/8 wrecks it locks bearing and distance to the optional Ares-IV Precursor Homing Beacon (+6 RP, does not block launch).
+- Each of the 8 salvaged wrecks unlocks a fictional audio log ending with a trail hint toward nearby wrecks, biomes, story spots, or the 401.5 MHz signal.
+
+# Drivable Mars LRV Rover (Unlocked via eq_lrv_buggy wreck)
+- Completing the Apollo LRV wreck unlocks a drivable Mars buggy near the wreck; board or exit with [R] (or the mobile Rover button).
+- Drives much faster than walking, drains battery while moving, and recharges solar cells only when parked in daylight. At 0% battery it stops cleanly so the player walks.
+- Terrain rule: cannot cross blocking props/water OR snow/cryo-ice plains because open wire-mesh lunar tires spin out on frosted ice crust (dismount to walk onto snow). Dust storms slow the rover too; ship/wreck shelter rules still apply.
 
 # The ${GAME_CONSTANTS.PARTS_REQUIRED} salvage wrecks (mission -> part -> biomes -> mini-game)
 ${renderMarsWrecksSection()}

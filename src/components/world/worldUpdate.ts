@@ -7,10 +7,30 @@ import { readMovementVector, type TouchDirectionalState } from '../../systems/us
 import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
 import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
-import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
+import type { PlacedEquipment, PlacedLandmark, PlacedMysterySite, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type { BiomeType } from '../../world/biomes';
 import type { QuestProgressEvent } from '../../data/quests';
+import { computeSignalStatus, type SignalStatusSnapshot } from './signal';
+import {
+  getColdResistanceProfile,
+  getStormSlowMultiplier,
+  getUpgradeLevel,
+} from '../../data/upgrades';
 import type { PlayerUpgrades } from '../../systems/saveManager';
+import {
+  buildDroneHudState,
+  stepScoutDrone,
+  type DroneHudState,
+  type ScoutDroneState,
+} from './drone';
+import {
+  MARS_ROVER_CONSTANTS,
+  buildRoverHudState,
+  findSafeDismountSpot,
+  stepMarsRover,
+  type MarsRoverState,
+  type RoverHudState,
+} from './rover';
 import {
   isIlluminatedByBeam,
   type ActiveSupplyDrop,
@@ -42,6 +62,13 @@ export interface WorldUpdateParams {
   heldKeysRef: React.MutableRefObject<Set<string>>;
   touchStateRef: React.MutableRefObject<TouchDirectionalState>;
   upgradesRef: React.MutableRefObject<PlayerUpgrades>;
+  droneRef: React.MutableRefObject<ScoutDroneState>;
+  lastDroneHudRef: React.MutableRefObject<string>;
+  setDroneHud: (v: DroneHudState) => void;
+  roverRef: React.MutableRefObject<MarsRoverState>;
+  lastRoverHudRef: React.MutableRefObject<string>;
+  setRoverHud: (v: RoverHudState) => void;
+  roverSnowHintShownRef: React.MutableRefObject<boolean>;
   sprintEnergyRef: React.MutableRefObject<number>;
   isSprintingRef: React.MutableRefObject<boolean>;
   boostSoundCooldownRef: React.MutableRefObject<number>;
@@ -52,6 +79,13 @@ export interface WorldUpdateParams {
   isNearSupplyDropRef: React.MutableRefObject<boolean>;
   lastSupplyHudSecRef: React.MutableRefObject<number>;
   lastSupplyBoostSecRef: React.MutableRefObject<number>;
+  mysterySiteRef: React.MutableRefObject<PlacedMysterySite | null>;
+  mysterySiteDiscoveredRef: React.MutableRefObject<boolean>;
+  isNearMysterySiteRef: React.MutableRefObject<boolean>;
+  lastSignalHudKeyRef: React.MutableRefObject<string>;
+  setIsNearMysterySite: (v: boolean) => void;
+  setSignalHud: (v: SignalStatusSnapshot) => void;
+  triggerMysterySiteInteract: () => void;
   stormPhaseRef: React.MutableRefObject<DustStormPhase>;
   stormTimerRef: React.MutableRefObject<number>;
   stormIntensityRef: React.MutableRefObject<number>;
@@ -138,6 +172,7 @@ export interface WorldUpdateResult {
   camRenderX: number;
   camRenderY: number;
   nearestActive: PlacedEquipment | null;
+  droneRevealRadiusTiles: number;
 }
 
 export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
@@ -157,6 +192,13 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     heldKeysRef,
     touchStateRef,
     upgradesRef,
+    droneRef,
+    lastDroneHudRef,
+    setDroneHud,
+    roverRef,
+    lastRoverHudRef,
+    setRoverHud,
+    roverSnowHintShownRef,
     sprintEnergyRef,
     isSprintingRef,
     boostSoundCooldownRef,
@@ -167,6 +209,13 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isNearSupplyDropRef,
     lastSupplyHudSecRef,
     lastSupplyBoostSecRef,
+    mysterySiteRef,
+    mysterySiteDiscoveredRef,
+    isNearMysterySiteRef,
+    lastSignalHudKeyRef,
+    setIsNearMysterySite,
+    setSignalHud,
+    triggerMysterySiteInteract,
     stormPhaseRef,
     stormTimerRef,
     stormIntensityRef,
@@ -243,13 +292,44 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const isMobileDevice = isCoarseOrMobileDevice();
 
   // ==========================================
-  // 1. INPUT & PLAYER MOVEMENT
+  // 1. INPUT & PLAYER / SCOUT DRONE MOVEMENT
   // ==========================================
-  let inputX = 0;
-  let inputY = 0;
+  let rawInputX = 0;
+  let rawInputY = 0;
   if (!isPaused) {
-    ({ inputX, inputY } = readMovementVector(heldKeysRef.current, touchStateRef.current));
+    ({ inputX: rawInputX, inputY: rawInputY } = readMovementVector(heldKeysRef.current, touchStateRef.current));
   }
+
+  const droneState = droneRef.current;
+  const droneStep = stepScoutDrone(droneState, {
+    dt,
+    playerX: player.x,
+    playerY: player.y,
+    inputX: rawInputX,
+    inputY: rawInputY,
+    isPaused,
+    upgrades: upgradesRef.current,
+  });
+  if (droneStep.justStartedReturn && !novaDialogueRef.current) {
+    setNovaBubble({
+      text: 'Scout drone battery low — returning automatically to suit dock.',
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.0;
+    generalBubbleCooldownRef.current = 10.0;
+  }
+  const isDroneFlying = droneState.phase === 'flying';
+  const nextDroneHud = buildDroneHudState(droneState, upgradesRef.current, player.x, player.y);
+  const hudKey = `${nextDroneHud.visible}|${nextDroneHud.phase}|${nextDroneHud.battery}|${nextDroneHud.timeLeftS}|${nextDroneHud.tetherDistTiles}`;
+  if (hudKey !== lastDroneHudRef.current) {
+    lastDroneHudRef.current = hudKey;
+    setDroneHud(nextDroneHud);
+  }
+
+  const roverState = roverRef.current;
+  const isDrivingRover = roverState.unlocked && roverState.isDriving && !isDroneFlying;
+  const inputX = isDroneFlying || isDrivingRover ? 0 : rawInputX;
+  const inputY = isDroneFlying || isDrivingRover ? 0 : rawInputY;
 
   const isMoving = inputX !== 0 || inputY !== 0;
   player.isMoving = isMoving;
@@ -269,16 +349,21 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.boost) && isMoving;
   let isSprinting = false;
 
+  const isNightNowForSprint =
+    solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+    solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+  const coldProfile = getColdResistanceProfile(getUpgradeLevel(upgradesRef.current, 'coldResist'));
+  const stormResistLvl = getUpgradeLevel(upgradesRef.current, 'stormResist');
+  const headlampLvl = getUpgradeLevel(upgradesRef.current, 'headlamp');
+  const stormSlowWhenExposed = getStormSlowMultiplier(stormResistLvl);
+  const stormPenaltyPct = Math.round((1 - stormSlowWhenExposed) * 100);
+
   if (wantsSprint && sprintEnergyRef.current > GAME_CONSTANTS.SPRINT.MIN_TO_START) {
     isSprinting = true;
-    const jetpackLvl =
-      typeof upgradesRef.current.jetpack === 'number'
-        ? upgradesRef.current.jetpack
-        : upgradesRef.current.jetpack
-          ? 1
-          : 0;
+    const jetpackLvl = getUpgradeLevel(upgradesRef.current, 'jetpack');
     const rawDrainRate = GAME_CONSTANTS.SPRINT.DRAIN_PER_S[jetpackLvl] ?? GAME_CONSTANTS.SPRINT.DRAIN_PER_S[0];
-    const drainRate = supplyBoostTimerRef.current > 0 ? rawDrainRate * 0.45 : rawDrainRate;
+    const nightColdMult = isNightNowForSprint ? coldProfile.nightSprintDrainMult : 1.0;
+    const drainRate = (supplyBoostTimerRef.current > 0 ? rawDrainRate * 0.45 : rawDrainRate) * nightColdMult;
     sprintEnergyRef.current = Math.max(0, sprintEnergyRef.current - dt * drainRate);
   } else {
     const regenRate = supplyBoostTimerRef.current > 0 ? 45 : GAME_CONSTANTS.SPRINT.REGEN_PER_S;
@@ -305,7 +390,10 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const moraleMult = moraleBoostTimerRef.current > 0 ? GAME_CONSTANTS.PET.SPEED_MULT : 1.0;
   const supplyMult = supplyBoostTimerRef.current > 0 ? GAME_CONSTANTS.SUPPLY_DROP.BOOST_SPEED_MULT : 1.0;
   const sprintMult = isSprinting ? GAME_CONSTANTS.SPRINT_MULT : 1.0;
-  const biomeMult = GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
+  const biomeMult =
+    biomeType === 'snow'
+      ? coldProfile.snowSpeedMult
+      : GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
 
   // Dust storm lifecycle & shelter detection
   let isSheltered = Math.hypot(player.x - ship.x, player.y - ship.y) <= GAME_CONSTANTS.DUST_STORM.SHIP_SHELTER_PX;
@@ -347,7 +435,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       const sec = Math.ceil(stormTimerRef.current);
       if (sec !== lastStormHudSecRef.current || prevSheltered !== isSheltered) {
         lastStormHudSecRef.current = sec;
-        setStormHud({ phase: 'active', timeLeftS: sec, isSheltered });
+        setStormHud({ phase: 'active', timeLeftS: sec, isSheltered, penaltyPct: stormPenaltyPct });
       }
       // Spawn wind-blown Martian dust streaks (capped cleanly & respects Reduce Motion)
       const reduceM = isReduceMotionEnabled();
@@ -380,7 +468,103 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
 
   const stormSlowMult =
-    stormPhaseRef.current === 'active' && !isSheltered ? GAME_CONSTANTS.DUST_STORM.SLOW_MULT : 1.0;
+    stormPhaseRef.current === 'active' && !isSheltered ? stormSlowWhenExposed : 1.0;
+
+  if (roverState.unlocked) {
+    const roverStep = stepMarsRover(roverState, {
+      dt,
+      time,
+      isPaused,
+      isLaunching,
+      showEnding,
+      isNight: isNightNowForSprint,
+      stormSlowMult,
+      inputX: isDroneFlying ? 0 : rawInputX,
+      inputY: isDroneFlying ? 0 : rawInputY,
+      collision,
+      world,
+    });
+
+    if (roverState.isDriving && !isDroneFlying) {
+      player.x = roverState.x;
+      player.y = roverState.y;
+      player.isMoving = false;
+      nova.x = roverState.x;
+      nova.y = roverState.y;
+      nova.isMoving = false;
+      nova.trail = [{ x: roverState.x, y: roverState.y, facing: player.facing }];
+      if (Math.abs(roverStep.headingX) > Math.abs(roverStep.headingY)) {
+        player.facing = roverStep.headingX >= 0 ? 'right' : 'left';
+      } else {
+        player.facing = roverStep.headingY >= 0 ? 'down' : 'up';
+      }
+      nova.facing = player.facing;
+
+      if (roverStep.emitTrack && biomeType !== 'water') {
+        footprintsRef.current.push({
+          x: roverState.x,
+          y: roverState.y,
+          angle: roverState.angle,
+          alpha: 0.52,
+          type: 'rover_track',
+          color: biomeType === 'desert' ? 'rgba(180, 83, 9, 0.36)' : 'rgba(124, 45, 18, 0.42)',
+          lifetime: 4.5,
+          maxLifetime: 4.5,
+        });
+      }
+
+      if (roverStep.emitDust) {
+        const rearX = roverState.x - roverStep.headingX * 8;
+        const rearY = roverState.y - roverStep.headingY * 8;
+        particlesRef.current.push({
+          x: rearX + (Math.random() - 0.5) * 6,
+          y: rearY + (Math.random() - 0.5) * 4,
+          vx: -roverStep.headingX * 18 + (Math.random() - 0.5) * 14,
+          vy: -roverStep.headingY * 18 + (Math.random() - 0.5) * 14 - 4,
+          alpha: 0.6,
+          size: 2.2 + Math.random() * 1.4,
+          color: biomeType === 'desert' ? 'rgba(217, 119, 6, 0.6)' : 'rgba(194, 65, 12, 0.6)',
+          life: 0,
+          maxLife: 0.35 + Math.random() * 0.2,
+          shape: 'circle',
+        });
+      }
+
+      if (roverStep.hitSnowEdge && !roverSnowHintShownRef.current) {
+        roverSnowHintShownRef.current = true;
+        setNovaBubble({
+          text: MARS_ROVER_CONSTANTS.SNOW_EXPLANATION,
+          mood: 'warning',
+        });
+        novaBubbleTimerRef.current = 5.5;
+        generalBubbleCooldownRef.current = 12.0;
+      }
+    } else if (roverStep.justDepleted) {
+      const safeExit = findSafeDismountSpot(roverState, collision);
+      player.x = safeExit.x;
+      player.y = safeExit.y;
+      player.isMoving = false;
+      nova.x = safeExit.x - 16;
+      nova.y = safeExit.y;
+      nova.trail = [{ x: nova.x, y: nova.y, facing: player.facing }];
+      sound.playMistake();
+      pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'rover_depleted' });
+      setNovaBubble({
+        text: 'Rover battery depleted! Walking on foot — leave the buggy parked in daylight to recharge.',
+        mood: 'warning',
+      });
+      novaBubbleTimerRef.current = 5.5;
+      generalBubbleCooldownRef.current = 12.0;
+    }
+  }
+
+  const nextRoverHud = buildRoverHudState(roverState, player.x, player.y, isNightNowForSprint);
+  const roverHudKey = `${nextRoverHud.unlocked}|${nextRoverHud.isDriving}|${nextRoverHud.isNearRover}|${nextRoverHud.batteryPct}|${nextRoverHud.isRecharging}|${nextRoverHud.isDepleted}|${nextRoverHud.speedKmh}|${nextRoverHud.blockedBySnow}`;
+  if (roverHudKey !== lastRoverHudRef.current) {
+    lastRoverHudRef.current = roverHudKey;
+    setRoverHud(nextRoverHud);
+  }
+
   const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult * stormSlowMult;
 
   if (isMoving && !isPaused) {
@@ -537,7 +721,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const FOLLOW_START_DIST = 28;
   const FOLLOW_STOP_DIST = 18;
 
-  if (!isPaused) {
+  if (!isPaused && !roverState.isDriving) {
     if (distToPlayer > 120) {
       nova.x = player.x - 20;
       nova.y = player.y;
@@ -868,7 +1052,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       for (let i = 0; i < list.length; i++) {
         const mf = list[i];
         if (collectedMinorSet.has(mf.id)) continue;
-        if (mf.nightOnly && (!isNightForFinds || !isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova))) {
+        if (mf.nightOnly && (!isNightForFinds || !isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova, headlampLvl))) {
           continue;
         }
         const dist = Math.hypot(player.x - mf.worldX, player.y - mf.worldY);
@@ -938,7 +1122,32 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
   isNearSupplyDropRef.current = nearSupplyDrop;
 
-  // [E] / Enter interaction trigger
+  // Mystery Signal Receiver Status & Proximity Check
+  const mysterySite = mysterySiteRef.current;
+  let nearMysterySite = false;
+  if (mysterySite) {
+    const dSite = Math.hypot(player.x - mysterySite.worldX, player.y - (mysterySite.worldY - 10));
+    nearMysterySite = !mysterySiteDiscoveredRef.current && dSite <= 42;
+    const nextSig = computeSignalStatus(
+      completedRef.current.length,
+      mysterySiteDiscoveredRef.current,
+      currentTileX,
+      currentTileY,
+      mysterySite.tileX,
+      mysterySite.tileY,
+    );
+    const sigKey = `${nextSig.tier}|${nextSig.strengthPct}|${nextSig.hudLabel}|${nextSig.discovered}`;
+    if (sigKey !== lastSignalHudKeyRef.current) {
+      lastSignalHudKeyRef.current = sigKey;
+      setSignalHud(nextSig);
+    }
+  }
+  if (isNearMysterySiteRef.current !== nearMysterySite) {
+    setIsNearMysterySite(nearMysterySite);
+  }
+  isNearMysterySiteRef.current = nearMysterySite;
+
+  // [E] / Enter interaction trigger (disabled while piloting scout drone so drone cannot collect items)
   const isInteract =
     heldKeysRef.current.has('KeyE') ||
     heldKeysRef.current.has('Enter') ||
@@ -948,13 +1157,15 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     heldKeysRef.current.delete('Enter');
     touchStateRef.current.interact = false;
 
-    if (!isPaused) {
+    if (!isPaused && !isDroneFlying) {
       if (nearestActive) {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
         triggerShipInteract();
       } else if (nearSupplyDrop) {
         triggerSupplyDropCollect();
+      } else if (nearMysterySite) {
+        triggerMysterySiteInteract();
       } else if (nearestSample) {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {
@@ -968,13 +1179,15 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   // Space: interact if near object, otherwise sonar scan
   if (heldKeysRef.current.has('Space')) {
     heldKeysRef.current.delete('Space');
-    if (!isPaused) {
+    if (!isPaused && !isDroneFlying) {
       if (nearestActive) {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
         triggerShipInteract();
       } else if (nearSupplyDrop) {
         triggerSupplyDropCollect();
+      } else if (nearMysterySite) {
+        triggerMysterySiteInteract();
       } else if (nearestSample) {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {
@@ -1069,12 +1282,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
 
   // ==========================================
-  // 4. CAMERA (Nudge / Shake)
+  // 4. CAMERA (Nudge / Shake / Drone Follow)
   // ==========================================
-  let targetCamX = player.x;
-  let targetCamY = player.y;
+  let targetCamX = isDroneFlying ? droneState.x : player.x;
+  let targetCamY = isDroneFlying ? droneState.y : player.y;
 
-  const nearbyLandmark = reduceMotion
+  const nearbyLandmark = reduceMotion || isDroneFlying
     ? undefined
     : landmarksListRef.current.find((lm) => {
         const lmCenterY = lm.worldY - (lm.def.heightTiles * 16) / 2;
@@ -1110,11 +1323,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   );
 
   return {
-    currentTileX,
-    currentTileY,
-    biomeType,
+    currentTileX: Math.floor(player.x / 16),
+    currentTileY: Math.floor(player.y / 16),
+    biomeType: world.getTileBiome(Math.floor(player.x / 16), Math.floor(player.y / 16)),
     camRenderX,
     camRenderY,
     nearestActive,
+    droneRevealRadiusTiles: droneStep.profile.revealRadiusTiles,
   };
 }

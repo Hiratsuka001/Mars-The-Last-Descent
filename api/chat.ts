@@ -2,10 +2,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { buildNovaSystemPrompt } from '../src/data/novaKnowledge';
 import type { MarsGameContext, MoonGameContext, NovaGameContext } from '../src/data/novaContext';
 import { QUEST_DEFINITIONS } from '../src/data/quests';
+import {
+  ALL_MINOR_ANALYSIS_CATEGORIES,
+  ALL_SAMPLE_ANALYSIS_IDS,
+} from '../src/data/rockAnalysis';
 import { STORY_SPOT_DEFINITIONS } from '../src/data/storySpots';
 
 const KNOWN_QUEST_IDS: ReadonlySet<string> = new Set(Object.keys(QUEST_DEFINITIONS));
 const KNOWN_STORY_SPOT_KINDS: ReadonlySet<string> = new Set(Object.keys(STORY_SPOT_DEFINITIONS));
+const KNOWN_SAMPLE_IDS: ReadonlySet<string> = new Set(ALL_SAMPLE_ANALYSIS_IDS);
+const KNOWN_MINOR_CATEGORIES: ReadonlySet<string> = new Set<string>(ALL_MINOR_ANALYSIS_CATEGORIES);
 const DROP_DIRECTION_PATTERN = /^\d{1,4}m (N|NE|E|SE|S|SW|W|NW)$/;
 
 /** Keeps only IDs the game defines (deduplicated); undefined stays undefined. */
@@ -136,7 +142,19 @@ function isFiniteInRange(value: unknown, min: number, max: number): value is num
 }
 
 const VALID_BIOMES = new Set(['rocky', 'desert', 'snow', 'grassland']);
+const OPTIONAL_UPGRADE_KEYS = [
+  'stormResist',
+  'headlamp',
+  'coldResist',
+  'drone',
+  'droneRange',
+  'droneBattery',
+  'rockAnalyser',
+] as const;
+
+const ALL_CONTEXT_UPGRADE_KEYS = ['jetpack', 'scan', 'minimap', ...OPTIONAL_UPGRADE_KEYS] as const;
 const VALID_STORM_STATES = new Set(['clear', 'warning', 'active']);
+const VALID_SIGNAL_DIRS = new Set(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']);
 const MARS_CONTEXT_KEYS = [
   'location',
   'solNumber',
@@ -163,6 +181,15 @@ const MARS_CONTEXT_KEYS = [
   'completedQuestIds',
   'stormState',
   'isSheltered',
+  'analysedSampleIds',
+  'analysedMinorCategories',
+  'signalStrengthPct',
+  'signalDirection',
+  'signalDistanceTiles',
+  'mysterySiteDiscovered',
+  'roverUnlocked',
+  'isDrivingRover',
+  'roverBatteryPct',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -209,10 +236,13 @@ export function validateGameContext(
       typeof raw.canyonSounded !== 'boolean' ||
       !isFiniteInRange(raw.researchPoints, 0, 100_000) ||
       !isPlainObject(raw.upgrades) ||
-      hasDisallowedKeys(raw.upgrades, ['jetpack', 'scan', 'minimap']) ||
+      hasDisallowedKeys(raw.upgrades, ALL_CONTEXT_UPGRADE_KEYS) ||
       !isFiniteInRange(raw.upgrades.jetpack, 0, 10) ||
       !isFiniteInRange(raw.upgrades.scan, 0, 10) ||
       !isFiniteInRange(raw.upgrades.minimap, 0, 10) ||
+      OPTIONAL_UPGRADE_KEYS.some(
+        (k) => raw.upgrades && (raw.upgrades as Record<string, unknown>)[k] !== undefined && !isFiniteInRange((raw.upgrades as Record<string, unknown>)[k], 0, 10),
+      ) ||
       !isFiniteInRange(raw.sprintEnergy, 0, 1000) ||
       !isFiniteInRange(raw.sonarCooldownS, 0, 1000) ||
       !isFiniteInRange(raw.moraleBoostS, 0, 1000) ||
@@ -225,7 +255,16 @@ export function validateGameContext(
       (raw.activeQuestIds !== undefined && !isStringArray(raw.activeQuestIds, 4)) ||
       (raw.completedQuestIds !== undefined && !isStringArray(raw.completedQuestIds, 32)) ||
       (raw.stormState !== undefined && (typeof raw.stormState !== 'string' || !VALID_STORM_STATES.has(raw.stormState))) ||
-      (raw.isSheltered !== undefined && typeof raw.isSheltered !== 'boolean')
+      (raw.isSheltered !== undefined && typeof raw.isSheltered !== 'boolean') ||
+      (raw.analysedSampleIds !== undefined && !isStringArray(raw.analysedSampleIds, 16)) ||
+      (raw.analysedMinorCategories !== undefined && !isStringArray(raw.analysedMinorCategories, 16)) ||
+      (raw.signalStrengthPct !== undefined && !isFiniteInRange(raw.signalStrengthPct, 0, 100)) ||
+      (raw.signalDirection !== undefined && (typeof raw.signalDirection !== 'string' || !VALID_SIGNAL_DIRS.has(raw.signalDirection))) ||
+      (raw.signalDistanceTiles !== undefined && !isFiniteInRange(raw.signalDistanceTiles, 0, 500)) ||
+      (raw.mysterySiteDiscovered !== undefined && typeof raw.mysterySiteDiscovered !== 'boolean') ||
+      (raw.roverUnlocked !== undefined && typeof raw.roverUnlocked !== 'boolean') ||
+      (raw.isDrivingRover !== undefined && typeof raw.isDrivingRover !== 'boolean') ||
+      (raw.roverBatteryPct !== undefined && !isFiniteInRange(raw.roverBatteryPct, 0, 100))
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -246,6 +285,13 @@ export function validateGameContext(
         jetpack: Math.floor(raw.upgrades.jetpack),
         scan: Math.floor(raw.upgrades.scan),
         minimap: Math.floor(raw.upgrades.minimap),
+        ...(raw.upgrades.stormResist !== undefined ? { stormResist: Math.floor(raw.upgrades.stormResist as number) } : {}),
+        ...(raw.upgrades.headlamp !== undefined ? { headlamp: Math.floor(raw.upgrades.headlamp as number) } : {}),
+        ...(raw.upgrades.coldResist !== undefined ? { coldResist: Math.floor(raw.upgrades.coldResist as number) } : {}),
+        ...(raw.upgrades.drone !== undefined ? { drone: Math.floor(raw.upgrades.drone as number) } : {}),
+        ...(raw.upgrades.droneRange !== undefined ? { droneRange: Math.floor(raw.upgrades.droneRange as number) } : {}),
+        ...(raw.upgrades.droneBattery !== undefined ? { droneBattery: Math.floor(raw.upgrades.droneBattery as number) } : {}),
+        ...(raw.upgrades.rockAnalyser !== undefined ? { rockAnalyser: Math.floor(raw.upgrades.rockAnalyser as number) } : {}),
       },
       sprintEnergy: raw.sprintEnergy,
       sonarCooldownS: raw.sonarCooldownS,
@@ -263,6 +309,15 @@ export function validateGameContext(
       completedQuestIds: keepKnownIds(raw.completedQuestIds, KNOWN_QUEST_IDS),
       stormState: raw.stormState as MarsGameContext['stormState'],
       isSheltered: raw.isSheltered,
+      analysedSampleIds: keepKnownIds(raw.analysedSampleIds, KNOWN_SAMPLE_IDS),
+      analysedMinorCategories: keepKnownIds(raw.analysedMinorCategories, KNOWN_MINOR_CATEGORIES),
+      signalStrengthPct: raw.signalStrengthPct !== undefined ? Math.floor(raw.signalStrengthPct) : undefined,
+      signalDirection: raw.signalDirection as MarsGameContext['signalDirection'],
+      signalDistanceTiles: raw.signalDistanceTiles !== undefined ? Math.floor(raw.signalDistanceTiles) : undefined,
+      mysterySiteDiscovered: raw.mysterySiteDiscovered,
+      roverUnlocked: raw.roverUnlocked,
+      isDrivingRover: raw.isDrivingRover,
+      roverBatteryPct: raw.roverBatteryPct !== undefined ? Math.floor(raw.roverBatteryPct) : undefined,
     };
     return { ok: true, value: validMars };
   }

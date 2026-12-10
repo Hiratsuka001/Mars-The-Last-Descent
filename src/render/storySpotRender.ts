@@ -270,3 +270,89 @@ function drawPolygonPermafrost(c: CanvasRenderingContext2D, x: number, y: number
   c.fillRect(x + 9, y - 4, 2, 2);
   c.fillRect(x - 11, y - 4, 2, 2);
 }
+
+/**
+ * Renders the grounded Ares-IV Precursor Homing Beacon diorama on the Martian regolith.
+ */
+export function drawMysteryBeaconScene(
+  c: CanvasRenderingContext2D,
+  worldX: number,
+  worldY: number,
+  time: number,
+  isDiscovered: boolean,
+  reduceMotion: boolean,
+): void {
+  const x = Math.round(worldX);
+  const y = Math.round(worldY);
+  const pulse = reduceMotion ? 0.65 : (Math.sin(time * 0.007) + 1) * 0.5;
+
+  c.save();
+
+  // Retro-thruster scorched soil apron + protective parachute cover shroud
+  c.fillStyle = 'rgba(28, 10, 6, 0.55)';
+  c.beginPath();
+  c.ellipse(x, y - 2, 22, 9, 0, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = 'rgba(234, 88, 12, 0.7)';
+  c.fillRect(x - 20, y - 2, 6, 3);
+  c.fillStyle = '#f8fafc';
+  c.fillRect(x - 18, y + 1, 4, 2);
+
+  // Pulsing 401.5 MHz ground telemetry ring (or emerald decoded confirmation ring)
+  c.strokeStyle = isDiscovered
+    ? `rgba(52, 211, 153, ${0.3 + pulse * 0.35})`
+    : `rgba(192, 132, 252, ${0.35 + pulse * 0.45})`;
+  c.lineWidth = 1.2;
+  c.beginPath();
+  c.ellipse(x, y - 3, 18 + pulse * 5, 7.5 + pulse * 2, 0, 0, Math.PI * 2);
+  c.stroke();
+
+  // Deployed solar wing flaps (left & right)
+  c.fillStyle = '#1e3a8a';
+  c.strokeStyle = '#38bdf8';
+  c.lineWidth = 1;
+  c.fillRect(x - 17, y - 12, 10, 5);
+  c.strokeRect(x - 17, y - 12, 10, 5);
+  c.fillRect(x + 7, y - 12, 10, 5);
+  c.strokeRect(x + 7, y - 12, 10, 5);
+
+  // Three titanium landing legs + footpads
+  c.strokeStyle = '#94a3b8';
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.moveTo(x - 5, y - 10);
+  c.lineTo(x - 12, y - 2);
+  c.moveTo(x + 5, y - 10);
+  c.lineTo(x + 12, y - 2);
+  c.moveTo(x, y - 9);
+  c.lineTo(x, y + 1);
+  c.stroke();
+  c.fillStyle = '#cbd5e1';
+  c.fillRect(x - 14, y - 3, 4, 2);
+  c.fillRect(x + 10, y - 3, 4, 2);
+  c.fillRect(x - 2, y, 4, 2);
+
+  // Hexagonal Kapton gold thermal core & chassis
+  c.fillStyle = '#d97706';
+  c.fillRect(x - 7, y - 15, 14, 7);
+  c.fillStyle = '#fbbf24';
+  c.fillRect(x - 5, y - 14, 10, 5);
+  c.fillStyle = '#e2e8f0';
+  c.fillRect(x - 6, y - 17, 12, 3);
+
+  // Parabolic UHF telemetry dish & tall transceiver mast
+  c.fillStyle = '#64748b';
+  c.fillRect(x - 1, y - 28, 2, 11);
+  c.fillStyle = '#f1f5f9';
+  c.beginPath();
+  c.arc(x + 3, y - 21, 4.5, Math.PI * 0.7, Math.PI * 1.9);
+  c.fill();
+
+  // Flashing 401.5 MHz transponder LED atop mast
+  c.fillStyle = isDiscovered ? '#34d399' : pulse > 0.45 ? '#e879f9' : '#c084fc';
+  c.beginPath();
+  c.arc(x, y - 29, 2 + pulse * 1.2, 0, Math.PI * 2);
+  c.fill();
+
+  c.restore();
+}

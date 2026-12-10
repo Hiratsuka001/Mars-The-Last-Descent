@@ -62,6 +62,15 @@ export interface PlacedStorySpot {
   distanceFromSpawn: number;
 }
 
+export interface PlacedMysterySite {
+  id: string;
+  tileX: number;
+  tileY: number;
+  worldX: number;
+  worldY: number;
+  distanceFromSpawn: number;
+}
+
 // Distance rings for progressive placement
 interface RingTarget {
   id: string;
@@ -89,6 +98,7 @@ export class EquipmentPlacementSystem {
   private placedSamples: PlacedSample[] = [];
   private placedLandmarks: PlacedLandmark[] = [];
   private placedStorySpots: PlacedStorySpot[] = [];
+  private placedMysterySite: PlacedMysterySite | null = null;
   private reachableTiles: Set<number> = new Set();
   private isGenerated = false;
   private isSamplesGenerated = false;
@@ -598,6 +608,72 @@ export class EquipmentPlacementSystem {
       this.generateStorySpots();
     }
     return this.placedStorySpots;
+  }
+
+  /**
+   * Deterministically places the hidden Mystery Signal site beyond the outer wreck ring (reachable via BFS).
+   */
+  public generateMysterySite(): PlacedMysterySite {
+    if (this.placedMysterySite) return this.placedMysterySite;
+    if (!this.isGenerated) this.generate();
+    if (!this.isLandmarksGenerated) this.generateLandmarks();
+    if (!this.isSamplesGenerated) this.generateSamples();
+    if (!this.isStorySpotsGenerated) this.generateStorySpots();
+
+    const maxEquipDist = this.placedEquipment.reduce((mx, e) => Math.max(mx, e.distanceFromSpawn), 100);
+    const minDist = Math.max(126, maxEquipDist + 6);
+    const maxDist = minDist + 24;
+
+    const avoidCoords: [number, number, number][] = [
+      ...this.placedEquipment.map((e): [number, number, number] => [e.tileX, e.tileY, 14]),
+      ...this.placedLandmarks.map((lm): [number, number, number] => [lm.tileX, lm.tileY, 12]),
+      ...this.placedSamples.map((s): [number, number, number] => [s.tileX, s.tileY, 8]),
+      ...this.placedStorySpots.map((ss): [number, number, number] => [ss.tileX, ss.tileY, 8]),
+    ];
+
+    const rng = new SeededRNG(typeof this.seed === 'number' ? this.seed + 77777 : `${this.seed}_mystery_site`);
+    let chosen: { x: number; y: number } | null = null;
+
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const angle = rng.next() * Math.PI * 2;
+      const dist = minDist + rng.next() * (maxDist - minDist);
+      const tx = Math.round(this.spawnTileX + Math.cos(angle) * dist);
+      const ty = Math.round(this.spawnTileY + Math.sin(angle) * dist);
+      if (!this.reachableTiles.has(this.encodeCoord(tx, ty))) continue;
+      if (this.world.getTileBiome(tx, ty) === 'water') continue;
+      if (avoidCoords.some(([ax, ay, minD]) => Math.hypot(tx - ax, ty - ay) < minD)) continue;
+      chosen = { x: tx, y: ty };
+      break;
+    }
+
+    if (!chosen) {
+      let bestScore = -1;
+      for (const encoded of this.reachableTiles) {
+        const { x, y } = this.decodeCoord(encoded);
+        const d = Math.hypot(x - this.spawnTileX, y - this.spawnTileY);
+        if (d < minDist || d > maxDist + 20) continue;
+        if (this.world.getTileBiome(x, y) === 'water') continue;
+        if (avoidCoords.some(([ax, ay, minD]) => Math.hypot(x - ax, tyDist(y) - ay) < Math.min(minD, 8))) continue;
+        const score = 100 - Math.abs(d - (minDist + 10));
+        if (score > bestScore) {
+          bestScore = score;
+          chosen = { x, y };
+        }
+      }
+      function tyDist(v: number) { return v; }
+    }
+
+    const finalTile = chosen ?? { x: this.spawnTileX + minDist, y: this.spawnTileY };
+    this.clearPropsAround(finalTile.x, finalTile.y, 2);
+    this.placedMysterySite = {
+      id: 'ares4_precursor_beacon',
+      tileX: finalTile.x,
+      tileY: finalTile.y,
+      worldX: finalTile.x * TILE_SIZE + TILE_SIZE / 2,
+      worldY: finalTile.y * TILE_SIZE + TILE_SIZE,
+      distanceFromSpawn: Math.round(Math.hypot(finalTile.x - this.spawnTileX, finalTile.y - this.spawnTileY)),
+    };
+    return this.placedMysterySite;
   }
 }
 
