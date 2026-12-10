@@ -4,7 +4,8 @@ import { pushNovaEvent } from '../../data/novaContext';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { readMovementVector, scaleAnalogMovement, type TouchDirectionalState } from '../../systems/useDirectionalInput';
-import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
+import { computeSmoothedCamera, frameLerpFactor, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
+import { novaFollowSpeed } from '../../render/companionFollow';
 import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
 import type { PlacedEquipment, PlacedLandmark, PlacedMysterySite, PlacedSample, PlacedStorySpot } from '../../world/placement';
@@ -52,6 +53,8 @@ export interface WorldUpdateParams {
   player: WorldPlayerState;
   nova: WorldNovaState;
   camera: { x: number; y: number };
+  /** Screen pixels per world pixel, used to snap the camera to whole screen pixels. */
+  cameraScale?: number;
   ship: WorldShipPosition;
   world: WorldChunkManager;
   collision: CollisionSystem;
@@ -171,6 +174,9 @@ export interface WorldUpdateResult {
   biomeType: string;
   camRenderX: number;
   camRenderY: number;
+  /** Unrounded camera position (with shake). Moving sprites snap against this. */
+  camRawX: number;
+  camRawY: number;
   nearestActive: PlacedEquipment | null;
   droneRevealRadiusTiles: number;
 }
@@ -182,6 +188,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     player,
     nova,
     camera,
+    cameraScale = 1,
     ship,
     world,
     collision,
@@ -740,7 +747,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       const tDist = Math.hypot(tdx, tdy);
 
       if (tDist > 0.5) {
-        const followSpeed = distToPlayer > 50 ? 95 : 78;
+        const playerSpeed = isMoving && !isPaused ? baseSpeed : 0;
+        const followSpeed = novaFollowSpeed(distToPlayer, playerSpeed);
         const step = Math.min(tDist, followSpeed * dt);
         nova.x += (tdx / tDist) * step;
         nova.y += (tdy / tDist) * step;
@@ -763,7 +771,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
           }
         }
 
-        nova.walkFrame += dt * 6.5;
+        // Leg cycle keeps pace with how far the cat actually moved this frame.
+        nova.walkFrame += (step / 78) * 6.5;
 
         if (Math.random() < 0.22 && biomeType !== 'water') {
           const fpColor =
@@ -1313,13 +1322,14 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     shakeOffsetY = (Math.random() - 0.5) * 2 * currentMag;
   }
 
-  const { camRenderX, camRenderY } = computeSmoothedCamera(
+  const { camRenderX, camRenderY, camRawX, camRawY } = computeSmoothedCamera(
     camera,
     targetCamX,
     targetCamY,
-    reduceMotion ? 1 : 0.15,
+    reduceMotion ? 1 : frameLerpFactor(0.15, dt),
     shakeOffsetX,
     shakeOffsetY,
+    cameraScale,
   );
 
   return {
@@ -1328,6 +1338,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     biomeType: world.getTileBiome(Math.floor(player.x / 16), Math.floor(player.y / 16)),
     camRenderX,
     camRenderY,
+    camRawX,
+    camRawY,
     nearestActive,
     droneRevealRadiusTiles: droneStep.profile.revealRadiusTiles,
   };

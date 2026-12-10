@@ -3037,6 +3037,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         player: playerRef.current,
         nova: novaRef.current,
         camera: cameraRef.current,
+        cameraScale: CAMERA_SCALE,
         ship: shipPosRef.current,
         world: worldRef.current,
         collision: collisionRef.current,

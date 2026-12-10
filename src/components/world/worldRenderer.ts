@@ -11,7 +11,7 @@ import {
   MinimapRenderer,
   REVEAL_RADIUS_TILES,
 } from '../../render/minimap';
-import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers';
+import { drawEllipseShadow, drawLabelBox, snapToCamera } from '../../render/sceneRenderHelpers';
 import { drawMarsRover } from '../../render/roverRender';
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { getHeadlampProfile, getUpgradeLevel } from '../../data/upgrades';
@@ -152,14 +152,19 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     setDebugInfo,
   } = params;
 
-  const { currentTileX, currentTileY, biomeType, camRenderX, camRenderY, nearestActive } = update;
+  const { currentTileX, currentTileY, biomeType, camRenderX, camRenderY, camRawX, camRawY, nearestActive } = update;
+  // Moving characters are placed relative to the unrounded camera, so their
+  // on-screen offset from the camera is rounded once and doesn't flicker.
+  const snapX = (x: number) => snapToCamera(x, camRawX, camRenderX, cameraScale);
+  const snapY = (y: number) => snapToCamera(y, camRawY, camRenderY, cameraScale);
 
   ctx.save();
   ctx.fillStyle = '#060a12';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const viewCenterW = canvas.width / 2;
-  const viewCenterH = canvas.height / 2;
+  // Whole pixels, so an odd canvas size doesn't put every tile on a half pixel.
+  const viewCenterW = Math.floor(canvas.width / 2);
+  const viewCenterH = Math.floor(canvas.height / 2);
 
   ctx.translate(viewCenterW, viewCenterH);
   ctx.scale(cameraScale, cameraScale);
@@ -698,8 +703,10 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         const spriteKey = nova.isMoving ? `nova_walk_${nova.facing}_${frameIdx}` : `nova_idle_${nova.facing}`;
         debugSpritesRef.current.novaSprite = spriteKey;
 
-        drawEllipseShadow(c, Math.round(nova.x), Math.round(nova.y), 7, 3, 0.32);
-        atlas.drawSprite(c, spriteKey, Math.round(nova.x - 13), Math.round(nova.y - 24), 26, 26);
+        const nx = snapX(nova.x);
+        const ny = snapY(nova.y);
+        drawEllipseShadow(c, nx, ny, 7, 3, 0.32);
+        atlas.drawSprite(c, spriteKey, nx - 13, ny - 24, 26, 26);
       },
     });
 
@@ -711,8 +718,10 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         const spriteKey = player.isMoving ? `player_walk_${player.facing}_${frameIdx}` : `player_idle_${player.facing}`;
         debugSpritesRef.current.playerSprite = spriteKey;
 
-        drawEllipseShadow(c, Math.round(player.x), Math.round(player.y), 8, 3.5, 0.35);
-        atlas.drawSprite(c, spriteKey, Math.round(player.x - 10), Math.round(player.y - 27), 20, 28);
+        const px = snapX(player.x);
+        const py = snapY(player.y);
+        drawEllipseShadow(c, px, py, 8, 3.5, 0.35);
+        atlas.drawSprite(c, spriteKey, px - 10, py - 27, 20, 28);
       },
     });
   } else {
@@ -1491,7 +1500,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
 
   // Update Nova speech bubble position smoothly
   if (novaBubbleElementRef.current) {
-    const nx = viewCenterW + (nova.x - camRenderX) * cameraScale;
+    const nx = viewCenterW + (snapX(nova.x) - camRenderX) * cameraScale;
     const ny = viewCenterH + (nova.y - 24 - camRenderY) * cameraScale;
     novaBubbleElementRef.current.style.transform = `translate3d(${Math.round(nx)}px, ${Math.round(ny)}px, 0)`;
   }

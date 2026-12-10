@@ -2,7 +2,7 @@ import type React from 'react';
 import { GAME_CONSTANTS } from '../../data/gameFacts';
 import type { MoonMapData } from '../../data/moonMap';
 import { atlas } from '../../render/atlas';
-import { drawEllipseShadow } from '../../render/sceneRenderHelpers';
+import { drawEllipseShadow, snapToCamera, snapToScreenPixel } from '../../render/sceneRenderHelpers';
 import type {
   DustParticle,
   FlyingGolfBallState,
@@ -155,7 +155,16 @@ export function renderMoonFrame(params: MoonRenderParams): void {
     shakeOffsetY = (Math.random() - 0.5) * cameraShakeRef.current;
   }
   ctx.scale(MOON_CAMERA_ZOOM, MOON_CAMERA_ZOOM);
-  ctx.translate(-Math.round(viewLeft + shakeOffsetX), -Math.round(viewTop + shakeOffsetY));
+  // Snap the view to whole screen pixels (not whole world pixels) and place the
+  // player and NOVA against the unrounded view, so their offset from the camera
+  // is rounded once and doesn't flicker while the camera follows.
+  const rawLeft = viewLeft + shakeOffsetX;
+  const rawTop = viewTop + shakeOffsetY;
+  const renderLeft = snapToScreenPixel(rawLeft, MOON_CAMERA_ZOOM);
+  const renderTop = snapToScreenPixel(rawTop, MOON_CAMERA_ZOOM);
+  const snapX = (x: number) => snapToCamera(x, rawLeft, renderLeft, MOON_CAMERA_ZOOM);
+  const snapY = (y: number) => snapToCamera(y, rawTop, renderTop, MOON_CAMERA_ZOOM);
+  ctx.translate(-renderLeft, -renderTop);
 
   // Seeded starfield
   for (const star of SEEDED_STARS) {
@@ -1124,8 +1133,8 @@ export function renderMoonFrame(params: MoonRenderParams): void {
     const hopProgress = Math.max(0, Math.min(1, 1 - hopTimerRef.current / HOP_AIRTIME));
     hopLift = Math.sin(hopProgress * Math.PI) * 20;
   }
-  const headX = isDriving ? rover.x + Math.cos(rover.angle) * 3 : player.x;
-  const headY = isDriving ? rover.y + Math.sin(rover.angle) * 3 - 4 : player.y - 18 - hopLift;
+  const headX = isDriving ? rover.x + Math.cos(rover.angle) * 3 : snapX(player.x);
+  const headY = isDriving ? rover.y + Math.sin(rover.angle) * 3 - 4 : snapY(player.y) - 18 - hopLift;
   const currentFlashlightAngle = isDriving ? rover.angle : flashlightAngleRef.current;
   const beamAngle = Math.PI * 0.35;
   const beamRange = 135;
@@ -1390,11 +1399,13 @@ export function renderMoonFrame(params: MoonRenderParams): void {
     const novaLift = nova.isHopping ? nova.hopLift : nova.floatOffset || 0;
     const novaShadowScale = Math.max(0.4, 1 - Math.abs(novaLift) / 18);
 
-    drawEllipseShadow(ctx, Math.round(nova.x), Math.round(nova.y), 7 * novaShadowScale, 3 * novaShadowScale, 0.35);
+    const nx = snapX(nova.x);
+    const ny = snapY(nova.y);
+    drawEllipseShadow(ctx, nx, ny, 7 * novaShadowScale, 3 * novaShadowScale, 0.35);
 
     if (nova.isPetting) {
       ctx.save();
-      ctx.translate(Math.round(nova.x), Math.round(nova.y - 12 - (nova.floatOffset || 0)));
+      ctx.translate(nx, ny - Math.round(12 + (nova.floatOffset || 0)));
       const rollAngle = Math.sin((2.2 - nova.petTimer) * 4.5) * 0.38;
       ctx.rotate(rollAngle);
       atlas.drawSprite(ctx, `nova_idle_${nova.facing}`, -13, -12, 26, 26);
@@ -1402,14 +1413,15 @@ export function renderMoonFrame(params: MoonRenderParams): void {
       ctx.fillRect(-2, -8, 4, 2);
       ctx.restore();
     } else {
-      atlas.drawSprite(ctx, novaSprite, Math.round(nova.x - 13), Math.round(nova.y - 24 - novaLift), 26, 26);
+      const liftY = Math.round(novaLift);
+      atlas.drawSprite(ctx, novaSprite, nx - 13, ny - 24 - liftY, 26, 26);
       ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.fillRect(Math.round(nova.x - 2), Math.round(nova.y - 20 - novaLift), 4, 2);
+      ctx.fillRect(nx - 2, ny - 20 - liftY, 4, 2);
 
       if (canPetNovaRef.current) {
         const heartFloat = Math.sin(time * 0.006) * 2;
-        const bubbleX = Math.round(nova.x);
-        const bubbleY = Math.round(nova.y - 28 - novaLift + heartFloat);
+        const bubbleX = nx;
+        const bubbleY = ny + Math.round(-28 - novaLift + heartFloat);
         ctx.save();
         ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
         ctx.beginPath();
@@ -1430,13 +1442,15 @@ export function renderMoonFrame(params: MoonRenderParams): void {
     const pFrame = player.isMoving ? Math.floor(player.walkFrame) % 4 : 0;
     const pSprite = player.isMoving ? `player_walk_${player.facing}_${pFrame}` : `player_idle_${player.facing}`;
     const shadowScale = isHoppingRef.current ? Math.max(0.4, 1 - hopLift / 30) : 1;
-    drawEllipseShadow(ctx, Math.round(player.x), Math.round(player.y), 8 * shadowScale, 3.5 * shadowScale, 0.4);
-    atlas.drawSprite(ctx, pSprite, Math.round(player.x - 10), Math.round(player.y - 27 - hopLift), 20, 28);
+    const px = snapX(player.x);
+    const py = snapY(player.y);
+    drawEllipseShadow(ctx, px, py, 8 * shadowScale, 3.5 * shadowScale, 0.4);
+    atlas.drawSprite(ctx, pSprite, px - 10, py - 27 - Math.round(hopLift), 20, 28);
 
     ctx.save();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(Math.round(headX), Math.round(headY), 1.5, 0, Math.PI * 2);
+    ctx.arc(headX, Math.round(headY * MOON_CAMERA_ZOOM) / MOON_CAMERA_ZOOM, 1.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }

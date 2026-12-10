@@ -24,6 +24,32 @@ export function drawEllipseShadow(
   ctx.fill();
 }
 
+/**
+ * Converts a per-frame lerp factor tuned for 60 FPS into the equivalent factor
+ * for a frame of length `dt` seconds, so camera easing feels the same at 30, 60
+ * or 120 Hz.
+ */
+export function frameLerpFactor(perFrameAt60: number, dt: number): number {
+  if (perFrameAt60 >= 1) return 1;
+  if (dt <= 0) return 0;
+  return 1 - Math.pow(1 - perFrameAt60, dt * 60);
+}
+
+/** Rounds a world coordinate to the nearest whole screen pixel at `scale`. */
+export function snapToScreenPixel(value: number, scale: number): number {
+  return Math.round(value * scale) / scale;
+}
+
+/**
+ * Places a moving object (the player, NOVA) so that its on-screen offset from
+ * the camera is rounded once, from the unrounded camera position. Rounding the
+ * object and the camera separately makes their difference flip between two
+ * values every few frames, which reads as jitter while the camera follows.
+ */
+export function snapToCamera(value: number, camRaw: number, camRender: number, scale: number): number {
+  return camRender + Math.round((value - camRaw) * scale) / scale;
+}
+
 export function computeSmoothedCamera(
   camera: { x: number; y: number },
   targetX: number,
@@ -31,12 +57,17 @@ export function computeSmoothedCamera(
   lerpFactor: number,
   shakeX = 0,
   shakeY = 0,
-): { camRenderX: number; camRenderY: number } {
+  scale = 1,
+): { camRenderX: number; camRenderY: number; camRawX: number; camRawY: number } {
   camera.x += (targetX - camera.x) * lerpFactor;
   camera.y += (targetY - camera.y) * lerpFactor;
+  const camRawX = camera.x + shakeX;
+  const camRawY = camera.y + shakeY;
   return {
-    camRenderX: Math.round(camera.x + shakeX),
-    camRenderY: Math.round(camera.y + shakeY),
+    camRenderX: snapToScreenPixel(camRawX, scale),
+    camRenderY: snapToScreenPixel(camRawY, scale),
+    camRawX,
+    camRawY,
   };
 }
 

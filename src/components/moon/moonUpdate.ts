@@ -10,6 +10,8 @@ import type {
 } from '../../data/moonMap';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
+import { frameLerpFactor } from '../../render/sceneRenderHelpers';
+import { novaFollowSpeed } from '../../render/companionFollow';
 import {
   readMovementVector,
   scaleAnalogMovement,
@@ -469,7 +471,7 @@ export function updateMoonFrame(params: MoonUpdateParams): void {
     setCurrentTile(`${currentTx},${currentTy}`);
   }
 
-  const camSmooth = isReduceMotionEnabled() ? 1 : 0.1;
+  const camSmooth = isReduceMotionEnabled() ? 1 : frameLerpFactor(0.1, dt);
   cameraRef.current.x += (player.x - cameraRef.current.x) * camSmooth;
   cameraRef.current.y += (player.y - cameraRef.current.y) * camSmooth;
 
@@ -546,7 +548,7 @@ export function updateMoonFrame(params: MoonUpdateParams): void {
         nova.pounceTarget = null;
         spawnHopLaunchDust(nova.x, nova.y);
       }
-    } else if (distToPlayer > 18) {
+    } else if (nova.isMoving ? distToPlayer > 18 : distToPlayer > 26) {
       nova.idleTimer = 0;
       nova.floatOffset = 0;
 
@@ -561,7 +563,9 @@ export function updateMoonFrame(params: MoonUpdateParams): void {
       const dy = target.y - nova.y;
       const d = Math.hypot(dx, dy);
       if (d > 3) {
-        const speedMult = nova.isHopping ? 1.4 : 1.05;
+        const playerSpeed = player.isMoving ? WALK_SPEED * (isHoppingRef.current ? HOP_SPEED_MULT : 1) : 0;
+        const novaSpeed = novaFollowSpeed(distToPlayer, playerSpeed) * (nova.isHopping ? 1.15 : 1);
+        const speedMult = novaSpeed / WALK_SPEED;
         nova.x += (dx / d) * WALK_SPEED * dt * speedMult;
         nova.y += (dy / d) * WALK_SPEED * dt * speedMult;
         nova.isMoving = true;
