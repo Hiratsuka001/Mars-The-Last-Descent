@@ -42,6 +42,11 @@ export interface SupplyDropHudState {
   timeLeftS: number;
 }
 
+export interface QuestToastData {
+  title: string;
+  rewardRp: number;
+}
+
 export interface MinorFindToastData {
   name: string;
   fact: string;

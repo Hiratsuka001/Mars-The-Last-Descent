@@ -78,9 +78,33 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(migrated.worldSave?.discoveredStorySpotIds).toEqual([]);
     expect(migrated.worldSave?.discoveredStorySpotKinds).toEqual([]);
     expect(migrated.worldSave?.supplyDropsClaimed).toBe(0);
+    expect(migrated.worldSave?.activeQuests).toEqual([]);
+    expect(migrated.worldSave?.completedQuestIds).toEqual([]);
     // Legacy worldSave without moonChapter marks moonChapter completed so existing Mars players aren't sent back
     expect(migrated.moonChapter?.completed).toBe(true);
     expect(hasSavedWorldRun()).toBe(true);
+  });
+
+  it('persists and sanitizes active quests and completed quest IDs', () => {
+    const payload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 42,
+        activeQuests: [
+          { id: 'q_minor_5', progress: 3 },
+          { id: 'unknown_quest', progress: 99 },
+          { id: 'q_meteorite_5', progress: 99 },
+        ],
+        completedQuestIds: ['q_pet_nova', 123],
+      },
+    });
+    const parsed = parseSavedProgressPayload(payload);
+    expect(parsed?.worldSave?.activeQuests).toEqual([
+      { id: 'q_minor_5', progress: 3 },
+      { id: 'q_meteorite_5', progress: 5 },
+    ]);
+    expect(parsed?.worldSave?.completedQuestIds).toEqual(['q_pet_nova']);
   });
 
   it('persists and sanitizes minor find fields cleanly', () => {

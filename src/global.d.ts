@@ -50,6 +50,7 @@ declare global {
     __teleportToStorySpot?: (indexOrKind?: number | string) => { success: boolean; id?: string; kind?: string; name?: string };
     __spawnSupplyDrop?: () => void;
     __teleportToSupplyDrop?: () => { success: boolean; id?: string; directionLabel?: string; distTiles?: number };
+    __getActiveQuests?: () => Array<{ id: string; progress: number }>;
     __getMinorFindsNearby?: () => MinorFindItem[];
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];

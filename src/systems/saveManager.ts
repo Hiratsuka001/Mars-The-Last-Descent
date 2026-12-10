@@ -6,6 +6,7 @@
 
 import { SerializedFogOfWar } from '../render/minimap';
 import { deriveLogIdsFromParts } from '../data/logs';
+import { QUEST_DEFINITIONS, type ActiveQuestState } from '../data/quests';
 
 export interface PlayerUpgrades {
   jetpack?: number; // 0, 1, 2
@@ -38,6 +39,8 @@ export interface WorldSaveData {
   discoveredStorySpotIds?: string[];
   discoveredStorySpotKinds?: string[];
   supplyDropsClaimed?: number;
+  activeQuests?: ActiveQuestState[];
+  completedQuestIds?: string[];
 }
 
 export interface MoonChapterData {
@@ -161,6 +164,20 @@ function sanitizeExploredFog(raw: unknown): SerializedFogOfWar | null {
   };
 }
 
+function sanitizeActiveQuests(raw: unknown): ActiveQuestState[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ActiveQuestState[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item) || typeof item.id !== 'string') continue;
+    const def = QUEST_DEFINITIONS[item.id];
+    if (!def) continue;
+    const progress = Math.max(0, Math.min(def.target, Math.floor(toFiniteNumber(item.progress, 0))));
+    out.push({ id: item.id, progress });
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
 /**
  * Migrate and validate WorldSaveData (v1/v2/v3) into a safe v3 shape.
  */
@@ -219,6 +236,8 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     discoveredStorySpotIds: toStringArray(raw.discoveredStorySpotIds),
     discoveredStorySpotKinds: toStringArray(raw.discoveredStorySpotKinds),
     supplyDropsClaimed: Math.max(0, Math.floor(toFiniteNumber(raw.supplyDropsClaimed, 0))),
+    activeQuests: sanitizeActiveQuests(raw.activeQuests),
+    completedQuestIds: toStringArray(raw.completedQuestIds),
   };
 }
 
@@ -354,6 +373,8 @@ export const saveWorldProgress = (worldData: Partial<WorldSaveData>, force = fal
     discoveredStorySpotIds: [],
     discoveredStorySpotKinds: [],
     supplyDropsClaimed: 0,
+    activeQuests: [],
+    completedQuestIds: [],
   };
 
   const updatedWorld: WorldSaveData = {

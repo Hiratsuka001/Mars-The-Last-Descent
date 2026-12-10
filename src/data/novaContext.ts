@@ -10,6 +10,7 @@ export type NovaEventType =
   | 'minor_find_collected'
   | 'story_spot_found'
   | 'supply_drop_reached'
+  | 'quest_completed'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -53,6 +54,8 @@ export interface MarsGameContext {
   discoveredStorySpotKinds?: string[];
   supplyDropsClaimed?: number;
   activeDropDirection?: string;
+  activeQuestIds?: string[];
+  completedQuestIds?: string[];
 }
 
 export interface MoonGameContext {
@@ -158,6 +161,8 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} story spot${suffix}`;
     case 'supply_drop_reached':
       return `- ${timePrefix} supply drop${suffix}`;
+    case 'quest_completed':
+      return `- ${timePrefix} quest completed${suffix}`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -243,6 +248,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `minor_finds: ${ctx.minorFindsCount ?? 0} collected`,
     `story_spots: ${(ctx.discoveredStorySpotKinds ?? []).length}/8 cataloged`,
     `supply_drops: ${ctx.supplyDropsClaimed ?? 0} claimed${ctx.activeDropDirection ? ` (active beacon ${ctx.activeDropDirection})` : ''}`,
+    `side_quests: ${(ctx.completedQuestIds ?? []).length} done; active = ${(ctx.activeQuestIds ?? []).join(', ') || 'none'}`,
     `landmarks: ${ctx.discoveredLandmarkIds.length}/${Object.keys(LANDMARK_DEFINITIONS).length} discovered = ${landmarkNames.length > 0 ? landmarkNames.join(', ') : 'none'}; depth_sounder_used: ${ctx.canyonSounded}`,
     `research_points: ${ctx.researchPoints}`,
     `upgrades: jetpack L${ctx.upgrades.jetpack}, scan L${ctx.upgrades.scan}, minimap L${ctx.upgrades.minimap}`,

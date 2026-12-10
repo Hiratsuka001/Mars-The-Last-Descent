@@ -8,6 +8,8 @@ import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/scen
 import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
+import type { BiomeType } from '../../world/biomes';
+import type { QuestProgressEvent } from '../../data/quests';
 import type { PlayerUpgrades } from '../../systems/saveManager';
 import type {
   ActiveSupplyDrop,
@@ -112,6 +114,7 @@ export interface WorldUpdateParams {
   triggerStorySpotDiscover: (spot: PlacedStorySpot) => void;
   triggerCanyonProbe: () => void;
   triggerSonarScan: () => void;
+  onQuestEvent: (ev: QuestProgressEvent) => void;
 }
 
 export interface WorldUpdateResult {
@@ -209,6 +212,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     triggerStorySpotDiscover,
     triggerCanyonProbe,
     triggerSonarScan,
+    onQuestEvent,
   } = params;
 
   const isMobileDevice = isCoarseOrMobileDevice();
@@ -589,6 +593,14 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   // One-line comment on entering a new biome
   if (!visitedBiomesRef.current.has(biomeType)) {
     visitedBiomesRef.current.add(biomeType);
+    if (biomeType !== 'water') {
+      const distinctLand = Array.from(visitedBiomesRef.current).filter((b) => b !== 'water').length;
+      onQuestEvent({
+        trigger: 'biome_visit',
+        biome: biomeType as BiomeType,
+        distinctBiomesCount: distinctLand,
+      });
+    }
     if (visitedBiomesRef.current.size > 1 && generalBubbleCooldownRef.current <= 0) {
       const biomeMsgs: Record<string, string> = {
         desert: 'Vast dunes detected. Sand might slow our stride.',
@@ -682,6 +694,10 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
 
         sound.playLandmarkDiscovery();
         triggerCameraShake(3.5, 0.28);
+        const isNightNow =
+          solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+          solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+        onQuestEvent({ trigger: 'landmark', isNight: isNightNow });
         triggerAutoSave(true);
         break;
       }

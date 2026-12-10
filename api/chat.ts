@@ -141,6 +141,8 @@ const MARS_CONTEXT_KEYS = [
   'discoveredStorySpotKinds',
   'supplyDropsClaimed',
   'activeDropDirection',
+  'activeQuestIds',
+  'completedQuestIds',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -199,7 +201,9 @@ export function validateGameContext(
       (raw.minorFindsCount !== undefined && !isFiniteInRange(raw.minorFindsCount, 0, 100_000)) ||
       (raw.discoveredStorySpotKinds !== undefined && !isStringArray(raw.discoveredStorySpotKinds, 16)) ||
       (raw.supplyDropsClaimed !== undefined && !isFiniteInRange(raw.supplyDropsClaimed, 0, 10_000)) ||
-      (raw.activeDropDirection !== undefined && !isSafeString(raw.activeDropDirection, 32))
+      (raw.activeDropDirection !== undefined && !isSafeString(raw.activeDropDirection, 32)) ||
+      (raw.activeQuestIds !== undefined && !isStringArray(raw.activeQuestIds, 4)) ||
+      (raw.completedQuestIds !== undefined && !isStringArray(raw.completedQuestIds, 32))
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -230,6 +234,8 @@ export function validateGameContext(
       discoveredStorySpotKinds: raw.discoveredStorySpotKinds !== undefined ? [...raw.discoveredStorySpotKinds] : undefined,
       supplyDropsClaimed: raw.supplyDropsClaimed !== undefined ? Math.floor(raw.supplyDropsClaimed) : undefined,
       activeDropDirection: raw.activeDropDirection,
+      activeQuestIds: raw.activeQuestIds !== undefined ? [...raw.activeQuestIds] : undefined,
+      completedQuestIds: raw.completedQuestIds !== undefined ? [...raw.completedQuestIds] : undefined,
     };
     return { ok: true, value: validMars };
   }

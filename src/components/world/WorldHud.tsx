@@ -1,9 +1,12 @@
 import React from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Flame,
   Gem,
+  ListChecks,
   Microscope,
   Moon,
   Radio,
@@ -11,13 +14,14 @@ import {
   Sun,
 } from 'lucide-react';
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
+import { QUEST_DEFINITIONS, type ActiveQuestState } from '../../data/quests';
 import { sound } from '../../systems/audio';
 import { isDebugMode } from '../../systems/debug';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
-import type { MinorFindToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
+import type { MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
   isLaunching: boolean;
@@ -41,6 +45,9 @@ export interface WorldHudProps {
   storySpotToast: StorySpotToastData | null;
   supplyDropHud: SupplyDropHudState | null;
   supplyBoostHudSec: number;
+  activeQuests: ActiveQuestState[];
+  completedQuestsCount: number;
+  questToast: QuestToastData | null;
   landmarkToast: { name: string; fact: string } | null;
   saveToast: string | null;
   novaBubble: { text: string; mood?: string } | null;
@@ -100,6 +107,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   storySpotToast,
   supplyDropHud,
   supplyBoostHudSec,
+  activeQuests,
+  completedQuestsCount,
+  questToast,
   landmarkToast,
   saveToast,
   novaBubble,
@@ -136,6 +146,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   onTouchDir,
   touchStateRef,
 }) => {
+  const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
+
   return (
     <>
       {/* Top HUD Strip */}
@@ -241,6 +253,72 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           >
             <Gem className="w-3 h-3 text-amber-400" />
             <span>{collectedMinorFindsCount}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Active NOVA Side-Quests Tracker */}
+      {!isLaunching && !showEnding && !isShipTerminalOpen && !(showDebug && isDebugMode) && activeQuests.length > 0 && (
+        <div
+          data-testid="quests-hud"
+          className="absolute sm:top-20 top-28 left-4 z-20 pointer-events-auto select-none max-w-[235px] sm:max-w-[270px]"
+        >
+          <div className="rounded-xl bg-slate-950/85 backdrop-blur-md border border-cyan-500/35 shadow-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setQuestsCollapsed((v) => !v)}
+              className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px] font-mono text-cyan-300 hover:bg-slate-900/60 cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider">
+                <ListChecks className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>NOVA Quests ({completedQuestsCount})</span>
+              </span>
+              {questsCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            </button>
+
+            {!questsCollapsed && (
+              <div className="px-2.5 pb-2 pt-0.5 space-y-1.5 border-t border-slate-800/70">
+                {activeQuests.map((aq) => {
+                  const def = QUEST_DEFINITIONS[aq.id];
+                  if (!def) return null;
+                  const pct = Math.min(100, Math.round((aq.progress / def.target) * 100));
+                  return (
+                    <div key={aq.id} data-testid={`quest-item-${aq.id}`} className="text-[10px] font-mono">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-100 font-semibold truncate">{def.description}</span>
+                        <span className="text-amber-300 font-bold shrink-0">
+                          {aq.progress}/{def.target} · +{def.rewardRp}RP
+                        </span>
+                      </div>
+                      <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden mt-0.5">
+                        <div
+                          className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Quest Completed Toast */}
+      {questToast && (
+        <div
+          data-testid="quest-toast"
+          className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-emerald-400 text-slate-100 shadow-[0_0_35px_rgba(16,185,129,0.5)] flex items-center gap-3 pointer-events-none select-none"
+        >
+          <div className="p-2 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 shrink-0">
+            <ListChecks className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div>
+            <div className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest font-bold">
+              NOVA QUEST COMPLETE · +{questToast.rewardRp} RP
+            </div>
+            <div className="text-xs sm:text-sm font-bold text-white">{questToast.title}</div>
           </div>
         </div>
       )}

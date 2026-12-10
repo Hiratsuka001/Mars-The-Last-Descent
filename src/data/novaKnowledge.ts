@@ -316,6 +316,7 @@ export function formatProgressAnswer(
 - **Parts Salvaged:** ${ctx.collectedPartIds.length}/${GAME_CONSTANTS.PARTS_REQUIRED}
 - **Remaining:** ${missingNames}
 - **Field Science:** ${ctx.collectedSampleIds.length}/${Object.keys(SCIENCE_SAMPLES).length} samples, ${ctx.minorFindsCount ?? 0} minor finds, ${(ctx.discoveredStorySpotKinds ?? []).length}/8 story spots, ${ctx.discoveredLandmarkIds.length}/${Object.keys(LANDMARK_DEFINITIONS).length} landmarks${ctx.canyonSounded ? ' (Depth Sounder done)' : ''}
+- **Side-Quests & Drops:** ${(ctx.completedQuestIds ?? []).length} quests completed (${(ctx.activeQuestIds ?? []).length} active), ${ctx.supplyDropsClaimed ?? 0} orbital supply drops claimed
 - **RP & Upgrades:** ${ctx.researchPoints} RP | Jetpack L${ctx.upgrades.jetpack}, Scan L${ctx.upgrades.scan}, Minimap L${ctx.upgrades.minimap}${affordable ? ` (${affordable.label} L${affordable.nextLevel} costs ${affordable.cost} RP)` : ''}
 - **Next:** ${computeNextStep(ctx)}`;
 }

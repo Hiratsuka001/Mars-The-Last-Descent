@@ -17,11 +17,19 @@ import type {
   StorySpotToastData,
   ActiveSupplyDrop,
   SupplyDropHudState,
+  QuestToastData,
 } from './world/worldTypes';
 export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem } from '../world/chunk';
 import { SeededRNG } from '../world/noise';
 import { MINOR_FIND_DEFS } from '../data/minorFinds';
+import {
+  applyQuestEvent,
+  fillActiveQuests,
+  type ActiveQuestState,
+  type QuestEligibilityContext,
+  type QuestProgressEvent,
+} from '../data/quests';
 import { PLAY_RADIUS_TILES, type PlacedStorySpot } from '../world/placement';
 import { CollisionSystem } from '../world/collision';
 import { EquipmentPlacementSystem, PlacedEquipment, PlacedSample, PlacedLandmark } from '../world/placement';
@@ -179,6 +187,14 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const supplyDropCounterRef = useRef<number>(0);
   const supplyDropsClaimedRef = useRef<number>(0);
   const triggerSpawnSupplyDropRef = useRef<() => void>(() => {});
+
+  // NOVA Side-Quests State (1-2 active quests at a time)
+  const [activeQuests, setActiveQuests] = useState<ActiveQuestState[]>([]);
+  const activeQuestsRef = useRef<ActiveQuestState[]>([]);
+  const [completedQuestIds, setCompletedQuestIds] = useState<string[]>([]);
+  const completedQuestIdsRef = useRef<string[]>([]);
+  const [questToast, setQuestToast] = useState<QuestToastData | null>(null);
+  const questToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // NOVA Sonar Ping & Compass Navigation State
   const [sonarCooldown, setSonarCooldown] = useState<number>(0);
@@ -478,6 +494,26 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setDiscoveredStorySpotKinds(loadedSpotKinds);
       discoveredStorySpotKindsRef.current = loadedSpotKinds;
       supplyDropsClaimedRef.current = typeof worldSave.supplyDropsClaimed === 'number' ? worldSave.supplyDropsClaimed : 0;
+      const loadedActiveQuests = Array.isArray(worldSave.activeQuests) ? worldSave.activeQuests : [];
+      const loadedCompletedQuests = Array.isArray(worldSave.completedQuestIds) ? worldSave.completedQuestIds : [];
+      const eligCtx: QuestEligibilityContext = {
+        completedQuestIds: loadedCompletedQuests,
+        activeQuestIds: loadedActiveQuests.map((q) => q.id),
+        remainingLandmarksCount: Math.max(0, landmarksListRef.current.length - (worldSave.discoveredLandmarkIds || []).length),
+        remainingStorySpotsCount: Math.max(0, storySpotsListRef.current.length - loadedSpotIds.length),
+        remainingSnowSamplesCount: samplesListRef.current.filter(
+          (s) => !(worldSave.collectedSampleIds || []).includes(s.id) && worldRef.current.getTileBiome(s.tileX, s.tileY) === 'snow',
+        ).length,
+        remainingDesertSamplesCount: samplesListRef.current.filter(
+          (s) => !(worldSave.collectedSampleIds || []).includes(s.id) && worldRef.current.getTileBiome(s.tileX, s.tileY) === 'desert',
+        ).length,
+        visitedBiomesCount: 1,
+      };
+      const filledQuests = fillActiveQuests(loadedActiveQuests, eligCtx).active;
+      setActiveQuests(filledQuests);
+      activeQuestsRef.current = filledQuests;
+      setCompletedQuestIds(loadedCompletedQuests);
+      completedQuestIdsRef.current = loadedCompletedQuests;
       const loadedSounded = Array.isArray(worldSave.soundedLandmarkIds) ? worldSave.soundedLandmarkIds : [];
       setSoundedLandmarkIds(loadedSounded);
       soundedLandmarksRef.current = loadedSounded;
@@ -565,12 +601,31 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       playerRef.current.x = safeSpawn.x;
       playerRef.current.y = safeSpawn.y;
       fogRef.current.revealArea(safeSpawn.tileX, safeSpawn.tileY, REVEAL_RADIUS_TILES);
+      const freshQuests = fillActiveQuests([], {
+        completedQuestIds: [],
+        activeQuestIds: [],
+        remainingLandmarksCount: landmarksListRef.current.length,
+        remainingStorySpotsCount: storySpotsListRef.current.length,
+        remainingSnowSamplesCount: samplesListRef.current.filter(
+          (s) => worldRef.current.getTileBiome(s.tileX, s.tileY) === 'snow',
+        ).length,
+        remainingDesertSamplesCount: samplesListRef.current.filter(
+          (s) => worldRef.current.getTileBiome(s.tileX, s.tileY) === 'desert',
+        ).length,
+        visitedBiomesCount: 1,
+      }).active;
+      setActiveQuests(freshQuests);
+      activeQuestsRef.current = freshQuests;
+      setCompletedQuestIds([]);
+      completedQuestIdsRef.current = [];
       saveWorldProgress(
         {
           seed: config.seed,
           playerTileX: safeSpawn.tileX,
           playerTileY: safeSpawn.tileY,
           researchPoints: initialRp,
+          activeQuests: freshQuests,
+          completedQuestIds: [],
         },
         true
       );
@@ -666,6 +721,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getLandmarksList = () => landmarksListRef.current;
     window.__getStorySpotsList = () => storySpotsListRef.current;
     window.__spawnSupplyDrop = () => triggerSpawnSupplyDropRef.current();
+    window.__getActiveQuests = () => activeQuestsRef.current;
     window.__teleportToSupplyDrop = () => {
       const drop = activeSupplyDropRef.current;
       if (!drop) return { success: false };
@@ -1174,6 +1230,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getLandmarksList;
       delete window.__getStorySpotsList;
       delete window.__spawnSupplyDrop;
+      delete window.__getActiveQuests;
       delete window.__teleportToSupplyDrop;
       delete window.__teleportToStorySpot;
       delete window.__getMinorFindsNearby;
@@ -1279,6 +1336,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         discoveredStorySpotIds: discoveredStorySpotIdsRef.current,
         discoveredStorySpotKinds: discoveredStorySpotKindsRef.current,
         supplyDropsClaimed: supplyDropsClaimedRef.current,
+        activeQuests: activeQuestsRef.current,
+        completedQuestIds: completedQuestIdsRef.current,
         soundedLandmarkIds: soundedLandmarksRef.current,
         recoveredLogIds: recoveredLogIdsRef.current,
         solTime: solTimeRef.current,
@@ -1357,6 +1416,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setDiscoveredStorySpotKinds(loadedSpotKinds);
       discoveredStorySpotKindsRef.current = loadedSpotKinds;
       supplyDropsClaimedRef.current = typeof saved.supplyDropsClaimed === 'number' ? saved.supplyDropsClaimed : 0;
+      const loadedActiveQuests = Array.isArray(saved.activeQuests) ? saved.activeQuests : [];
+      const loadedCompletedQuests = Array.isArray(saved.completedQuestIds) ? saved.completedQuestIds : [];
+      setActiveQuests(loadedActiveQuests);
+      activeQuestsRef.current = loadedActiveQuests;
+      setCompletedQuestIds(loadedCompletedQuests);
+      completedQuestIdsRef.current = loadedCompletedQuests;
       const loadedLogs = Array.isArray(saved.recoveredLogIds)
         ? saved.recoveredLogIds
         : deriveLogIdsFromParts(saved.collectedPartIds || [], saved.completedEquipmentIds || []);
@@ -1429,6 +1494,23 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     nextSupplyDropTimerRef.current = GAME_CONSTANTS.SUPPLY_DROP.FIRST_DELAY_S;
     supplyDropCounterRef.current = 0;
     supplyDropsClaimedRef.current = 0;
+    const resetQuests = fillActiveQuests([], {
+      completedQuestIds: [],
+      activeQuestIds: [],
+      remainingLandmarksCount: landmarksListRef.current.length,
+      remainingStorySpotsCount: storySpotsListRef.current.length,
+      remainingSnowSamplesCount: samplesListRef.current.filter(
+        (s) => worldRef.current.getTileBiome(s.tileX, s.tileY) === 'snow',
+      ).length,
+      remainingDesertSamplesCount: samplesListRef.current.filter(
+        (s) => worldRef.current.getTileBiome(s.tileX, s.tileY) === 'desert',
+      ).length,
+      visitedBiomesCount: 1,
+    }).active;
+    setActiveQuests(resetQuests);
+    activeQuestsRef.current = resetQuests;
+    setCompletedQuestIds([]);
+    completedQuestIdsRef.current = [];
     setRecoveredLogIds([]);
     recoveredLogIdsRef.current = [];
     setResearchPoints(0);
@@ -1449,11 +1531,79 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setTimeout(() => setSaveToast(null), 2000);
   }, []);
 
+  // Process NOVA Side-Quest progress & auto-completion
+  const processQuestEvent = useCallback((ev: QuestProgressEvent) => {
+    const res = applyQuestEvent(activeQuestsRef.current, completedQuestIdsRef.current, ev);
+    let nextActive = res.active;
+    const nextCompleted = res.completedQuestIds;
+
+    const didChange =
+      res.justCompleted.length > 0 ||
+      nextActive.some((q, i) => activeQuestsRef.current[i]?.progress !== q.progress);
+
+    if (res.justCompleted.length > 0) {
+      const filled = fillActiveQuests(nextActive, {
+        completedQuestIds: nextCompleted,
+        activeQuestIds: nextActive.map((q) => q.id),
+        remainingLandmarksCount: Math.max(0, landmarksListRef.current.length - discoveredLandmarksRef.current.length),
+        remainingStorySpotsCount: Math.max(0, storySpotsListRef.current.length - discoveredStorySpotIdsRef.current.length),
+        remainingSnowSamplesCount: samplesListRef.current.filter(
+          (s) => !collectedSamplesRef.current.includes(s.id) && worldRef.current.getTileBiome(s.tileX, s.tileY) === 'snow',
+        ).length,
+        remainingDesertSamplesCount: samplesListRef.current.filter(
+          (s) => !collectedSamplesRef.current.includes(s.id) && worldRef.current.getTileBiome(s.tileX, s.tileY) === 'desert',
+        ).length,
+        visitedBiomesCount: Array.from(visitedBiomesRef.current).filter((b) => b !== 'water').length,
+      });
+      nextActive = filled.active;
+
+      if (res.rpAwarded > 0) {
+        const nextRP = researchPointsRef.current + res.rpAwarded;
+        researchPointsRef.current = nextRP;
+        setResearchPoints(nextRP);
+      }
+
+      sound.playSuccess();
+      const firstDone = res.justCompleted[0];
+      for (const doneQ of res.justCompleted) {
+        pushNovaEvent({
+          atPlaySeconds: playTimeRef.current,
+          type: 'quest_completed',
+          detail: `${doneQ.title} (+${doneQ.rewardRp} RP)`,
+        });
+      }
+
+      if (questToastTimeoutRef.current) {
+        clearTimeout(questToastTimeoutRef.current);
+      }
+      setQuestToast({ title: firstDone.title, rewardRp: res.rpAwarded });
+      questToastTimeoutRef.current = setTimeout(() => setQuestToast(null), 4000);
+
+      setNovaBubble({
+        text: firstDone.novaCompleteLine,
+        mood: 'celebrate',
+      });
+      novaBubbleTimerRef.current = 4.5;
+      generalBubbleCooldownRef.current = 12.0;
+    }
+
+    if (didChange) {
+      activeQuestsRef.current = nextActive;
+      setActiveQuests(nextActive);
+      completedQuestIdsRef.current = nextCompleted;
+      setCompletedQuestIds(nextCompleted);
+      if (res.justCompleted.length > 0) {
+        triggerAutoSave(true);
+      }
+    }
+  }, [triggerAutoSave]);
+
   // NOVA Sonar Radar Scan
   const triggerSonarScan = useCallback(() => {
     if (sonarCooldownRef.current > 0) return;
     sound.playSonarPing();
     pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'sonar_ping' });
+    processQuestEvent({ trigger: 'sonar' });
     sonarCooldownRef.current = GAME_CONSTANTS.SONAR.COOLDOWN_S;
     setSonarCooldown(GAME_CONSTANTS.SONAR.COOLDOWN_S);
     compassTimerRef.current = 5.5;
@@ -1496,6 +1646,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     sound.playNovaPurr();
     moraleBoostTimerRef.current = GAME_CONSTANTS.PET.DURATION_S;
     pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'pet_nova' });
+    processQuestEvent({ trigger: 'pet_nova' });
 
     // Spawn floating heart particles over NOVA
     for (let i = 0; i < 6; i++) {
@@ -1541,6 +1692,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       type: 'sample_collected',
       detail: `${sample.def.name} (+${earnedPoints} RP)`,
     });
+
+    const sampleBiome = worldRef.current.getTileBiome(sample.tileX, sample.tileY);
+    const isNightSample =
+      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+    processQuestEvent({ trigger: 'sample', biome: sampleBiome, isNight: isNightSample });
+    if (isNightSample) {
+      processQuestEvent({ trigger: 'night_collect', isNight: true });
+    }
 
     triggerAutoSave(true);
 
@@ -1599,6 +1759,14 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       detail: `${def.shortLabel} (${nextArray.length} total${awardedRp ? ', +1 RP' : ''})`,
     });
 
+    processQuestEvent({ trigger: 'minor_find', minorCategory: mf.category, isNight });
+    if (mf.category === 'backshell' || mf.category === 'instrument') {
+      processQuestEvent({ trigger: 'edl_find', minorCategory: mf.category, isNight });
+    }
+    if (isNight) {
+      processQuestEvent({ trigger: 'night_collect', isNight: true });
+    }
+
     triggerAutoSave(awardedRp);
 
     if (minorFindToastTimeoutRef.current) {
@@ -1652,6 +1820,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       type: 'story_spot_found',
       detail: `${spot.def.name}${isNewKind ? ' (+1 RP)' : ''}`,
     });
+
+    const isNightSpot =
+      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+    processQuestEvent({ trigger: 'story_spot', isNight: isNightSpot });
 
     if (storySpotToastTimeoutRef.current) {
       clearTimeout(storySpotToastTimeoutRef.current);
@@ -1811,6 +1984,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       type: 'supply_drop_reached',
       detail: `+${rpGain} RP & ${GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S}s Overcharge`,
     });
+    processQuestEvent({ trigger: 'supply_drop' });
 
     setPartToast({
       partName: `Supply Drop (+${rpGain} RP & Overcharge!)`,
@@ -2194,6 +2368,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       activeDropDirection: activeSupplyDropRef.current
         ? `${activeSupplyDropRef.current.distTiles}m ${activeSupplyDropRef.current.directionLabel}`
         : undefined,
+      activeQuestIds: activeQuestsRef.current.map((q) => q.id),
+      completedQuestIds: [...completedQuestIdsRef.current],
     };
   }, []);
 
@@ -2323,6 +2499,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         triggerStorySpotDiscover,
         triggerCanyonProbe,
         triggerSonarScan,
+        onQuestEvent: processQuestEvent,
       });
 
       renderWorldFrame({
@@ -2381,7 +2558,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave]);
+  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent]);
 
   const handleTouchInteract = useCallback(() => {
     if (nearbyEquipment) {
@@ -2429,6 +2606,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         storySpotToast={storySpotToast}
         supplyDropHud={supplyDropHud}
         supplyBoostHudSec={supplyBoostHudSec}
+        activeQuests={activeQuests}
+        completedQuestsCount={completedQuestIds.length}
+        questToast={questToast}
         landmarkToast={landmarkToast}
         saveToast={saveToast}
         novaBubble={novaBubble}
