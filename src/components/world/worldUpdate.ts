@@ -17,6 +17,12 @@ import {
 } from '../../data/upgrades';
 import type { PlayerUpgrades } from '../../systems/saveManager';
 import {
+  buildDroneHudState,
+  stepScoutDrone,
+  type DroneHudState,
+  type ScoutDroneState,
+} from './drone';
+import {
   isIlluminatedByBeam,
   type ActiveSupplyDrop,
   type DustStormHudState,
@@ -47,6 +53,9 @@ export interface WorldUpdateParams {
   heldKeysRef: React.MutableRefObject<Set<string>>;
   touchStateRef: React.MutableRefObject<TouchDirectionalState>;
   upgradesRef: React.MutableRefObject<PlayerUpgrades>;
+  droneRef: React.MutableRefObject<ScoutDroneState>;
+  lastDroneHudRef: React.MutableRefObject<string>;
+  setDroneHud: (v: DroneHudState) => void;
   sprintEnergyRef: React.MutableRefObject<number>;
   isSprintingRef: React.MutableRefObject<boolean>;
   boostSoundCooldownRef: React.MutableRefObject<number>;
@@ -143,6 +152,7 @@ export interface WorldUpdateResult {
   camRenderX: number;
   camRenderY: number;
   nearestActive: PlacedEquipment | null;
+  droneRevealRadiusTiles: number;
 }
 
 export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
@@ -162,6 +172,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     heldKeysRef,
     touchStateRef,
     upgradesRef,
+    droneRef,
+    lastDroneHudRef,
+    setDroneHud,
     sprintEnergyRef,
     isSprintingRef,
     boostSoundCooldownRef,
@@ -248,13 +261,42 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const isMobileDevice = isCoarseOrMobileDevice();
 
   // ==========================================
-  // 1. INPUT & PLAYER MOVEMENT
+  // 1. INPUT & PLAYER / SCOUT DRONE MOVEMENT
   // ==========================================
-  let inputX = 0;
-  let inputY = 0;
+  let rawInputX = 0;
+  let rawInputY = 0;
   if (!isPaused) {
-    ({ inputX, inputY } = readMovementVector(heldKeysRef.current, touchStateRef.current));
+    ({ inputX: rawInputX, inputY: rawInputY } = readMovementVector(heldKeysRef.current, touchStateRef.current));
   }
+
+  const droneState = droneRef.current;
+  const droneStep = stepScoutDrone(droneState, {
+    dt,
+    playerX: player.x,
+    playerY: player.y,
+    inputX: rawInputX,
+    inputY: rawInputY,
+    isPaused,
+    upgrades: upgradesRef.current,
+  });
+  if (droneStep.justStartedReturn && !novaDialogueRef.current) {
+    setNovaBubble({
+      text: 'Scout drone battery low — returning automatically to suit dock.',
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.0;
+    generalBubbleCooldownRef.current = 10.0;
+  }
+  const isDroneFlying = droneState.phase === 'flying';
+  const nextDroneHud = buildDroneHudState(droneState, upgradesRef.current, player.x, player.y);
+  const hudKey = `${nextDroneHud.visible}|${nextDroneHud.phase}|${nextDroneHud.battery}|${nextDroneHud.timeLeftS}|${nextDroneHud.tetherDistTiles}`;
+  if (hudKey !== lastDroneHudRef.current) {
+    lastDroneHudRef.current = hudKey;
+    setDroneHud(nextDroneHud);
+  }
+
+  const inputX = isDroneFlying ? 0 : rawInputX;
+  const inputY = isDroneFlying ? 0 : rawInputY;
 
   const isMoving = inputX !== 0 || inputY !== 0;
   player.isMoving = isMoving;
@@ -951,7 +993,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
   isNearSupplyDropRef.current = nearSupplyDrop;
 
-  // [E] / Enter interaction trigger
+  // [E] / Enter interaction trigger (disabled while piloting scout drone so drone cannot collect items)
   const isInteract =
     heldKeysRef.current.has('KeyE') ||
     heldKeysRef.current.has('Enter') ||
@@ -961,7 +1003,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     heldKeysRef.current.delete('Enter');
     touchStateRef.current.interact = false;
 
-    if (!isPaused) {
+    if (!isPaused && !isDroneFlying) {
       if (nearestActive) {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
@@ -981,7 +1023,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   // Space: interact if near object, otherwise sonar scan
   if (heldKeysRef.current.has('Space')) {
     heldKeysRef.current.delete('Space');
-    if (!isPaused) {
+    if (!isPaused && !isDroneFlying) {
       if (nearestActive) {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
@@ -1082,12 +1124,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
 
   // ==========================================
-  // 4. CAMERA (Nudge / Shake)
+  // 4. CAMERA (Nudge / Shake / Drone Follow)
   // ==========================================
-  let targetCamX = player.x;
-  let targetCamY = player.y;
+  let targetCamX = isDroneFlying ? droneState.x : player.x;
+  let targetCamY = isDroneFlying ? droneState.y : player.y;
 
-  const nearbyLandmark = reduceMotion
+  const nearbyLandmark = reduceMotion || isDroneFlying
     ? undefined
     : landmarksListRef.current.find((lm) => {
         const lmCenterY = lm.worldY - (lm.def.heightTiles * 16) / 2;
@@ -1129,5 +1171,6 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     camRenderX,
     camRenderY,
     nearestActive,
+    droneRevealRadiusTiles: droneStep.profile.revealRadiusTiles,
   };
 }

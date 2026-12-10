@@ -4,8 +4,20 @@
  */
 
 import { WorldChunkManager, TILE_SIZE } from '../world/chunk';
-import { PlacedEquipment, PlacedSample, PlacedLandmark } from '../world/placement';
+import { PlacedEquipment, PlacedSample, PlacedLandmark, PlacedStorySpot } from '../world/placement';
 import { BiomeType } from '../world/biomes';
+import type { DronePhase } from '../components/world/drone';
+
+export interface DroneMinimapContext {
+  x: number;
+  y: number;
+  phase: DronePhase;
+  revealRadiusTiles: number;
+  collectedMinorFindIds: Set<string>;
+  storySpots: PlacedStorySpot[];
+  discoveredStorySpotIds: string[];
+  isNight: boolean;
+}
 
 export const MINIMAP_VIEW_RADIUS = 36;   // Tiles visible in circular HUD radar
 export const OVERLAY_VIEW_RADIUS = 110;  // Tiles visible in full map overlay
@@ -279,7 +291,8 @@ export class MinimapRenderer {
     discoveredLandmarkIds?: string[],
     supplyDrop?: { tileX: number; tileY: number } | null,
     stormIntensity?: number,
-    reduceMotion?: boolean
+    reduceMotion?: boolean,
+    drone?: DroneMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -538,7 +551,42 @@ export class MinimapRenderer {
     targetCtx.fillRect(-1, -1, 2, 2);
     targetCtx.restore();
 
+    // 4a. Scout Drone Scanner Ring & Revealed Finds/Story Spots/Samples
+    if (drone && drone.phase !== 'docked') {
+      this.renderDroneOverlay(
+        targetCtx,
+        world,
+        playerTileX,
+        playerTileY,
+        center,
+        scale,
+        MINIMAP_VIEW_RADIUS,
+        time,
+        drone,
+        samples,
+        collectedSampleIds,
+        false,
+      );
+    }
+
     // 4b. Martian Dust Storm Radio Interference / Fuzz
+    if (drone && drone.phase !== 'docked') {
+      this.renderDroneOverlay(
+        targetCtx,
+        world,
+        playerTileX,
+        playerTileY,
+        center,
+        scale,
+        OVERLAY_VIEW_RADIUS,
+        time,
+        drone,
+        samples,
+        collectedSampleIds,
+        true,
+      );
+    }
+
     if (stormIntensity && stormIntensity > 0.05) {
       const fuzzAlpha = Math.min(0.68, stormIntensity * 0.65);
       targetCtx.fillStyle = `rgba(180, 83, 9, ${fuzzAlpha * 0.55})`;
@@ -680,7 +728,8 @@ export class MinimapRenderer {
     discoveredLandmarkIds?: string[],
     supplyDrop?: { tileX: number; tileY: number } | null,
     stormIntensity?: number,
-    reduceMotion?: boolean
+    reduceMotion?: boolean,
+    drone?: DroneMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -896,6 +945,23 @@ export class MinimapRenderer {
     targetCtx.fillRect(-1.5, -1.5, 3, 3);
     targetCtx.restore();
 
+    if (drone && drone.phase !== 'docked') {
+      this.renderDroneOverlay(
+        targetCtx,
+        world,
+        playerTileX,
+        playerTileY,
+        center,
+        scale,
+        OVERLAY_VIEW_RADIUS,
+        time,
+        drone,
+        samples,
+        collectedSampleIds,
+        true,
+      );
+    }
+
     if (stormIntensity && stormIntensity > 0.05) {
       const fuzzAlpha = Math.min(0.6, stormIntensity * 0.55);
       targetCtx.fillStyle = `rgba(180, 83, 9, ${fuzzAlpha * 0.5})`;
@@ -925,6 +991,147 @@ export class MinimapRenderer {
     targetCtx.textAlign = 'center';
     targetCtx.fillText('NORTH', center, 8);
 
+    targetCtx.restore();
+  }
+
+  /**
+   * Renders the active Scout Drone telemetry circle and highlights in-range samples,
+   * story spots, and minor finds on either HUD or full overlay radar.
+   */
+  private renderDroneOverlay(
+    targetCtx: CanvasRenderingContext2D,
+    world: WorldChunkManager,
+    playerTileX: number,
+    playerTileY: number,
+    center: number,
+    scale: number,
+    viewRadius: number,
+    time: number,
+    drone: DroneMinimapContext,
+    samples: PlacedSample[] | undefined,
+    collectedSampleIds: string[] | undefined,
+    isOverlay: boolean,
+  ): void {
+    const droneTileX = drone.x / TILE_SIZE;
+    const droneTileY = drone.y / TILE_SIZE;
+    const dxCenter = droneTileX - playerTileX;
+    const dyCenter = droneTileY - playerTileY;
+    const dmx = center + dxCenter * scale;
+    const dmy = center + dyCenter * scale;
+    const sweepR = drone.revealRadiusTiles * scale;
+    const rSq = drone.revealRadiusTiles * drone.revealRadiusTiles;
+    const pulse = (Math.sin(time * 0.01) + 1) * 0.5;
+
+    // Tether line & sensor sweep radius
+    targetCtx.save();
+    targetCtx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+    targetCtx.lineWidth = isOverlay ? 1.2 : 1;
+    targetCtx.setLineDash([3, 3]);
+    targetCtx.beginPath();
+    targetCtx.moveTo(center, center);
+    targetCtx.lineTo(dmx, dmy);
+    targetCtx.stroke();
+
+    targetCtx.strokeStyle = `rgba(34, 211, 238, ${0.45 + pulse * 0.35})`;
+    targetCtx.fillStyle = 'rgba(14, 165, 233, 0.08)';
+    targetCtx.beginPath();
+    targetCtx.arc(dmx, dmy, sweepR, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.stroke();
+    targetCtx.setLineDash([]);
+
+    if (drone.phase === 'flying') {
+      // Minor finds inside drone sensor radius (only already-generated/nearby chunks)
+      const minCx = Math.floor((droneTileX - drone.revealRadiusTiles) / 32);
+      const maxCx = Math.floor((droneTileX + drone.revealRadiusTiles) / 32);
+      const minCy = Math.floor((droneTileY - drone.revealRadiusTiles) / 32);
+      const maxCy = Math.floor((droneTileY + drone.revealRadiusTiles) / 32);
+      const pipSize = isOverlay ? 2.8 : 2;
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const ch = world.getChunk(cx, cy);
+          for (let i = 0; i < ch.minorFinds.length; i++) {
+            const mf = ch.minorFinds[i];
+            if (drone.collectedMinorFindIds.has(mf.id)) continue;
+            if (mf.nightOnly && !drone.isNight) continue;
+            const mdx = mf.tileX - droneTileX;
+            const mdy = mf.tileY - droneTileY;
+            if (mdx * mdx + mdy * mdy > rSq) continue;
+            const pdx = mf.tileX - playerTileX;
+            const pdy = mf.tileY - playerTileY;
+            if (Math.hypot(pdx, pdy) <= viewRadius - 2) {
+              targetCtx.fillStyle = mf.nightOnly ? '#93c5fd' : '#fde047';
+              targetCtx.fillRect(center + pdx * scale - pipSize / 2, center + pdy * scale - pipSize / 2, pipSize, pipSize);
+            }
+          }
+        }
+      }
+
+      // Story spots inside drone sensor radius
+      for (let i = 0; i < drone.storySpots.length; i++) {
+        const sp = drone.storySpots[i];
+        if (drone.discoveredStorySpotIds.includes(sp.id)) continue;
+        const sdx = sp.tileX - droneTileX;
+        const sdy = sp.tileY - droneTileY;
+        if (sdx * sdx + sdy * sdy > rSq) continue;
+        const pdx = sp.tileX - playerTileX;
+        const pdy = sp.tileY - playerTileY;
+        if (Math.hypot(pdx, pdy) <= viewRadius - 2) {
+          const sx = center + pdx * scale;
+          const sy = center + pdy * scale;
+          const r = isOverlay ? 4 : 2.8;
+          targetCtx.fillStyle = '#c084fc';
+          targetCtx.beginPath();
+          targetCtx.moveTo(sx, sy - r);
+          targetCtx.lineTo(sx + r, sy);
+          targetCtx.lineTo(sx, sy + r);
+          targetCtx.lineTo(sx - r, sy);
+          targetCtx.closePath();
+          targetCtx.fill();
+        }
+      }
+
+      // Science samples inside drone sensor radius
+      if (samples) {
+        for (let i = 0; i < samples.length; i++) {
+          const s = samples[i];
+          if (collectedSampleIds && collectedSampleIds.includes(s.id)) continue;
+          const sdx = s.tileX - droneTileX;
+          const sdy = s.tileY - droneTileY;
+          if (sdx * sdx + sdy * sdy > rSq) continue;
+          const pdx = s.tileX - playerTileX;
+          const pdy = s.tileY - playerTileY;
+          if (Math.hypot(pdx, pdy) <= viewRadius - 2) {
+            const sx = center + pdx * scale;
+            const sy = center + pdy * scale;
+            targetCtx.fillStyle = '#22d3ee';
+            targetCtx.beginPath();
+            targetCtx.arc(sx, sy, isOverlay ? 4.2 : 3, 0, Math.PI * 2);
+            targetCtx.fill();
+            targetCtx.fillStyle = '#ffffff';
+            targetCtx.fillRect(sx - 1, sy - 1, 2, 2);
+          }
+        }
+      }
+    }
+
+    // Drone marker icon
+    if (Math.hypot(dxCenter, dyCenter) <= viewRadius - 3) {
+      targetCtx.fillStyle = '#fbbf24';
+      targetCtx.strokeStyle = '#ecfeff';
+      targetCtx.lineWidth = 1;
+      const dr = isOverlay ? 4.5 : 3.2;
+      targetCtx.beginPath();
+      targetCtx.arc(dmx, dmy, dr, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.stroke();
+      if (isOverlay) {
+        targetCtx.fillStyle = '#bae6fd';
+        targetCtx.font = 'bold 9px monospace';
+        targetCtx.textAlign = 'center';
+        targetCtx.fillText('DRONE', dmx, dmy - 8);
+      }
+    }
     targetCtx.restore();
   }
 }

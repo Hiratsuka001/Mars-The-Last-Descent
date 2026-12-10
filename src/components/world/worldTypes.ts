@@ -19,7 +19,7 @@ export interface WorldSceneProps {
 }
 
 export interface RenderEntity {
-  type: 'prop' | 'player' | 'nova' | 'ship' | 'equipment' | 'sample' | 'landmark' | 'minorFind' | 'storySpot' | 'supplyDrop';
+  type: 'prop' | 'player' | 'nova' | 'ship' | 'equipment' | 'sample' | 'landmark' | 'minorFind' | 'storySpot' | 'supplyDrop' | 'drone';
   sortY: number;
   render: (ctx: CanvasRenderingContext2D) => void;
 }

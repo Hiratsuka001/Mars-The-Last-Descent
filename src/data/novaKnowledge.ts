@@ -217,6 +217,7 @@ In open-world exploration, periodic **Martian dust storms** sweep across the map
 - **Move:** [W][A][S][D] or Arrow Keys / on-screen D-pad
 - **Jetpack Sprint:** Hold [Shift] / BOOST (x${GAME_CONSTANTS.SPRINT_MULT} speed; drains ${GAME_CONSTANTS.SPRINT.DRAIN_PER_S.join('/')} energy/s)
 - **Interact / Salvage / Sample:** [E] or [Enter], or [Space] when next to an object
+- **Scout Drone:** [X] / DRONE (once unlocked at the ship)
 - **Sonar Ping:** [Q], or [Space] in open terrain / SCAN
 - **Pet NOVA:** [P] within ${GAME_CONSTANTS.PET.RANGE_PX} px / tap NOVA (+${Math.round((GAME_CONSTANTS.PET.SPEED_MULT - 1) * 100)}% speed for ${GAME_CONSTANTS.PET.DURATION_S} s)
 - **Map & Codex:** [M] Tactical Map, [C] Mission Codex
@@ -487,6 +488,7 @@ Ship: the Ascendant-IV ascent vehicle (crashed). Core loop: explore -> Sonar-sca
 - Move: [W][A][S][D] or arrows / on-screen D-pad
 - Jetpack sprint: hold [Shift] / hold BOOST
 - Sonar ping: [Q], or [Space] in open terrain / tap SCAN
+- Scout Drone: [X] / tap DRONE (once unlocked at the ship)
 - Interact / salvage / sample: [E] or [Enter], and [Space] when next to an object / proximity action button
 - Pet NOVA: [P] when within ${GAME_CONSTANTS.PET.RANGE_PX} px (under 3 tiles) of NOVA / tap NOVA
 - Tactical map: [M] or click the minimap

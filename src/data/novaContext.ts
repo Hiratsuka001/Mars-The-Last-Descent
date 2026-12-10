@@ -22,6 +22,8 @@ export type NovaEventType =
   | 'supply_drop_reached'
   | 'quest_completed'
   | 'storm_started'
+  | 'drone_launched'
+  | 'rock_analysed'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -183,6 +185,10 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} quest completed${suffix}`;
     case 'storm_started':
       return `- ${timePrefix} dust storm arrived${suffix}`;
+    case 'drone_launched':
+      return `- ${timePrefix} launched scout drone`;
+    case 'rock_analysed':
+      return `- ${timePrefix} analysed specimen${suffix}`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':

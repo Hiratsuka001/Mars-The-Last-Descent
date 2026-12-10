@@ -23,6 +23,7 @@ import type { CardinalDirection, TouchDirectionalState } from '../../systems/use
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
+import type { DroneHudState } from './drone';
 import type { DustStormHudState, MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
@@ -72,6 +73,8 @@ export interface WorldHudProps {
   onTeleportToEquipment: (tileX: number, tileY: number) => void;
   sprintEnergy: number;
   sonarCooldown: number;
+  droneHud: DroneHudState;
+  onTriggerDroneToggle: () => void;
   onTriggerSonarScan: () => void;
   onTriggerPetNova: () => void;
   onOpenNovaChat: () => void;
@@ -135,6 +138,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   onTeleportToEquipment,
   sprintEnergy,
   sonarCooldown,
+  droneHud,
+  onTriggerDroneToggle,
   onTriggerSonarScan,
   onTriggerPetNova,
   onOpenNovaChat,
@@ -272,6 +277,30 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <div className="px-1.5 py-1 rounded-xl bg-indigo-950/90 border border-indigo-400/50 text-[9px] font-mono text-indigo-200 font-bold shrink-0">
               NIGHT ×2
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Active Scout Drone Telemetry Pill */}
+      {!isLaunching && !showEnding && !isShipTerminalOpen && droneHud.visible && droneHud.phase !== 'docked' && (
+        <div
+          data-testid="drone-hud"
+          className="absolute top-16 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-xl bg-slate-950/92 border border-cyan-400/80 text-cyan-200 font-mono text-[11px] shadow-[0_0_24px_rgba(34,211,238,0.35)] flex items-center gap-2.5 pointer-events-auto select-none max-w-[92vw]"
+        >
+          <span className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
+          <span className="font-bold text-white whitespace-nowrap">
+            {droneHud.phase === 'flying'
+              ? `DRONE · ${droneHud.battery}% (${droneHud.timeLeftS}s) · ${droneHud.tetherDistTiles}/${droneHud.maxTetherTiles}t`
+              : 'DRONE RETURNING…'}
+          </span>
+          {droneHud.phase === 'flying' && (
+            <button
+              type="button"
+              onClick={onTriggerDroneToggle}
+              className="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 cursor-pointer shrink-0"
+            >
+              [X] RECALL
+            </button>
           )}
         </div>
       )}
@@ -757,6 +786,40 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             </span>
           </button>
 
+          {droneHud.visible && (
+            <button
+              data-testid="desktop-drone-btn"
+              onClick={onTriggerDroneToggle}
+              className={`flex items-center gap-2.5 p-2 rounded-xl backdrop-blur-md border shadow-xl pointer-events-auto transition-all cursor-pointer ${
+                droneHud.phase === 'flying'
+                  ? 'bg-sky-950/90 border-sky-400 text-sky-100 shadow-[0_0_15px_rgba(56,189,248,0.35)]'
+                  : droneHud.battery >= 20 && droneHud.phase === 'docked'
+                    ? 'bg-slate-950/90 border-cyan-500/50 hover:bg-slate-900 text-cyan-200'
+                    : 'bg-slate-950/80 border-slate-800 text-slate-500'
+              }`}
+              title="Launch or Recall Scout Drone [X]"
+            >
+              <Compass className={`w-4 h-4 ${droneHud.phase === 'flying' ? 'text-amber-300 animate-spin-slow' : 'text-cyan-400'}`} />
+              <div className="text-left font-mono text-[10px]">
+                <div className="font-bold uppercase tracking-wider">
+                  {droneHud.phase === 'flying'
+                    ? `DRONE FLYING (${droneHud.timeLeftS}s)`
+                    : droneHud.phase === 'returning'
+                      ? 'DRONE RETURNING'
+                      : droneHud.battery >= 20
+                        ? `SCOUT DRONE (${droneHud.battery}%)`
+                        : `CHARGING (${droneHud.battery}%)`}
+                </div>
+                <div className="text-[9px] text-slate-400">
+                  {droneHud.phase === 'flying' ? 'Steer with WASD · Reveals finds' : 'Reveals fog, finds & samples'}
+                </div>
+              </div>
+              <span className="ml-auto px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] font-mono text-slate-300 font-semibold">
+                X
+              </span>
+            </button>
+          )}
+
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 backdrop-blur-sm border border-slate-800/80 text-[10px] font-mono text-slate-400">
             <span className="text-cyan-400 font-bold">WASD:</span> Move
             <span className="text-slate-600 mx-1">·</span>
@@ -823,6 +886,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {!isShipTerminalOpen &&
         !isLaunching &&
         !showEnding &&
+        droneHud.phase !== 'flying' &&
         (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
           <div
             data-testid="interact-prompt"
@@ -907,6 +971,29 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 
           <div className="flex flex-col items-end gap-2 pointer-events-auto">
             <div className="flex items-center gap-2">
+              {droneHud.visible && (
+                <button
+                  data-testid="touch-drone-btn"
+                  onClick={onTriggerDroneToggle}
+                  className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border font-mono text-[9px] font-bold shadow-lg transition-transform active:scale-95 ${
+                    droneHud.phase === 'flying'
+                      ? 'bg-sky-500/90 border-sky-300 text-slate-950 shadow-[0_0_15px_rgba(56,189,248,0.5)]'
+                      : droneHud.battery >= 20 && droneHud.phase === 'docked'
+                        ? 'bg-emerald-700/90 active:bg-emerald-600 border-emerald-400 text-emerald-50 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
+                        : 'bg-slate-900/80 border-slate-800 text-slate-500'
+                  }`}
+                >
+                  <Compass className="w-4 h-4" />
+                  <span>
+                    {droneHud.phase === 'flying'
+                      ? 'RECALL'
+                      : droneHud.battery >= 20
+                        ? 'DRONE'
+                        : `${droneHud.battery}%`}
+                  </span>
+                </button>
+              )}
+
               <button
                 onPointerDown={(e) => {
                   try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
@@ -947,7 +1034,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               </button>
             </div>
 
-            {(nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+            {droneHud.phase !== 'flying' &&
+              (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
               <button
                 data-testid="touch-interact-btn"
                 onClick={onTouchInteract}

@@ -40,6 +40,14 @@ import { SCIENCE_SAMPLES } from '../data/samples';
 import { LANDMARK_DEFINITIONS } from '../data/landmarks';
 import { ORDERED_LOGS, getLogForPart, getLogForWreck, deriveLogIdsFromParts } from '../data/logs';
 import { useWorldInput } from './world/useWorldInput';
+import {
+  buildDroneHudState,
+  createInitialDroneState,
+  DRONE_MIN_LAUNCH_BATTERY,
+  toggleScoutDrone,
+  type DroneHudState,
+  type ScoutDroneState,
+} from './world/drone';
 import { WorldHud } from './world/WorldHud';
 import { WorldModals } from './world/WorldModals';
 import { GAME_CONSTANTS } from '../data/gameFacts';
@@ -220,6 +228,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     isSheltered: false,
   });
   const triggerDustStormDebugRef = useRef<(phase?: 'warning' | 'active' | 'clear') => void>(() => {});
+
+  // Coaxial Scout Drone State
+  const droneRef = useRef<ScoutDroneState>(createInitialDroneState());
+  const lastDroneHudRef = useRef<string>('');
+  const [droneHud, setDroneHud] = useState<DroneHudState>(() =>
+    buildDroneHudState(droneRef.current, {}, 0, 0),
+  );
 
   // NOVA Sonar Ping & Compass Navigation State
   const [sonarCooldown, setSonarCooldown] = useState<number>(0);
@@ -831,6 +846,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getDiscoveredLandmarks = () => discoveredLandmarksRef.current;
     window.__getResearchPoints = () => researchPointsRef.current;
     window.__getUpgrades = () => upgradesRef.current;
+    window.__getDroneState = () => ({ ...droneRef.current });
     window.__getCollectedPartIds = () => collectedPartIdsRef.current;
     window.__getRecoveredLogIds = () => recoveredLogIdsRef.current;
     window.__getBonusRpWreckIds = () => bonusRpWreckIdsRef.current;
@@ -1282,6 +1298,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__grantAllParts;
       delete window.__getResearchPoints;
       delete window.__getUpgrades;
+      delete window.__getDroneState;
       delete window.__getCollectedPartIds;
       delete window.__getRecoveredLogIds;
       delete window.__getBonusRpWreckIds;
@@ -1559,6 +1576,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const emptyUpgrades = normalizePlayerUpgrades({});
     setUpgrades(emptyUpgrades);
     upgradesRef.current = emptyUpgrades;
+    droneRef.current = createInitialDroneState(playerRef.current.x, playerRef.current.y);
+    lastDroneHudRef.current = '';
+    setDroneHud(buildDroneHudState(droneRef.current, emptyUpgrades, playerRef.current.x, playerRef.current.y));
     solTimeRef.current = GAME_CONSTANTS.SOL.START;
     sprintEnergyRef.current = GAME_CONSTANTS.SPRINT.MAX;
     setSprintEnergy(GAME_CONSTANTS.SPRINT.MAX);
@@ -1666,6 +1686,32 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const minimapLvl = typeof upgradesRef.current.minimap === 'number' ? upgradesRef.current.minimap : (upgradesRef.current.minimap ? 1 : 0);
     const currentRevealRadius = GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[minimapLvl] ?? GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[0];
     fogRef.current.revealArea(currentTileX, currentTileY, currentRevealRadius + GAME_CONSTANTS.SONAR.PING_REVEAL_BONUS_TILES);
+  }, []);
+
+  const triggerDroneToggle = useCallback(() => {
+    const res = toggleScoutDrone(droneRef.current, upgradesRef.current, playerRef.current.x, playerRef.current.y);
+    if (res === 'blocked_locked') return;
+    if (res === 'blocked_battery') {
+      setNovaBubble({
+        text: `Scout drone needs at least ${DRONE_MIN_LAUNCH_BATTERY}% battery to launch.`,
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 3.0;
+      return;
+    }
+    sound.playHover();
+    if (res === 'launched') {
+      pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'drone_launched' });
+      setNovaBubble({
+        text: 'Scout drone airborne! Steer [WASD] to scout fog, samples & story spots ([X] recalls).',
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 4.0;
+    } else if (res === 'recalled') {
+      setNovaBubble({ text: 'Recalling scout drone to suit dock.', mood: 'idle' });
+      novaBubbleTimerRef.current = 2.5;
+    }
+    setDroneHud(buildDroneHudState(droneRef.current, upgradesRef.current, playerRef.current.x, playerRef.current.y));
   }, []);
 
   // Pet NOVA Companion & Activate Morale Boost
@@ -2279,6 +2325,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setShowCredits,
     triggerPetNova,
     triggerSonarScan,
+    triggerDroneToggle,
   });
   // Launch interaction sequence with equipment
   const triggerEquipmentInteract = useCallback((eq: PlacedEquipment) => {
@@ -2554,6 +2601,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         heldKeysRef,
         touchStateRef,
         upgradesRef,
+        droneRef,
+        lastDroneHudRef,
+        setDroneHud,
         sprintEnergyRef,
         isSprintingRef,
         boostSoundCooldownRef,
@@ -2676,6 +2726,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         compassTimerRef,
         lastCompassPointersRef,
         upgradesRef,
+        droneRef,
         fogRef,
         sampleGlintTimerRef,
         minimapCanvasRef,
@@ -2768,6 +2819,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         onTeleportToEquipment={teleportToEquipment}
         sprintEnergy={sprintEnergy}
         sonarCooldown={sonarCooldown}
+        droneHud={droneHud}
+        onTriggerDroneToggle={triggerDroneToggle}
         onTriggerSonarScan={triggerSonarScan}
         onTriggerPetNova={triggerPetNova}
         onOpenNovaChat={() => setIsNovaChatOpen(true)}

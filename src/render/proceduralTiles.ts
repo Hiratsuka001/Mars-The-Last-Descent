@@ -1258,4 +1258,29 @@ export const PROCEDURAL_TILE_DEFS: ProceduralTileConfig[] = [
       { x: 6, y: 9, color: '#155e75' }, { x: 7, y: 9, color: '#164e63' },
     ],
   },
+  {
+    key: 'scout_drone',
+    name: 'Coaxial Scout Drone',
+    biome: 'rocky',
+    width: 16,
+    height: 16,
+    pixels: [
+      // Carbon rotor blades top-left, top-right, bottom-left, bottom-right
+      { x: 1, y: 4, color: '#94a3b8' }, { x: 2, y: 4, color: '#e2e8f0' }, { x: 3, y: 4, color: '#cbd5e1' }, { x: 4, y: 4, color: '#94a3b8' },
+      { x: 11, y: 4, color: '#94a3b8' }, { x: 12, y: 4, color: '#e2e8f0' }, { x: 13, y: 4, color: '#cbd5e1' }, { x: 14, y: 4, color: '#94a3b8' },
+      // Rotor hubs & struts
+      { x: 2, y: 5, color: '#334155' }, { x: 3, y: 5, color: '#475569' },
+      { x: 12, y: 5, color: '#334155' }, { x: 13, y: 5, color: '#475569' },
+      { x: 4, y: 6, color: '#64748b' }, { x: 5, y: 7, color: '#94a3b8' },
+      { x: 11, y: 6, color: '#64748b' }, { x: 10, y: 7, color: '#94a3b8' },
+      // Gold Kapton / solar top deck & fuselage
+      { x: 6, y: 5, color: '#f59e0b' }, { x: 7, y: 5, color: '#fbbf24' }, { x: 8, y: 5, color: '#fbbf24' }, { x: 9, y: 5, color: '#d97706' },
+      { x: 6, y: 6, color: '#e2e8f0' }, { x: 7, y: 6, color: '#ffffff' }, { x: 8, y: 6, color: '#cbd5e1' }, { x: 9, y: 6, color: '#94a3b8' },
+      { x: 5, y: 7, color: '#cbd5e1' }, { x: 6, y: 7, color: '#475569' }, { x: 7, y: 7, color: '#22d3ee' }, { x: 8, y: 7, color: '#67e8f9' }, { x: 9, y: 7, color: '#334155' }, { x: 10, y: 7, color: '#64748b' },
+      { x: 6, y: 8, color: '#334155' }, { x: 7, y: 8, color: '#0891b2' }, { x: 8, y: 8, color: '#06b6d4' }, { x: 9, y: 8, color: '#1e293b' },
+      // Landing skids & optical nav blinkers
+      { x: 4, y: 9, color: '#f97316' }, { x: 5, y: 9, color: '#64748b' }, { x: 10, y: 9, color: '#64748b' }, { x: 11, y: 9, color: '#38bdf8' },
+      { x: 5, y: 10, color: '#475569' }, { x: 10, y: 10, color: '#475569' },
+    ],
+  },
 ];

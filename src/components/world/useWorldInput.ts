@@ -28,6 +28,7 @@ const WORLD_GAME_KEY_CODES = new Set([
   'ShiftRight',
   'KeyQ',
   'KeyP',
+  'KeyX',
 ]);
 
 export interface UseWorldInputParams {
@@ -53,6 +54,7 @@ export interface UseWorldInputParams {
   setShowCredits: React.Dispatch<React.SetStateAction<boolean>>;
   triggerPetNova: () => void;
   triggerSonarScan: () => void;
+  triggerDroneToggle: () => void;
 }
 
 /**
@@ -82,6 +84,7 @@ export function useWorldInput(params: UseWorldInputParams): void {
     setShowCredits,
     triggerPetNova,
     triggerSonarScan,
+    triggerDroneToggle,
   } = params;
 
   useEffect(() => {
@@ -213,6 +216,14 @@ export function useWorldInput(params: UseWorldInputParams): void {
         e.preventDefault();
         if (!isPausedRef.current) {
           triggerSonarScan();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyX' || e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        if (!isPausedRef.current) {
+          triggerDroneToggle();
         }
         return;
       }

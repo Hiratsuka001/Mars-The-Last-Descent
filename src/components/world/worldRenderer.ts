@@ -13,6 +13,8 @@ import {
 import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers';
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { getHeadlampProfile, getUpgradeLevel } from '../../data/upgrades';
+import type { DroneMinimapContext } from '../../render/minimap';
+import type { ScoutDroneState } from './drone';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
@@ -75,6 +77,7 @@ export interface WorldRenderParams {
   compassTimerRef: React.MutableRefObject<number>;
   lastCompassPointersRef: React.MutableRefObject<CompassPointerSnapshot[]>;
   upgradesRef: React.MutableRefObject<PlayerUpgrades>;
+  droneRef: React.MutableRefObject<ScoutDroneState>;
   fogRef: React.MutableRefObject<FogOfWarSystem>;
   sampleGlintTimerRef: React.MutableRefObject<number>;
   minimapCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -126,6 +129,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     compassTimerRef,
     lastCompassPointersRef,
     upgradesRef,
+    droneRef,
     fogRef,
     sampleGlintTimerRef,
     minimapCanvasRef,
@@ -668,6 +672,37 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     },
   });
 
+  // Coaxial Scout Drone (hovering when deployed / returning)
+  const droneState = droneRef.current;
+  const reduceMotionForDrone = isReduceMotionEnabled();
+  if (droneState.phase !== 'docked') {
+    const hoverOffset = reduceMotionForDrone ? 10 : 10 + Math.sin(time * 0.009) * 2;
+    renderList.push({
+      type: 'drone',
+      sortY: droneState.y + 4,
+      render: (c) => {
+        drawEllipseShadow(c, Math.round(droneState.x), Math.round(droneState.y + 4), 5, 2.2, 0.35);
+        if (droneState.phase === 'flying') {
+          c.save();
+          c.strokeStyle = 'rgba(34, 211, 238, 0.22)';
+          c.lineWidth = 1;
+          c.beginPath();
+          c.ellipse(droneState.x, droneState.y + 3, 14, 7, 0, 0, Math.PI * 2);
+          c.stroke();
+          c.restore();
+        }
+        atlas.drawSprite(
+          c,
+          'scout_drone',
+          Math.round(droneState.x - 8),
+          Math.round(droneState.y - hoverOffset - 6),
+          16,
+          16,
+        );
+      },
+    });
+  }
+
   renderList.sort((a, b) => a.sortY - b.sortY);
   for (let i = 0; i < renderList.length; i++) {
     renderList[i].render(ctx);
@@ -856,6 +891,19 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         lCtx.fillStyle = dGrad;
         lCtx.beginPath();
         lCtx.arc(dScreenX, dScreenY, 65, 0, Math.PI * 2);
+        lCtx.fill();
+      }
+
+      if (droneState.phase !== 'docked') {
+        const drScrX = viewCenterW + (droneState.x - camRenderX) * cameraScale;
+        const drScrY = viewCenterH + (droneState.y - 8 - camRenderY) * cameraScale;
+        const drGrad = lCtx.createRadialGradient(drScrX, drScrY, 8, drScrX, drScrY, 95);
+        drGrad.addColorStop(0, 'rgba(0, 0, 0, 0.95)');
+        drGrad.addColorStop(0.65, 'rgba(0, 0, 0, 0.65)');
+        drGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        lCtx.fillStyle = drGrad;
+        lCtx.beginPath();
+        lCtx.arc(drScrX, drScrY, 95, 0, Math.PI * 2);
         lCtx.fill();
       }
 
@@ -1154,6 +1202,13 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       ? REVEAL_RADIUS_TILES
       : GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[minimapLvl] ?? REVEAL_RADIUS_TILES;
   fogRef.current.revealArea(currentTileX, currentTileY, currentReveal);
+  if (droneState.phase !== 'docked') {
+    fogRef.current.revealArea(
+      Math.floor(droneState.x / 16),
+      Math.floor(droneState.y / 16),
+      update.droneRevealRadiusTiles,
+    );
+  }
 
   // Render Sonar Sample Glints
   if (sampleGlintTimerRef.current > 0) {
@@ -1203,6 +1258,20 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     }
   }
 
+  const droneRadarCtx: DroneMinimapContext | null =
+    droneState.phase !== 'docked'
+      ? {
+          x: droneState.x,
+          y: droneState.y,
+          phase: droneState.phase,
+          revealRadiusTiles: update.droneRevealRadiusTiles,
+          collectedMinorFindIds: collectedMinorFindIdsRef.current,
+          storySpots: storySpotsListRef.current,
+          discoveredStorySpotIds: discoveredStorySpotIdsRef.current,
+          isNight: isNightRender,
+        }
+      : null;
+
   // Render HUD Circular Minimap
   if (minimapCanvasRef.current) {
     const mCtx = minimapCanvasRef.current.getContext('2d');
@@ -1227,6 +1296,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         activeDrop,
         stormIntensityRef.current,
         reduceMotionActive,
+        droneRadarCtx,
       );
     }
   }
@@ -1255,6 +1325,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         activeDrop,
         stormIntensityRef.current,
         reduceMotionActive,
+        droneRadarCtx,
       );
     }
   }

@@ -60,6 +60,12 @@ declare global {
     __getRecoveredLogs?: () => string[];
     __getResearchPoints?: () => number;
     __getUpgrades?: () => PlayerUpgrades;
+    __getDroneState?: () => {
+      phase: 'docked' | 'flying' | 'returning';
+      x: number;
+      y: number;
+      battery: number;
+    };
     __getCollectedPartIds?: () => string[];
     __getRecoveredLogIds?: () => string[];
     __getBonusRpWreckIds?: () => string[];
