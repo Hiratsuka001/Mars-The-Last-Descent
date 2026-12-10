@@ -7,12 +7,9 @@
 import { SerializedFogOfWar } from '../render/minimap';
 import { deriveLogIdsFromParts } from '../data/logs';
 import { QUEST_DEFINITIONS, type ActiveQuestState } from '../data/quests';
+import { normalizePlayerUpgrades, type PlayerUpgradesState } from '../data/upgrades';
 
-export interface PlayerUpgrades {
-  jetpack?: number; // 0, 1, 2
-  scan?: number;    // 0, 1, 2
-  minimap?: number; // 0, 1, 2
-}
+export type PlayerUpgrades = PlayerUpgradesState;
 
 export interface WorldSaveData {
   version: 3;
@@ -138,14 +135,6 @@ function toFiniteNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function parseUpgradeLevel(v: unknown): number {
-  if (typeof v === 'number' && Number.isFinite(v)) {
-    return Math.min(2, Math.max(0, Math.round(v)));
-  }
-  if (v === true) return 1;
-  return 0;
-}
-
 function sanitizeExploredFog(raw: unknown): SerializedFogOfWar | null {
   if (!isPlainObject(raw)) return null;
   if (!isPlainObject(raw.chunks)) return null;
@@ -225,11 +214,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     recoveredLogIds,
     solTime: toFiniteNumber(raw.solTime, 0.35),
     researchPoints: Math.max(0, toFiniteNumber(raw.researchPoints, 0)),
-    upgrades: {
-      jetpack: parseUpgradeLevel(upgradesRaw.jetpack),
-      scan: parseUpgradeLevel(upgradesRaw.scan),
-      minimap: parseUpgradeLevel(upgradesRaw.minimap),
-    },
+    upgrades: normalizePlayerUpgrades(upgradesRaw),
     bonusRpWreckIds: toStringArray(raw.bonusRpWreckIds),
     collectedMinorFindIds: toStringArray(raw.collectedMinorFindIds),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),

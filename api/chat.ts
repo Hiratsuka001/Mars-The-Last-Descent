@@ -136,6 +136,17 @@ function isFiniteInRange(value: unknown, min: number, max: number): value is num
 }
 
 const VALID_BIOMES = new Set(['rocky', 'desert', 'snow', 'grassland']);
+const OPTIONAL_UPGRADE_KEYS = [
+  'stormResist',
+  'headlamp',
+  'coldResist',
+  'drone',
+  'droneRange',
+  'droneBattery',
+  'rockAnalyser',
+] as const;
+
+const ALL_CONTEXT_UPGRADE_KEYS = ['jetpack', 'scan', 'minimap', ...OPTIONAL_UPGRADE_KEYS] as const;
 const VALID_STORM_STATES = new Set(['clear', 'warning', 'active']);
 const MARS_CONTEXT_KEYS = [
   'location',
@@ -209,10 +220,13 @@ export function validateGameContext(
       typeof raw.canyonSounded !== 'boolean' ||
       !isFiniteInRange(raw.researchPoints, 0, 100_000) ||
       !isPlainObject(raw.upgrades) ||
-      hasDisallowedKeys(raw.upgrades, ['jetpack', 'scan', 'minimap']) ||
+      hasDisallowedKeys(raw.upgrades, ALL_CONTEXT_UPGRADE_KEYS) ||
       !isFiniteInRange(raw.upgrades.jetpack, 0, 10) ||
       !isFiniteInRange(raw.upgrades.scan, 0, 10) ||
       !isFiniteInRange(raw.upgrades.minimap, 0, 10) ||
+      OPTIONAL_UPGRADE_KEYS.some(
+        (k) => raw.upgrades && (raw.upgrades as Record<string, unknown>)[k] !== undefined && !isFiniteInRange((raw.upgrades as Record<string, unknown>)[k], 0, 10),
+      ) ||
       !isFiniteInRange(raw.sprintEnergy, 0, 1000) ||
       !isFiniteInRange(raw.sonarCooldownS, 0, 1000) ||
       !isFiniteInRange(raw.moraleBoostS, 0, 1000) ||
@@ -246,6 +260,13 @@ export function validateGameContext(
         jetpack: Math.floor(raw.upgrades.jetpack),
         scan: Math.floor(raw.upgrades.scan),
         minimap: Math.floor(raw.upgrades.minimap),
+        ...(raw.upgrades.stormResist !== undefined ? { stormResist: Math.floor(raw.upgrades.stormResist as number) } : {}),
+        ...(raw.upgrades.headlamp !== undefined ? { headlamp: Math.floor(raw.upgrades.headlamp as number) } : {}),
+        ...(raw.upgrades.coldResist !== undefined ? { coldResist: Math.floor(raw.upgrades.coldResist as number) } : {}),
+        ...(raw.upgrades.drone !== undefined ? { drone: Math.floor(raw.upgrades.drone as number) } : {}),
+        ...(raw.upgrades.droneRange !== undefined ? { droneRange: Math.floor(raw.upgrades.droneRange as number) } : {}),
+        ...(raw.upgrades.droneBattery !== undefined ? { droneBattery: Math.floor(raw.upgrades.droneBattery as number) } : {}),
+        ...(raw.upgrades.rockAnalyser !== undefined ? { rockAnalyser: Math.floor(raw.upgrades.rockAnalyser as number) } : {}),
       },
       sprintEnergy: raw.sprintEnergy,
       sonarCooldownS: raw.sonarCooldownS,

@@ -47,6 +47,14 @@ import { pushNovaEvent, clearNovaEvents, MarsGameContext } from '../data/novaCon
 import { fetchMarsLiveTelemetry, getMarsTelemetrySync, MARS_SCIENTIFIC_CONSTANTS } from '../services/nasaService';
 import { FogOfWarSystem, MinimapRenderer, MINIMAP_VIEW_RADIUS, REVEAL_RADIUS_TILES } from '../render/minimap';
 import { saveWorldProgress, getSavedProgress, saveProgress, resetProgress, formatPlayTime, PlayerUpgrades, GameProgress, isReduceMotionEnabled, setReduceMotionEnabled } from '../systems/saveManager';
+import {
+  canPurchaseUpgrade,
+  getNextUpgradeCost,
+  getUpgradeLevel,
+  normalizePlayerUpgrades,
+  UPGRADE_SPECS_BY_KEY,
+  type UpgradeKey,
+} from '../data/upgrades';
 import { getSampleResearchPoints } from '../data/samples';
 import { sound } from '../systems/audio';
 
@@ -226,16 +234,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const researchPointsRef = useRef<number>(0);
   const [bonusRpWreckIds, setBonusRpWreckIds] = useState<string[]>([]);
   const bonusRpWreckIdsRef = useRef<string[]>([]);
-  const [upgrades, setUpgrades] = useState<PlayerUpgrades>({
-    jetpack: 0,
-    scan: 0,
-    minimap: 0,
-  });
-  const upgradesRef = useRef<PlayerUpgrades>({
-    jetpack: 0,
-    scan: 0,
-    minimap: 0,
-  });
+  const [upgrades, setUpgrades] = useState<PlayerUpgrades>(() => normalizePlayerUpgrades({}));
+  const upgradesRef = useRef<PlayerUpgrades>(normalizePlayerUpgrades({}));
   const [isShipTerminalOpen, setIsShipTerminalOpen] = useState<boolean>(false);
   const isShipTerminalOpenRef = useRef<boolean>(false);
   isShipTerminalOpenRef.current = isShipTerminalOpen;
@@ -548,15 +548,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       researchPointsRef.current = worldSave.researchPoints || 0;
       setBonusRpWreckIds(worldSave.bonusRpWreckIds || []);
       bonusRpWreckIdsRef.current = worldSave.bonusRpWreckIds || [];
-      const parseUpgradeLvl = (v: unknown): number => {
-        if (typeof v === 'number') return Math.min(2, Math.max(0, Math.floor(v)));
-        return v ? 1 : 0;
-      };
-      const loadedUpgrades: PlayerUpgrades = {
-        jetpack: parseUpgradeLvl(worldSave.upgrades?.jetpack),
-        scan: parseUpgradeLvl(worldSave.upgrades?.scan),
-        minimap: parseUpgradeLvl(worldSave.upgrades?.minimap),
-      };
+      const loadedUpgrades = normalizePlayerUpgrades(worldSave.upgrades);
       setUpgrades(loadedUpgrades);
       upgradesRef.current = loadedUpgrades;
       if (typeof worldSave.solTime === 'number') {
@@ -1480,15 +1472,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       researchPointsRef.current = saved.researchPoints || 0;
       setBonusRpWreckIds(saved.bonusRpWreckIds || []);
       bonusRpWreckIdsRef.current = saved.bonusRpWreckIds || [];
-      const parseUpgradeLvl = (v: unknown): number => {
-        if (typeof v === 'number') return Math.min(2, Math.max(0, Math.floor(v)));
-        return v ? 1 : 0;
-      };
-      const loadedUpgrades: PlayerUpgrades = {
-        jetpack: parseUpgradeLvl(saved.upgrades?.jetpack),
-        scan: parseUpgradeLvl(saved.upgrades?.scan),
-        minimap: parseUpgradeLvl(saved.upgrades?.minimap),
-      };
+      const loadedUpgrades = normalizePlayerUpgrades(saved.upgrades);
       setUpgrades(loadedUpgrades);
       upgradesRef.current = loadedUpgrades;
       if (typeof saved.solTime === 'number') {
@@ -1572,8 +1556,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     researchPointsRef.current = 0;
     setBonusRpWreckIds([]);
     bonusRpWreckIdsRef.current = [];
-    setUpgrades({ jetpack: 0, scan: 0, minimap: 0 });
-    upgradesRef.current = { jetpack: 0, scan: 0, minimap: 0 };
+    const emptyUpgrades = normalizePlayerUpgrades({});
+    setUpgrades(emptyUpgrades);
+    upgradesRef.current = emptyUpgrades;
     solTimeRef.current = GAME_CONSTANTS.SOL.START;
     sprintEnergyRef.current = GAME_CONSTANTS.SPRINT.MAX;
     setSprintEnergy(GAME_CONSTANTS.SPRINT.MAX);
@@ -2174,20 +2159,22 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     generalBubbleCooldownRef.current = 15.0;
   }, [triggerAutoSave, triggerCameraShake]);
 
-  // Buy Subsystem Upgrade at Crashed Spaceship (2 levels each: costs 3/6, 4/8, 5/10 RP)
-  const handleBuyUpgrade = useCallback((key: 'jetpack' | 'scan' | 'minimap') => {
-    const costs = GAME_CONSTANTS.UPGRADE_COST;
-    const currentVal = upgradesRef.current[key];
-    const currentLvl = typeof currentVal === 'number' ? currentVal : (currentVal ? 1 : 0);
-    if (currentLvl >= 2) return;
+  // Buy Subsystem / Suit / Drone / Lab Upgrade at Crashed Spaceship
+  const handleBuyUpgrade = useCallback((key: UpgradeKey) => {
+    const currentUpgrades = upgradesRef.current;
+    if (!canPurchaseUpgrade(key, currentUpgrades, researchPointsRef.current)) return;
 
-    const cost = costs[key][currentLvl];
-    if (researchPointsRef.current < cost) return;
+    const currentLvl = getUpgradeLevel(currentUpgrades, key);
+    const cost = getNextUpgradeCost(key, currentLvl);
+    if (cost === null) return;
 
     sound.playSuccess();
     const nextPoints = researchPointsRef.current - cost;
     const nextLvl = currentLvl + 1;
-    const nextUpgrades: PlayerUpgrades = { ...upgradesRef.current, [key]: nextLvl };
+    const nextUpgrades: PlayerUpgrades = normalizePlayerUpgrades({
+      ...currentUpgrades,
+      [key]: nextLvl,
+    });
 
     setResearchPoints(nextPoints);
     researchPointsRef.current = nextPoints;
@@ -2197,7 +2184,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
       type: 'upgrade_bought',
-      detail: `${key} Lv.${nextLvl}`,
+      detail: `${UPGRADE_SPECS_BY_KEY[key].shortLabel} Lv.${nextLvl}`,
     });
 
     triggerAutoSave(true);
@@ -2456,9 +2443,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const tileY = Math.floor(playerRef.current.y / GAME_CONSTANTS.TILE_PX);
     const biome = worldRef.current.getTileBiome(tileX, tileY) as MarsGameContext['biome'];
 
-    const up = upgradesRef.current;
-    const normalizeLvl = (v: number | boolean | undefined) =>
-      typeof v === 'number' ? v : v ? 1 : 0;
+    const up = normalizePlayerUpgrades(upgradesRef.current);
 
     const nearObjectName = nearbyEquipmentRef.current
       ? nearbyEquipmentRef.current.def.name
@@ -2483,9 +2468,16 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       canyonSounded: soundedLandmarksRef.current.includes('canyon_rim'),
       researchPoints: researchPointsRef.current,
       upgrades: {
-        jetpack: normalizeLvl(up.jetpack),
-        scan: normalizeLvl(up.scan),
-        minimap: normalizeLvl(up.minimap),
+        jetpack: up.jetpack,
+        scan: up.scan,
+        minimap: up.minimap,
+        stormResist: up.stormResist,
+        headlamp: up.headlamp,
+        coldResist: up.coldResist,
+        drone: up.drone,
+        droneRange: up.droneRange,
+        droneBattery: up.droneBattery,
+        rockAnalyser: up.rockAnalyser,
       },
       sprintEnergy: Math.round(sprintEnergyRef.current),
       sonarCooldownS: Math.round(sonarCooldownRef.current * 10) / 10,

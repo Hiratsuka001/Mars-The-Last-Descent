@@ -376,6 +376,15 @@ describe('validateGameContext', () => {
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });
+    expect(
+      validateGameContext({
+        ...validMarsContext(),
+        upgrades: { jetpack: 1, scan: 0, minimap: 0, stormResist: 2, headlamp: 1, coldResist: 3, drone: 1, droneRange: 2, droneBattery: 1, rockAnalyser: 1 },
+      }).ok,
+    ).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, drone: -1 } })).toMatchObject({
+      ok: false,
+    });
     expect(validateGameContext({ ...validMoonContext(), relicIds: 'apollo11' })).toMatchObject({ ok: false });
   });
 

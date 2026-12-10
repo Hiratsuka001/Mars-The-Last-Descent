@@ -10,6 +10,11 @@ import type { CollisionSystem } from '../../world/collision';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type { BiomeType } from '../../world/biomes';
 import type { QuestProgressEvent } from '../../data/quests';
+import {
+  getColdResistanceProfile,
+  getStormSlowMultiplier,
+  getUpgradeLevel,
+} from '../../data/upgrades';
 import type { PlayerUpgrades } from '../../systems/saveManager';
 import {
   isIlluminatedByBeam,
@@ -269,16 +274,21 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.boost) && isMoving;
   let isSprinting = false;
 
+  const isNightNowForSprint =
+    solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+    solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+  const coldProfile = getColdResistanceProfile(getUpgradeLevel(upgradesRef.current, 'coldResist'));
+  const stormResistLvl = getUpgradeLevel(upgradesRef.current, 'stormResist');
+  const headlampLvl = getUpgradeLevel(upgradesRef.current, 'headlamp');
+  const stormSlowWhenExposed = getStormSlowMultiplier(stormResistLvl);
+  const stormPenaltyPct = Math.round((1 - stormSlowWhenExposed) * 100);
+
   if (wantsSprint && sprintEnergyRef.current > GAME_CONSTANTS.SPRINT.MIN_TO_START) {
     isSprinting = true;
-    const jetpackLvl =
-      typeof upgradesRef.current.jetpack === 'number'
-        ? upgradesRef.current.jetpack
-        : upgradesRef.current.jetpack
-          ? 1
-          : 0;
+    const jetpackLvl = getUpgradeLevel(upgradesRef.current, 'jetpack');
     const rawDrainRate = GAME_CONSTANTS.SPRINT.DRAIN_PER_S[jetpackLvl] ?? GAME_CONSTANTS.SPRINT.DRAIN_PER_S[0];
-    const drainRate = supplyBoostTimerRef.current > 0 ? rawDrainRate * 0.45 : rawDrainRate;
+    const nightColdMult = isNightNowForSprint ? coldProfile.nightSprintDrainMult : 1.0;
+    const drainRate = (supplyBoostTimerRef.current > 0 ? rawDrainRate * 0.45 : rawDrainRate) * nightColdMult;
     sprintEnergyRef.current = Math.max(0, sprintEnergyRef.current - dt * drainRate);
   } else {
     const regenRate = supplyBoostTimerRef.current > 0 ? 45 : GAME_CONSTANTS.SPRINT.REGEN_PER_S;
@@ -305,7 +315,10 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const moraleMult = moraleBoostTimerRef.current > 0 ? GAME_CONSTANTS.PET.SPEED_MULT : 1.0;
   const supplyMult = supplyBoostTimerRef.current > 0 ? GAME_CONSTANTS.SUPPLY_DROP.BOOST_SPEED_MULT : 1.0;
   const sprintMult = isSprinting ? GAME_CONSTANTS.SPRINT_MULT : 1.0;
-  const biomeMult = GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
+  const biomeMult =
+    biomeType === 'snow'
+      ? coldProfile.snowSpeedMult
+      : GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
 
   // Dust storm lifecycle & shelter detection
   let isSheltered = Math.hypot(player.x - ship.x, player.y - ship.y) <= GAME_CONSTANTS.DUST_STORM.SHIP_SHELTER_PX;
@@ -347,7 +360,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       const sec = Math.ceil(stormTimerRef.current);
       if (sec !== lastStormHudSecRef.current || prevSheltered !== isSheltered) {
         lastStormHudSecRef.current = sec;
-        setStormHud({ phase: 'active', timeLeftS: sec, isSheltered });
+        setStormHud({ phase: 'active', timeLeftS: sec, isSheltered, penaltyPct: stormPenaltyPct });
       }
       // Spawn wind-blown Martian dust streaks (capped cleanly & respects Reduce Motion)
       const reduceM = isReduceMotionEnabled();
@@ -380,7 +393,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
 
   const stormSlowMult =
-    stormPhaseRef.current === 'active' && !isSheltered ? GAME_CONSTANTS.DUST_STORM.SLOW_MULT : 1.0;
+    stormPhaseRef.current === 'active' && !isSheltered ? stormSlowWhenExposed : 1.0;
   const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult * stormSlowMult;
 
   if (isMoving && !isPaused) {
@@ -868,7 +881,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       for (let i = 0; i < list.length; i++) {
         const mf = list[i];
         if (collectedMinorSet.has(mf.id)) continue;
-        if (mf.nightOnly && (!isNightForFinds || !isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova))) {
+        if (mf.nightOnly && (!isNightForFinds || !isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova, headlampLvl))) {
           continue;
         }
         const dist = Math.hypot(player.x - mf.worldX, player.y - mf.worldY);

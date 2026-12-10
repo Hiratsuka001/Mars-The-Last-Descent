@@ -71,7 +71,18 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(migrated.currentChapter).toBe(4);
     expect(migrated.worldSave?.version).toBe(3);
     expect(migrated.worldSave?.recoveredLogIds).toEqual(['log_sojourner', 'log_opportunity']);
-    expect(migrated.worldSave?.upgrades).toEqual({ jetpack: 1, scan: 2, minimap: 2 });
+    expect(migrated.worldSave?.upgrades).toEqual({
+      jetpack: 1,
+      scan: 2,
+      minimap: 2,
+      stormResist: 0,
+      headlamp: 0,
+      coldResist: 0,
+      drone: 0,
+      droneRange: 0,
+      droneBattery: 0,
+      rockAnalyser: 0,
+    });
     expect(migrated.worldSave?.solTime).toBe(0.35);
     expect(migrated.worldSave?.collectedMinorFindIds).toEqual([]);
     expect(migrated.worldSave?.minorFindProgress).toBe(0);
@@ -195,6 +206,38 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(progress.moonChapter?.relicIds).toEqual(['moon_luna9']);
     expect(progress.moonChapter?.completed).toBe(true);
     expect(hasSavedWorldRun()).toBe(true);
+  });
+
+  it('clamps new suit, drone, and rockAnalyser upgrades to their per-line max levels', () => {
+    const payload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 77,
+        upgrades: {
+          stormResist: 99,
+          headlamp: 2,
+          coldResist: -3,
+          drone: 4,
+          droneRange: 3,
+          droneBattery: 1,
+          rockAnalyser: true,
+        },
+      },
+    });
+    const parsed = parseSavedProgressPayload(payload);
+    expect(parsed?.worldSave?.upgrades).toEqual({
+      jetpack: 0,
+      scan: 0,
+      minimap: 0,
+      stormResist: 3,
+      headlamp: 2,
+      coldResist: 0,
+      drone: 1,
+      droneRange: 3,
+      droneBattery: 1,
+      rockAnalyser: 1,
+    });
   });
 
   it('saves and resets all storage keys cleanly', () => {

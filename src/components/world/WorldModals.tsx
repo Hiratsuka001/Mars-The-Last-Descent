@@ -1,6 +1,14 @@
 import React from 'react';
 import { Sparkles, Wrench, X } from 'lucide-react';
-import { GAME_CONSTANTS } from '../../data/gameFacts';
+import {
+  getNextUpgradeCost,
+  getUpgradeLevel,
+  isUpgradePrerequisiteMet,
+  UPGRADE_SPECS,
+  UPGRADE_SPECS_BY_KEY,
+  type UpgradeCategory,
+  type UpgradeKey,
+} from '../../data/upgrades';
 import type { MarsGameContext } from '../../data/novaContext';
 import { sound } from '../../systems/audio';
 import { getSavedProgress, type PlayerUpgrades } from '../../systems/saveManager';
@@ -24,44 +32,10 @@ import { SpacecraftRepairScene } from '../SpacecraftRepairScene';
 import { TileDebugModal } from '../TileDebugModal';
 import type { WorldActiveMiniGame, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
-interface UpgradeCardSpec {
-  key: 'jetpack' | 'scan' | 'minimap';
-  title: string;
-  description: string;
-  effects: [string, string, string];
-}
-
-const UPGRADE_CARDS: UpgradeCardSpec[] = [
-  {
-    key: 'jetpack',
-    title: 'Jetpack Thruster Capacitor',
-    description: 'Extended thruster sprint duration with reduced battery drain rate.',
-    effects: [
-      'Sprint Drain: Standard (100%)',
-      'Sprint Drain: -30% (Lv.1)',
-      'Sprint Drain: -50% (Lv.2 Max)',
-    ],
-  },
-  {
-    key: 'scan',
-    title: 'Deep Resonance Sonar Antenna',
-    description: "Expands NOVA's acoustic radar ping wave radius.",
-    effects: [
-      'Scan Radius: 280m (Standard)',
-      'Scan Radius: 350m (+25% Lv.1)',
-      'Scan Radius: 420m (+50% Lv.2 Max)',
-    ],
-  },
-  {
-    key: 'minimap',
-    title: 'Orbital Cartography Uplink',
-    description: 'Expands the fog-of-war exploration reveal radius.',
-    effects: [
-      'Reveal Radius: 18 tiles (Standard)',
-      'Reveal Radius: 22 tiles (+4 Lv.1)',
-      'Reveal Radius: 26 tiles (+8 Lv.2 Max)',
-    ],
-  },
+const TERMINAL_SECTIONS: Array<{ title: string; categories: UpgradeCategory[]; colsClass: string }> = [
+  { title: 'Core Subsystems', categories: ['core'], colsClass: 'grid-cols-1 sm:grid-cols-3' },
+  { title: 'Suit & Night Optics', categories: ['suit'], colsClass: 'grid-cols-1 sm:grid-cols-3' },
+  { title: 'Scout Drone & Codex Lab', categories: ['drone', 'science'], colsClass: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4' },
 ];
 
 export interface WorldModalsProps {
@@ -99,7 +73,7 @@ export interface WorldModalsProps {
   collectedPartIds: string[];
   isShipRepaired: boolean;
   upgrades: PlayerUpgrades;
-  onBuyUpgrade: (key: 'jetpack' | 'scan' | 'minimap') => void;
+  onBuyUpgrade: (key: UpgradeKey) => void;
   onTerminalStartLaunch: () => void;
   onTerminalStartRepair: () => void;
   isRepairing: boolean;
@@ -399,65 +373,86 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Subsystem Upgrades:</div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {UPGRADE_CARDS.map((card) => {
-                    const rawVal = upgrades[card.key];
-                    const lvl = typeof rawVal === 'number' ? rawVal : rawVal ? 1 : 0;
-                    const isMax = lvl >= 2;
-                    const cost = isMax ? 0 : GAME_CONSTANTS.UPGRADE_COST[card.key][lvl];
-                    const canAfford = !isMax && researchPoints >= cost;
-                    const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
-                    const effectText = card.effects[lvl] ?? card.effects[0];
-                    return (
-                      <div
-                        key={card.key}
-                        className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2.5"
-                      >
-                        <div className="space-y-1">
-                          <div className="font-bold text-white flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-sans tracking-tight">{card.title}</span>
-                            {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
-                          </div>
-                          <div className="flex items-center gap-1.5 py-0.5">
-                            <div className="flex items-center gap-1">
-                              <span
-                                className={`w-2 h-2 rounded-full ${
-                                  lvl >= 1 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'
-                                }`}
-                              />
-                              <span
-                                className={`w-2 h-2 rounded-full ${
-                                  lvl >= 2 ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]' : 'bg-slate-800 border border-slate-700'
-                                }`}
-                              />
-                            </div>
-                            <span className="text-[10px] font-mono text-slate-400">Level {lvl}/2</span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 leading-snug">{card.description}</div>
-                          <div data-testid={`effect-value-${card.key}`} className="text-[10px] text-cyan-300 font-bold pt-0.5">
-                            {effectText}
-                          </div>
-                        </div>
-                        <button
-                          data-testid={`buy-upgrade-${card.key}`}
-                          onClick={() => onBuyUpgrade(card.key)}
-                          disabled={isMax || !canAfford}
-                          className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
-                            isMax
-                              ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
-                              : canAfford
-                                ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
-                                : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
-                          }`}
-                        >
-                          {isMax ? 'Owned' : canAfford ? `Buy (${cost} RP)` : `Need ${needed} more RP`}
-                        </button>
+              <div className="space-y-3 pt-0.5">
+                {TERMINAL_SECTIONS.map((section) => {
+                  const cards = UPGRADE_SPECS.filter((s) => section.categories.includes(s.category));
+                  return (
+                    <div key={section.title} className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                        {section.title}:
                       </div>
-                    );
-                  })}
-                </div>
+                      <div className={`grid ${section.colsClass} gap-2.5`}>
+                        {cards.map((card) => {
+                          const lvl = getUpgradeLevel(upgrades, card.key);
+                          const isMax = lvl >= card.maxLevel;
+                          const cost = getNextUpgradeCost(card.key, lvl) ?? 0;
+                          const prereqMet = isUpgradePrerequisiteMet(upgrades, card.key);
+                          const prereqTitle = card.requires
+                            ? UPGRADE_SPECS_BY_KEY[card.requires].shortLabel
+                            : '';
+                          const canAfford = !isMax && prereqMet && researchPoints >= cost;
+                          const needed = isMax ? 0 : Math.max(0, cost - researchPoints);
+                          const effectText = card.effects[lvl] ?? card.effects[0];
+                          return (
+                            <div
+                              key={card.key}
+                              data-testid={`upgrade-card-${card.key}`}
+                              className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2"
+                            >
+                              <div className="space-y-1">
+                                <div className="font-bold text-white flex items-center justify-between gap-1.5">
+                                  <span className="text-xs font-sans tracking-tight">{card.title}</span>
+                                  {isMax && <span className="text-emerald-400 text-[10px] font-bold shrink-0">✓ MAX</span>}
+                                </div>
+                                <div className="flex items-center gap-1.5 py-0.5">
+                                  <div className="flex items-center gap-1">
+                                    {Array.from({ length: card.maxLevel }, (_, idx) => (
+                                      <span
+                                        key={idx}
+                                        className={`w-2 h-2 rounded-full ${
+                                          lvl >= idx + 1
+                                            ? 'bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]'
+                                            : 'bg-slate-800 border border-slate-700'
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+                                  <span className="text-[10px] font-mono text-slate-400">
+                                    Level {lvl}/{card.maxLevel}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-400 leading-snug">{card.description}</div>
+                                <div data-testid={`effect-value-${card.key}`} className="text-[10px] text-cyan-300 font-bold pt-0.5">
+                                  {effectText}
+                                </div>
+                              </div>
+                              <button
+                                data-testid={`buy-upgrade-${card.key}`}
+                                onClick={() => onBuyUpgrade(card.key)}
+                                disabled={isMax || !canAfford}
+                                className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
+                                  isMax
+                                    ? 'bg-slate-800 text-emerald-400 cursor-default border border-slate-700'
+                                    : canAfford
+                                      ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md cursor-pointer'
+                                      : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
+                                }`}
+                              >
+                                {isMax
+                                  ? 'Owned'
+                                  : !prereqMet
+                                    ? `Requires ${prereqTitle}`
+                                    : canAfford
+                                      ? `Buy (${cost} RP)`
+                                      : `Need ${needed} more RP`}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

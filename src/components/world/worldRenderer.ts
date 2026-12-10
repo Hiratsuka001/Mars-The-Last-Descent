@@ -12,6 +12,7 @@ import {
 } from '../../render/minimap';
 import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers';
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
+import { getHeadlampProfile, getUpgradeLevel } from '../../data/upgrades';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
@@ -168,6 +169,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   const isNightRender =
     solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
     solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+  const headlampLvl = getUpgradeLevel(upgradesRef.current, 'headlamp');
+  const headlampProfile = getHeadlampProfile(headlampLvl);
 
   // Pass 1: Chunk Terrains
   for (let cy = minCy; cy <= maxCy; cy++) {
@@ -188,7 +191,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         if (collectedMinorSet.has(mf.id)) continue;
         if (mf.worldX >= minWorldX && mf.worldX <= maxWorldX && mf.worldY >= minWorldY && mf.worldY <= maxWorldY) {
           if (mf.nightOnly) {
-            if (isNightRender && isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova)) {
+            if (isNightRender && isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova, headlampLvl)) {
               visibleNightGlints.push(mf);
             }
           } else {
@@ -759,7 +762,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
 
       const playerScreenX = viewCenterW + (player.x - camRenderX) * cameraScale;
       const playerScreenY = viewCenterH + (player.y - 14 - camRenderY) * cameraScale;
-      const coneRadius = 150 * (cameraScale / 3);
+      const coneRadius = headlampProfile.coneRadiusPx * (cameraScale / 3);
       let coneAngle = Math.PI / 2;
       if (player.facing === 'up') coneAngle = -Math.PI / 2;
       else if (player.facing === 'left') coneAngle = Math.PI;
@@ -773,7 +776,13 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       lCtx.fillStyle = pGrad;
       lCtx.beginPath();
       lCtx.moveTo(playerScreenX, playerScreenY);
-      lCtx.arc(playerScreenX, playerScreenY, coneRadius, coneAngle - 0.58, coneAngle + 0.58);
+      lCtx.arc(
+        playerScreenX,
+        playerScreenY,
+        coneRadius,
+        coneAngle - headlampProfile.coneHalfAngle,
+        coneAngle + headlampProfile.coneHalfAngle,
+      );
       lCtx.closePath();
       lCtx.fill();
 

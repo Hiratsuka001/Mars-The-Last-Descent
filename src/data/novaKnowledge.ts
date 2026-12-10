@@ -515,10 +515,13 @@ Earn RP:
 - Valles Marineris Depth Sounder: +${GAME_CONSTANTS.RP.DEPTH_SOUNDER} RP, once
 - 3-star mini-game performance: +${GAME_CONSTANTS.RP.BONUS_3_STAR} RP, once per wreck
 - Moon prequel carry-over: min(${GAME_CONSTANTS.RP.MOON_CARRYOVER_CAP}, relics + 1 if orange soil found), once when starting Mars
-Spend RP at the crashed ship (costs L1 / L2, optional):
+Spend RP at the crashed ship (costs per level, optional):
 - Jetpack: ${GAME_CONSTANTS.UPGRADE_COST.jetpack[0]} / ${GAME_CONSTANTS.UPGRADE_COST.jetpack[1]} RP
 - Scan: ${GAME_CONSTANTS.UPGRADE_COST.scan[0]} / ${GAME_CONSTANTS.UPGRADE_COST.scan[1]} RP
 - Minimap: ${GAME_CONSTANTS.UPGRADE_COST.minimap[0]} / ${GAME_CONSTANTS.UPGRADE_COST.minimap[1]} RP
+- Suit lines (Storm Resist 5/10/18, UV Headlamp 5/10/17, Cold Resist 5/10/17 RP)
+- Scout Drone unlock (6 RP) + Range (5/11/18 RP) + Battery (5/11/18 RP)
+- Rock Analyser unlock (8 RP; enables spending RP in Codex to assay samples & minor finds)
 
 # The ${GAME_CONSTANTS.PARTS_REQUIRED} salvage wrecks (mission -> part -> biomes -> mini-game)
 ${renderMarsWrecksSection()}

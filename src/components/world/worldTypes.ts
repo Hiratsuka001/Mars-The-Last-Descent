@@ -1,4 +1,5 @@
 import type { EquipmentDefinition } from '../../data/equipment';
+import { getHeadlampProfile } from '../../data/upgrades';
 import type { CardinalDirection } from '../../systems/useDirectionalInput';
 
 export interface WorldSceneConfig {
@@ -53,6 +54,7 @@ export interface DustStormHudState {
   phase: DustStormPhase;
   timeLeftS: number;
   isSheltered: boolean;
+  penaltyPct?: number;
 }
 
 /**
@@ -64,6 +66,7 @@ export function isIlluminatedByBeam(
   wy: number,
   player: Pick<WorldPlayerState, 'x' | 'y' | 'facing'>,
   nova: Pick<WorldNovaState, 'x' | 'y'>,
+  headlampLevel = 0,
 ): boolean {
   // NOVA companion glow (~28 world px)
   const ndx = wx - nova.x;
@@ -76,8 +79,9 @@ export function isIlluminatedByBeam(
   const pDistSq = pdx * pdx + pdy * pdy;
   if (pDistSq <= 18 * 18) return true;
 
-  // Player headlamp cone (~54 world px, half-angle ~0.62 rad => cos >= 0.81)
-  if (pDistSq <= 54 * 54 && pDistSq > 0) {
+  // Player headlamp cone scaled by headlamp upgrade level
+  const profile = getHeadlampProfile(headlampLevel);
+  if (pDistSq <= profile.rangePx * profile.rangePx && pDistSq > 0) {
     const pDist = Math.sqrt(pDistSq);
     let fx = 0;
     let fy = 1;
@@ -92,7 +96,7 @@ export function isIlluminatedByBeam(
       fy = 0;
     }
     const dot = (pdx * fx + pdy * fy) / pDist;
-    if (dot >= 0.81) return true;
+    if (dot >= profile.minDot) return true;
   }
 
   return false;

@@ -366,7 +366,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                   ? `STORM IN ${stormHud.timeLeftS}s`
                   : stormHud.isSheltered
                     ? 'STORM · SHELTERED'
-                    : 'DUST STORM (-22% SPD)'}
+                    : (stormHud.penaltyPct ?? 22) === 0
+                      ? 'STORM · SEALED'
+                      : `DUST STORM (-${stormHud.penaltyPct ?? 22}% SPD)`}
               </span>
               {stormHud.phase === 'active' && (
                 <span className="px-1.5 py-0.5 rounded bg-slate-900/90 text-amber-300 font-bold">
