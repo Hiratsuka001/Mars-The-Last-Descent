@@ -1,6 +1,23 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { buildNovaSystemPrompt } from '../src/data/novaKnowledge';
 import type { MarsGameContext, MoonGameContext, NovaGameContext } from '../src/data/novaContext';
+import { QUEST_DEFINITIONS } from '../src/data/quests';
+import { STORY_SPOT_DEFINITIONS } from '../src/data/storySpots';
+
+const KNOWN_QUEST_IDS: ReadonlySet<string> = new Set(Object.keys(QUEST_DEFINITIONS));
+const KNOWN_STORY_SPOT_KINDS: ReadonlySet<string> = new Set(Object.keys(STORY_SPOT_DEFINITIONS));
+const DROP_DIRECTION_PATTERN = /^\d{1,4}m (N|NE|E|SE|S|SW|W|NW)$/;
+
+/** Keeps only IDs the game defines (deduplicated); undefined stays undefined. */
+export function keepKnownIds(values: string[] | undefined, known: ReadonlySet<string>): string[] | undefined {
+  if (values === undefined) return undefined;
+  return [...new Set(values.filter((v) => known.has(v)))];
+}
+
+/** Accepts only the "<distance>m <compass>" label the game produces, e.g. "40m NE". */
+export function normalizeDropDirection(value: string | undefined): string | undefined {
+  return value !== undefined && DROP_DIRECTION_PATTERN.test(value) ? value : undefined;
+}
 
 const DEFAULT_PRIMARY_MODEL = 'gemini-3.6-flash';
 const DEFAULT_FALLBACK_MODEL = 'gemini-3.5-flash';
@@ -236,11 +253,14 @@ export function validateGameContext(
       isShipRepaired: raw.isShipRepaired,
       nearObjectName: raw.nearObjectName,
       minorFindsCount: raw.minorFindsCount !== undefined ? Math.floor(raw.minorFindsCount) : undefined,
-      discoveredStorySpotKinds: raw.discoveredStorySpotKinds !== undefined ? [...raw.discoveredStorySpotKinds] : undefined,
+      // IDs and the direction label end up in NOVA's prompt, so only values the game itself
+      // can produce get through. Unknown values are dropped rather than rejected, so a page
+      // built from a slightly different game version still gets answers from NOVA.
+      discoveredStorySpotKinds: keepKnownIds(raw.discoveredStorySpotKinds, KNOWN_STORY_SPOT_KINDS),
       supplyDropsClaimed: raw.supplyDropsClaimed !== undefined ? Math.floor(raw.supplyDropsClaimed) : undefined,
-      activeDropDirection: raw.activeDropDirection,
-      activeQuestIds: raw.activeQuestIds !== undefined ? [...raw.activeQuestIds] : undefined,
-      completedQuestIds: raw.completedQuestIds !== undefined ? [...raw.completedQuestIds] : undefined,
+      activeDropDirection: normalizeDropDirection(raw.activeDropDirection),
+      activeQuestIds: keepKnownIds(raw.activeQuestIds, KNOWN_QUEST_IDS),
+      completedQuestIds: keepKnownIds(raw.completedQuestIds, KNOWN_QUEST_IDS),
       stormState: raw.stormState as MarsGameContext['stormState'],
       isSheltered: raw.isSheltered,
     };

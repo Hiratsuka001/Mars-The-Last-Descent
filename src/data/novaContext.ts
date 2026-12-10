@@ -3,6 +3,7 @@ import { SCIENCE_SAMPLES } from './samples';
 import { LANDMARK_DEFINITIONS } from './landmarks';
 import { MOON_RELICS, MOON_MONUMENTS, MOON_ROCKS, MOON_SECRETS, MOON_ICE_DEPOSITS } from './moonMap';
 import { GAME_CONSTANTS } from './gameFacts';
+import { QUEST_DEFINITIONS } from './quests';
 
 export type NovaEventType =
   | 'part_salvaged'
@@ -207,6 +208,15 @@ export function formatRecentEventsBlock(n = 5): string {
   return events.map(formatSingleEvent).join('\n');
 }
 
+/** Describes active quests by their in-game title and goal so NOVA can talk about them; unknown IDs are skipped. */
+export function describeActiveQuests(ids: string[] | undefined): string {
+  const described = (ids ?? [])
+    .map((id) => QUEST_DEFINITIONS[id])
+    .filter((q): q is NonNullable<typeof q> => Boolean(q))
+    .map((q) => `"${q.title}" (${q.description})`);
+  return described.length > 0 ? described.join('; ') : 'none';
+}
+
 export function formatGameStateBlock(ctx: NovaGameContext): string {
   if (ctx.location === 'moon') {
     const relicNames = ctx.relicIds
@@ -253,7 +263,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `minor_finds: ${ctx.minorFindsCount ?? 0} collected`,
     `story_spots: ${(ctx.discoveredStorySpotKinds ?? []).length}/8 cataloged`,
     `supply_drops: ${ctx.supplyDropsClaimed ?? 0} claimed${ctx.activeDropDirection ? ` (active beacon ${ctx.activeDropDirection})` : ''}`,
-    `side_quests: ${(ctx.completedQuestIds ?? []).length} done; active = ${(ctx.activeQuestIds ?? []).join(', ') || 'none'}`,
+    `side_quests: ${(ctx.completedQuestIds ?? []).length} done; active = ${describeActiveQuests(ctx.activeQuestIds)}`,
     `dust_storm: ${ctx.stormState || 'clear'}${ctx.stormState === 'active' ? (ctx.isSheltered ? ' (sheltered)' : ' (exposed)') : ''}`,
     `landmarks: ${ctx.discoveredLandmarkIds.length}/${Object.keys(LANDMARK_DEFINITIONS).length} discovered = ${landmarkNames.length > 0 ? landmarkNames.join(', ') : 'none'}; depth_sounder_used: ${ctx.canyonSounded}`,
     `research_points: ${ctx.researchPoints}`,
