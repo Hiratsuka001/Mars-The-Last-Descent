@@ -368,6 +368,9 @@ describe('validateGameContext', () => {
     expect(validateGameContext({ ...validMarsContext(), activeQuestIds: ['a', 'b', 'c', 'd', 'e'] })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), completedQuestIds: 'q_minor_5' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), activeQuestIds: ['q_minor_5'], completedQuestIds: ['q_pet_nova'] }).ok).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), stormState: 'tornado' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), isSheltered: 'yes' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), stormState: 'active', isSheltered: true }).ok).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });

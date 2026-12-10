@@ -11,6 +11,7 @@ export type NovaEventType =
   | 'story_spot_found'
   | 'supply_drop_reached'
   | 'quest_completed'
+  | 'storm_started'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -56,6 +57,8 @@ export interface MarsGameContext {
   activeDropDirection?: string;
   activeQuestIds?: string[];
   completedQuestIds?: string[];
+  stormState?: 'clear' | 'warning' | 'active';
+  isSheltered?: boolean;
 }
 
 export interface MoonGameContext {
@@ -163,6 +166,8 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} supply drop${suffix}`;
     case 'quest_completed':
       return `- ${timePrefix} quest completed${suffix}`;
+    case 'storm_started':
+      return `- ${timePrefix} dust storm arrived${suffix}`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -249,6 +254,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `story_spots: ${(ctx.discoveredStorySpotKinds ?? []).length}/8 cataloged`,
     `supply_drops: ${ctx.supplyDropsClaimed ?? 0} claimed${ctx.activeDropDirection ? ` (active beacon ${ctx.activeDropDirection})` : ''}`,
     `side_quests: ${(ctx.completedQuestIds ?? []).length} done; active = ${(ctx.activeQuestIds ?? []).join(', ') || 'none'}`,
+    `dust_storm: ${ctx.stormState || 'clear'}${ctx.stormState === 'active' ? (ctx.isSheltered ? ' (sheltered)' : ' (exposed)') : ''}`,
     `landmarks: ${ctx.discoveredLandmarkIds.length}/${Object.keys(LANDMARK_DEFINITIONS).length} discovered = ${landmarkNames.length > 0 ? landmarkNames.join(', ') : 'none'}; depth_sounder_used: ${ctx.canyonSounded}`,
     `research_points: ${ctx.researchPoints}`,
     `upgrades: jetpack L${ctx.upgrades.jetpack}, scan L${ctx.upgrades.scan}, minimap L${ctx.upgrades.minimap}`,

@@ -18,6 +18,8 @@ import type {
   ActiveSupplyDrop,
   SupplyDropHudState,
   QuestToastData,
+  DustStormHudState,
+  DustStormPhase,
 } from './world/worldTypes';
 export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem } from '../world/chunk';
@@ -195,6 +197,21 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const completedQuestIdsRef = useRef<string[]>([]);
   const [questToast, setQuestToast] = useState<QuestToastData | null>(null);
   const questToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Martian Dust Storms State
+  const stormPhaseRef = useRef<DustStormPhase>('clear');
+  const stormTimerRef = useRef<number>(GAME_CONSTANTS.DUST_STORM.FIRST_DELAY_S);
+  const stormIntensityRef = useRef<number>(0);
+  const isShelteredRef = useRef<boolean>(false);
+  const lastStormHudSecRef = useRef<number>(0);
+  const stormQuestTriggeredRef = useRef<boolean>(false);
+  const stormCountRef = useRef<number>(0);
+  const [stormHud, setStormHud] = useState<DustStormHudState>({
+    phase: 'clear',
+    timeLeftS: 0,
+    isSheltered: false,
+  });
+  const triggerDustStormDebugRef = useRef<(phase?: 'warning' | 'active' | 'clear') => void>(() => {});
 
   // NOVA Sonar Ping & Compass Navigation State
   const [sonarCooldown, setSonarCooldown] = useState<number>(0);
@@ -722,6 +739,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getStorySpotsList = () => storySpotsListRef.current;
     window.__spawnSupplyDrop = () => triggerSpawnSupplyDropRef.current();
     window.__getActiveQuests = () => activeQuestsRef.current;
+    window.__triggerDustStorm = (phase = 'active') => triggerDustStormDebugRef.current(phase);
     window.__teleportToSupplyDrop = () => {
       const drop = activeSupplyDropRef.current;
       if (!drop) return { success: false };
@@ -1231,6 +1249,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getStorySpotsList;
       delete window.__spawnSupplyDrop;
       delete window.__getActiveQuests;
+      delete window.__triggerDustStorm;
       delete window.__teleportToSupplyDrop;
       delete window.__teleportToStorySpot;
       delete window.__getMinorFindsNearby;
@@ -1511,6 +1530,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     activeQuestsRef.current = resetQuests;
     setCompletedQuestIds([]);
     completedQuestIdsRef.current = [];
+    stormPhaseRef.current = 'clear';
+    stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.FIRST_DELAY_S;
+    stormIntensityRef.current = 0;
+    lastStormHudSecRef.current = 0;
+    stormQuestTriggeredRef.current = false;
+    setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: false });
     setRecoveredLogIds([]);
     recoveredLogIdsRef.current = [];
     setResearchPoints(0);
@@ -2002,6 +2027,80 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     triggerAutoSave(true);
   }, [triggerAutoSave, triggerCameraShake]);
 
+  // Dust Storm lifecycle callbacks
+  const handleStartStormWarning = useCallback(() => {
+    stormPhaseRef.current = 'warning';
+    stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.WARNING_DURATION_S;
+    lastStormHudSecRef.current = GAME_CONSTANTS.DUST_STORM.WARNING_DURATION_S;
+    setStormHud({
+      phase: 'warning',
+      timeLeftS: GAME_CONSTANTS.DUST_STORM.WARNING_DURATION_S,
+      isSheltered: isShelteredRef.current,
+    });
+    sound.playHover();
+
+    const stormMessages = [
+      "Dust storm front inbound (12s)! In 2018 a global dust storm ended Opportunity's 14-year mission. Shelter by ship or wrecks!",
+      'Martian dust squall approaching (12s)! Fine iron-oxide dust dims skies and radar—shelter beside the ship or a wreck.',
+      'Dust storm warning (12s)! Curiosity & Perseverance survived the 2018 global storm on nuclear power while solar rovers went dark.',
+    ];
+    const msg = stormMessages[stormCountRef.current % stormMessages.length];
+    stormCountRef.current += 1;
+    setNovaBubble({ text: msg, mood: 'warning' });
+    novaBubbleTimerRef.current = 6.0;
+    generalBubbleCooldownRef.current = 12.0;
+  }, []);
+
+  const handleStartStormActive = useCallback(() => {
+    stormPhaseRef.current = 'active';
+    stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S;
+    stormQuestTriggeredRef.current = false;
+    lastStormHudSecRef.current = GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S;
+    setStormHud({
+      phase: 'active',
+      timeLeftS: GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S,
+      isSheltered: isShelteredRef.current,
+    });
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'storm_started',
+      detail: 'Martian dust storm sweeping sector',
+    });
+    setNovaBubble({
+      text: isShelteredRef.current
+        ? 'Dust storm hitting! Good call sheltering here—no slowdown.'
+        : 'Dust storm active! Visibility & minimap degraded—shelter by ship or any wreck!',
+      mood: 'warning',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 10.0;
+  }, []);
+
+  const handleClearStorm = useCallback(() => {
+    stormPhaseRef.current = 'clear';
+    stormTimerRef.current = GAME_CONSTANTS.DUST_STORM.INTERVAL_S;
+    lastStormHudSecRef.current = 0;
+    stormQuestTriggeredRef.current = false;
+    setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: isShelteredRef.current });
+    setNovaBubble({
+      text: 'Dust front clearing—visibility and radar telemetry nominal.',
+      mood: 'idle',
+    });
+    novaBubbleTimerRef.current = 3.5;
+  }, []);
+
+  triggerDustStormDebugRef.current = (phase = 'active') => {
+    if (phase === 'warning') {
+      handleStartStormWarning();
+    } else if (phase === 'active') {
+      stormIntensityRef.current = 0.85;
+      handleStartStormActive();
+    } else {
+      stormIntensityRef.current = 0;
+      handleClearStorm();
+    }
+  };
+
   // Deploy Depth Sounder Probe into Valles Marineris Abyss (+3 RP)
   const triggerCanyonProbe = useCallback(() => {
     if (soundedLandmarksRef.current.includes('canyon_rim')) return;
@@ -2370,6 +2469,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         : undefined,
       activeQuestIds: activeQuestsRef.current.map((q) => q.id),
       completedQuestIds: [...completedQuestIdsRef.current],
+      stormState: stormPhaseRef.current,
+      isSheltered: isShelteredRef.current,
     };
   }, []);
 
@@ -2440,6 +2541,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isNearSupplyDropRef,
         lastSupplyHudSecRef,
         lastSupplyBoostSecRef,
+        stormPhaseRef,
+        stormTimerRef,
+        stormIntensityRef,
+        isShelteredRef,
+        lastStormHudSecRef,
+        stormQuestTriggeredRef,
         footprintsRef,
         particlesRef,
         novaTrotTargetRef,
@@ -2482,6 +2589,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         setIsNearSupplyDrop,
         setSupplyDropHud,
         setSupplyBoostHudSec,
+        setStormHud,
+        onStartStormWarning: handleStartStormWarning,
+        onStartStormActive: handleStartStormActive,
+        onClearStorm: handleClearStorm,
         setNearbySample,
         setNearbyMinorFind,
         setCanProbeCanyon,
@@ -2532,6 +2643,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isShipRepairedRef,
         activeSupplyDropRef,
         isNearSupplyDropRef,
+        stormIntensityRef,
+        isShelteredRef,
         debugSpritesRef,
         solTimeRef,
         lightCanvasRef,
@@ -2558,7 +2671,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent]);
+  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
 
   const handleTouchInteract = useCallback(() => {
     if (nearbyEquipment) {
@@ -2606,6 +2719,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         storySpotToast={storySpotToast}
         supplyDropHud={supplyDropHud}
         supplyBoostHudSec={supplyBoostHudSec}
+        stormHud={stormHud}
         activeQuests={activeQuests}
         completedQuestsCount={completedQuestIds.length}
         questToast={questToast}

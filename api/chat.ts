@@ -119,6 +119,7 @@ function isFiniteInRange(value: unknown, min: number, max: number): value is num
 }
 
 const VALID_BIOMES = new Set(['rocky', 'desert', 'snow', 'grassland']);
+const VALID_STORM_STATES = new Set(['clear', 'warning', 'active']);
 const MARS_CONTEXT_KEYS = [
   'location',
   'solNumber',
@@ -143,6 +144,8 @@ const MARS_CONTEXT_KEYS = [
   'activeDropDirection',
   'activeQuestIds',
   'completedQuestIds',
+  'stormState',
+  'isSheltered',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -203,7 +206,9 @@ export function validateGameContext(
       (raw.supplyDropsClaimed !== undefined && !isFiniteInRange(raw.supplyDropsClaimed, 0, 10_000)) ||
       (raw.activeDropDirection !== undefined && !isSafeString(raw.activeDropDirection, 32)) ||
       (raw.activeQuestIds !== undefined && !isStringArray(raw.activeQuestIds, 4)) ||
-      (raw.completedQuestIds !== undefined && !isStringArray(raw.completedQuestIds, 32))
+      (raw.completedQuestIds !== undefined && !isStringArray(raw.completedQuestIds, 32)) ||
+      (raw.stormState !== undefined && (typeof raw.stormState !== 'string' || !VALID_STORM_STATES.has(raw.stormState))) ||
+      (raw.isSheltered !== undefined && typeof raw.isSheltered !== 'boolean')
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -236,6 +241,8 @@ export function validateGameContext(
       activeDropDirection: raw.activeDropDirection,
       activeQuestIds: raw.activeQuestIds !== undefined ? [...raw.activeQuestIds] : undefined,
       completedQuestIds: raw.completedQuestIds !== undefined ? [...raw.completedQuestIds] : undefined,
+      stormState: raw.stormState as MarsGameContext['stormState'],
+      isSheltered: raw.isSheltered,
     };
     return { ok: true, value: validMars };
   }

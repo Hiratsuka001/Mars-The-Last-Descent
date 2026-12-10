@@ -31,6 +31,15 @@ export const GAME_CONSTANTS = {
     BOOST_SPEED_MULT: 1.25,
     INTERACT_RADIUS_PX: 34,
   },
+  DUST_STORM: {
+    FIRST_DELAY_S: 120,
+    INTERVAL_S: 170,
+    WARNING_DURATION_S: 12,
+    ACTIVE_DURATION_S: 38,
+    SLOW_MULT: 0.78,
+    SHIP_SHELTER_PX: 72,
+    WRECK_SHELTER_PX: 52,
+  },
   CALIBRATION: {
     gimbal: { target: 0, tolerance: 2, start: 12 },
     powerBusHz: { min: 58, max: 62, target: 60, start: 30 },

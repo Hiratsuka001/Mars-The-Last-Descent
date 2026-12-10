@@ -12,7 +12,7 @@ import {
 } from '../../render/minimap';
 import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers';
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
-import type { PlayerUpgrades } from '../../systems/saveManager';
+import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type {
@@ -58,6 +58,8 @@ export interface WorldRenderParams {
   isShipRepairedRef: React.MutableRefObject<boolean>;
   activeSupplyDropRef: React.MutableRefObject<ActiveSupplyDrop | null>;
   isNearSupplyDropRef: React.MutableRefObject<boolean>;
+  stormIntensityRef: React.MutableRefObject<number>;
+  isShelteredRef: React.MutableRefObject<boolean>;
   debugSpritesRef: React.MutableRefObject<{ playerSprite: string; novaSprite: string }>;
   solTimeRef: React.MutableRefObject<number>;
   lightCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -113,6 +115,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     isShipRepairedRef,
     activeSupplyDropRef,
     isNearSupplyDropRef,
+    stormIntensityRef,
+    isShelteredRef,
     debugSpritesRef,
     solTimeRef,
     lightCanvasRef,
@@ -823,6 +827,41 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   }
 
   // ==========================================
+  // PASS 3a: MARTIAN DUST STORM VISIBILITY OVERLAY
+  // ==========================================
+  const stormInt = stormIntensityRef.current;
+  const reduceMotionActive = isReduceMotionEnabled();
+  if (stormInt > 0.02) {
+    const sheltered = isShelteredRef.current;
+    const baseAlpha = stormInt * (sheltered ? 0.24 : 0.42);
+    ctx.save();
+    ctx.fillStyle = `rgba(154, 52, 18, ${baseAlpha})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const pScrX = viewCenterW + (player.x - camRenderX) * cameraScale;
+    const pScrY = viewCenterH + (player.y - 12 - camRenderY) * cameraScale;
+    const clearR = (sheltered ? 180 : 120) * (cameraScale / 3);
+    const outerR = Math.max(canvas.width, canvas.height) * 0.65;
+    const dustVig = ctx.createRadialGradient(pScrX, pScrY, clearR * 0.4, pScrX, pScrY, outerR);
+    dustVig.addColorStop(0, 'rgba(124, 45, 18, 0)');
+    dustVig.addColorStop(0.55, `rgba(124, 45, 18, ${stormInt * (sheltered ? 0.14 : 0.34)})`);
+    dustVig.addColorStop(1, `rgba(67, 20, 7, ${stormInt * (sheltered ? 0.28 : 0.62)})`);
+    ctx.fillStyle = dustVig;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (!reduceMotionActive && stormInt > 0.35) {
+      ctx.fillStyle = `rgba(253, 186, 116, ${stormInt * 0.14})`;
+      const bandShift = (time * 0.25) % canvas.width;
+      for (let b = 0; b < 5; b++) {
+        const bx = ((b * 280 - bandShift) % (canvas.width + 260)) - 130;
+        const by = (b * 157 + 60) % canvas.height;
+        ctx.fillRect(bx, by, 140, 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  // ==========================================
   // PASS 3b: SONAR RADAR EXPANDING WAVE
   // ==========================================
   if (sonarWaveRef.current && sonarWaveRef.current.active) {
@@ -1118,6 +1157,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         landmarksListRef.current,
         discoveredLandmarksRef.current,
         activeDrop,
+        stormIntensityRef.current,
+        reduceMotionActive,
       );
     }
   }
@@ -1144,6 +1185,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         landmarksListRef.current,
         discoveredLandmarksRef.current,
         activeDrop,
+        stormIntensityRef.current,
+        reduceMotionActive,
       );
     }
   }

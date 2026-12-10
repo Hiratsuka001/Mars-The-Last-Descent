@@ -47,6 +47,14 @@ export interface QuestToastData {
   rewardRp: number;
 }
 
+export type DustStormPhase = 'clear' | 'warning' | 'active';
+
+export interface DustStormHudState {
+  phase: DustStormPhase;
+  timeLeftS: number;
+  isSheltered: boolean;
+}
+
 export interface MinorFindToastData {
   name: string;
   fact: string;

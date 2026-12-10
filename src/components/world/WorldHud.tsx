@@ -10,8 +10,10 @@ import {
   Microscope,
   Moon,
   Radio,
+  Shield,
   Sparkles,
   Sun,
+  Wind,
 } from 'lucide-react';
 import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { QUEST_DEFINITIONS, type ActiveQuestState } from '../../data/quests';
@@ -21,7 +23,7 @@ import type { CardinalDirection, TouchDirectionalState } from '../../systems/use
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
-import type { MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
+import type { DustStormHudState, MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
   isLaunching: boolean;
@@ -45,6 +47,7 @@ export interface WorldHudProps {
   storySpotToast: StorySpotToastData | null;
   supplyDropHud: SupplyDropHudState | null;
   supplyBoostHudSec: number;
+  stormHud: DustStormHudState;
   activeQuests: ActiveQuestState[];
   completedQuestsCount: number;
   questToast: QuestToastData | null;
@@ -107,6 +110,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   storySpotToast,
   supplyDropHud,
   supplyBoostHudSec,
+  stormHud,
   activeQuests,
   completedQuestsCount,
   questToast,
@@ -323,9 +327,39 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         </div>
       )}
 
-      {/* Active Orbital Supply Drop & Overcharge Banner */}
-      {!isLaunching && !showEnding && (supplyDropHud || supplyBoostHudSec > 0) && (
+      {/* Active Orbital Supply Drop, Dust Storm & Overcharge Banner */}
+      {!isLaunching && !showEnding && (supplyDropHud || supplyBoostHudSec > 0 || stormHud.phase !== 'clear') && (
         <div className="absolute sm:top-20 top-28 right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none">
+          {stormHud.phase !== 'clear' && (
+            <div
+              data-testid="storm-hud"
+              className={`px-3 py-1.5 rounded-xl border font-mono text-[11px] shadow-lg flex items-center gap-2 ${
+                stormHud.phase === 'warning'
+                  ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                  : stormHud.isSheltered
+                    ? 'bg-emerald-950/90 border-emerald-400/70 text-emerald-200'
+                    : 'bg-orange-950/90 border-orange-400/80 text-orange-200'
+              }`}
+            >
+              {stormHud.phase === 'active' && stormHud.isSheltered ? (
+                <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Wind className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+              )}
+              <span className="font-bold text-white">
+                {stormHud.phase === 'warning'
+                  ? `STORM IN ${stormHud.timeLeftS}s`
+                  : stormHud.isSheltered
+                    ? 'STORM · SHELTERED'
+                    : 'DUST STORM (-22% SPD)'}
+              </span>
+              {stormHud.phase === 'active' && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-900/90 text-amber-300 font-bold">
+                  {stormHud.timeLeftS}s
+                </span>
+              )}
+            </div>
+          )}
           {supplyDropHud && (
             <div
               data-testid="supply-drop-hud"

@@ -277,7 +277,9 @@ export class MinimapRenderer {
     revealedSampleGlints?: boolean,
     landmarks?: PlacedLandmark[],
     discoveredLandmarkIds?: string[],
-    supplyDrop?: { tileX: number; tileY: number } | null
+    supplyDrop?: { tileX: number; tileY: number } | null,
+    stormIntensity?: number,
+    reduceMotion?: boolean
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -536,6 +538,30 @@ export class MinimapRenderer {
     targetCtx.fillRect(-1, -1, 2, 2);
     targetCtx.restore();
 
+    // 4b. Martian Dust Storm Radio Interference / Fuzz
+    if (stormIntensity && stormIntensity > 0.05) {
+      const fuzzAlpha = Math.min(0.68, stormIntensity * 0.65);
+      targetCtx.fillStyle = `rgba(180, 83, 9, ${fuzzAlpha * 0.55})`;
+      targetCtx.fillRect(0, 0, size, size);
+      const stepY = reduceMotion ? 8 : 5;
+      const phase = reduceMotion ? 0 : Math.floor(time * 0.04);
+      targetCtx.fillStyle = `rgba(253, 186, 116, ${fuzzAlpha * 0.45})`;
+      for (let sy = 4; sy < size - 4; sy += stepY) {
+        const bandOffset = ((sy * 17 + phase * 13) % 29) - 14;
+        if (((sy + phase) % 3) === 0) {
+          targetCtx.fillRect(Math.max(4, 16 + bandOffset), sy, size - 32, 1.5);
+        }
+      }
+      if (!reduceMotion) {
+        targetCtx.fillStyle = `rgba(254, 215, 170, ${fuzzAlpha * 0.5})`;
+        for (let k = 0; k < 28; k++) {
+          const sx = ((k * 73 + phase * 37) % (size - 16)) + 8;
+          const sy = ((k * 41 + phase * 19) % (size - 16)) + 8;
+          targetCtx.fillRect(sx, sy, 2, 2);
+        }
+      }
+    }
+
     targetCtx.restore(); // Restore clip
 
     // 5. Decorative Sci-Fi Circular Frame & Bezel
@@ -652,7 +678,9 @@ export class MinimapRenderer {
     revealedSampleGlints?: boolean,
     landmarks?: PlacedLandmark[],
     discoveredLandmarkIds?: string[],
-    supplyDrop?: { tileX: number; tileY: number } | null
+    supplyDrop?: { tileX: number; tileY: number } | null,
+    stormIntensity?: number,
+    reduceMotion?: boolean
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -867,6 +895,21 @@ export class MinimapRenderer {
     targetCtx.fillStyle = '#ffffff';
     targetCtx.fillRect(-1.5, -1.5, 3, 3);
     targetCtx.restore();
+
+    if (stormIntensity && stormIntensity > 0.05) {
+      const fuzzAlpha = Math.min(0.6, stormIntensity * 0.55);
+      targetCtx.fillStyle = `rgba(180, 83, 9, ${fuzzAlpha * 0.5})`;
+      targetCtx.fillRect(0, 0, size, size);
+      if (!reduceMotion) {
+        const phase = Math.floor(time * 0.03);
+        targetCtx.fillStyle = `rgba(253, 186, 116, ${fuzzAlpha * 0.35})`;
+        for (let sy = 10; sy < size - 10; sy += 10) {
+          if ((sy + phase) % 4 === 0) {
+            targetCtx.fillRect(16, sy, size - 32, 2);
+          }
+        }
+      }
+    }
 
     targetCtx.restore(); // Restore clip
 

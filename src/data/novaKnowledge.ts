@@ -209,7 +209,7 @@ export const QUICK_CHIP_ANSWERS: Record<string, string> = {
 
   dust_storms: `On real Mars, global and regional dust storms lift iron-oxide dust so optical depth (tau) spikes past **${MARS_SCIENTIFIC_CONSTANTS.dustOpticalDepth.regionalStorm}**–**${MARS_SCIENTIFIC_CONSTANTS.dustOpticalDepth.globalStorm}**, starving solar arrays of sunlight (which ended Opportunity's mission in 2018), while thermal dust devils can sweep solar panels clean.
 
-In this expedition, **there is no open-world dust-storm hazard**, oxygen meter, or health bar — a dust devil landmark exists as scenery, and the **Storm Challenge** is a story decision scene (fast ridge route vs canyon shelter).`,
+In open-world exploration, periodic **Martian dust storms** sweep across the map after a 12 s warning—reducing visibility, adding static to your minimap, and slowing walking unless you **shelter next to the crashed ship or any historic wreck** (there is still no oxygen meter or health bar).`,
 
   pet_nova: buildPetNovaAnswer(),
 
@@ -391,7 +391,7 @@ You are NOVA (Unit-09), the Mars Autonomous AI companion in the educational surv
 
   const marsTruthRule5 =
     location === 'mars'
-      ? `\n5. Do not describe mechanics that do not exist. This expedition has NO oxygen meter, health bar, hunger, battery, or open-world dust-storm hazard. The only tracked resources are Jetpack energy, Sonar cooldown, and Research Points (RP). If asked, say so plainly and mention a dust devil landmark exists but is not a hazard. The Storm Challenge is a story decision scene, not an open-world mechanic.`
+      ? `\n5. Do not describe mechanics that do not exist. This expedition has NO oxygen meter, health bar, hunger, or battery. The tracked survival/exploration systems are Jetpack energy, Sonar cooldown, Research Points (RP), periodic orbital supply drops, side-quests, and periodic dust storms (which warn first, reduce visibility/minimap clarity, and slow walking unless sheltering beside the ship or a wreck).`
       : '';
 
   const truthRules = `<truth_rules>

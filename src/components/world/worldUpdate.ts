@@ -13,6 +13,8 @@ import type { QuestProgressEvent } from '../../data/quests';
 import type { PlayerUpgrades } from '../../systems/saveManager';
 import type {
   ActiveSupplyDrop,
+  DustStormHudState,
+  DustStormPhase,
   FootprintDecal,
   SolTimeDisplay,
   SupplyDropHudState,
@@ -49,6 +51,12 @@ export interface WorldUpdateParams {
   isNearSupplyDropRef: React.MutableRefObject<boolean>;
   lastSupplyHudSecRef: React.MutableRefObject<number>;
   lastSupplyBoostSecRef: React.MutableRefObject<number>;
+  stormPhaseRef: React.MutableRefObject<DustStormPhase>;
+  stormTimerRef: React.MutableRefObject<number>;
+  stormIntensityRef: React.MutableRefObject<number>;
+  isShelteredRef: React.MutableRefObject<boolean>;
+  lastStormHudSecRef: React.MutableRefObject<number>;
+  stormQuestTriggeredRef: React.MutableRefObject<boolean>;
   footprintsRef: React.MutableRefObject<FootprintDecal[]>;
   particlesRef: React.MutableRefObject<WorldParticle[]>;
   novaTrotTargetRef: React.MutableRefObject<{ x: number; y: number; timer: number } | null>;
@@ -97,6 +105,10 @@ export interface WorldUpdateParams {
   setIsNearSupplyDrop: (v: boolean) => void;
   setSupplyDropHud: (v: SupplyDropHudState | null) => void;
   setSupplyBoostHudSec: (v: number) => void;
+  setStormHud: (v: DustStormHudState) => void;
+  onStartStormWarning: () => void;
+  onStartStormActive: () => void;
+  onClearStorm: () => void;
   setNearbySample: (v: PlacedSample | null) => void;
   setNearbyMinorFind: (v: MinorFindItem | null) => void;
   setCanProbeCanyon: (v: boolean) => void;
@@ -153,6 +165,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isNearSupplyDropRef,
     lastSupplyHudSecRef,
     lastSupplyBoostSecRef,
+    stormPhaseRef,
+    stormTimerRef,
+    stormIntensityRef,
+    isShelteredRef,
+    lastStormHudSecRef,
+    stormQuestTriggeredRef,
     footprintsRef,
     particlesRef,
     novaTrotTargetRef,
@@ -195,6 +213,10 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     setIsNearSupplyDrop,
     setSupplyDropHud,
     setSupplyBoostHudSec,
+    setStormHud,
+    onStartStormWarning,
+    onStartStormActive,
+    onClearStorm,
     setNearbySample,
     setNearbyMinorFind,
     setCanProbeCanyon,
@@ -281,7 +303,82 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const supplyMult = supplyBoostTimerRef.current > 0 ? GAME_CONSTANTS.SUPPLY_DROP.BOOST_SPEED_MULT : 1.0;
   const sprintMult = isSprinting ? GAME_CONSTANTS.SPRINT_MULT : 1.0;
   const biomeMult = GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
-  const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult;
+
+  // Dust storm lifecycle & shelter detection
+  let isSheltered = Math.hypot(player.x - ship.x, player.y - ship.y) <= GAME_CONSTANTS.DUST_STORM.SHIP_SHELTER_PX;
+  if (!isSheltered) {
+    for (let i = 0; i < equipmentList.length; i++) {
+      const eq = equipmentList[i];
+      if (Math.hypot(player.x - eq.worldX, player.y - eq.worldY) <= GAME_CONSTANTS.DUST_STORM.WRECK_SHELTER_PX) {
+        isSheltered = true;
+        break;
+      }
+    }
+  }
+  const prevSheltered = isShelteredRef.current;
+  isShelteredRef.current = isSheltered;
+
+  if (!isPaused && !isLaunching && !showEnding) {
+    stormTimerRef.current = Math.max(0, stormTimerRef.current - dt);
+    if (stormPhaseRef.current === 'clear') {
+      stormIntensityRef.current = Math.max(0, stormIntensityRef.current - dt * 0.6);
+      if (stormTimerRef.current <= 0) {
+        onStartStormWarning();
+      }
+    } else if (stormPhaseRef.current === 'warning') {
+      stormIntensityRef.current = Math.min(0.22, stormIntensityRef.current + dt * 0.05);
+      const sec = Math.ceil(stormTimerRef.current);
+      if (sec !== lastStormHudSecRef.current) {
+        lastStormHudSecRef.current = sec;
+        setStormHud({ phase: 'warning', timeLeftS: sec, isSheltered });
+      }
+      if (stormTimerRef.current <= 0) {
+        onStartStormActive();
+      }
+    } else if (stormPhaseRef.current === 'active') {
+      stormIntensityRef.current = Math.min(1, stormIntensityRef.current + dt * 0.5);
+      if (isSheltered && !stormQuestTriggeredRef.current) {
+        stormQuestTriggeredRef.current = true;
+        onQuestEvent({ trigger: 'storm_shelter' });
+      }
+      const sec = Math.ceil(stormTimerRef.current);
+      if (sec !== lastStormHudSecRef.current || prevSheltered !== isSheltered) {
+        lastStormHudSecRef.current = sec;
+        setStormHud({ phase: 'active', timeLeftS: sec, isSheltered });
+      }
+      // Spawn wind-blown Martian dust streaks (capped cleanly & respects Reduce Motion)
+      const reduceM = isReduceMotionEnabled();
+      const maxStormMotes = reduceM ? 3 : isMobileDevice ? 10 : 24;
+      const spawnChance = reduceM ? 0.08 : isMobileDevice ? 0.35 : 0.65;
+      if (Math.random() < spawnChance) {
+        let stormMoteCount = 0;
+        for (let i = 0; i < particlesRef.current.length; i++) {
+          if (particlesRef.current[i].shape === 'circle') stormMoteCount++;
+        }
+        if (stormMoteCount < maxStormMotes) {
+          particlesRef.current.push({
+            x: player.x + 150 + (Math.random() - 0.5) * 60,
+            y: player.y + (Math.random() - 0.5) * 180,
+            vx: reduceM ? -35 : -130 - Math.random() * 60,
+            vy: reduceM ? 6 : 22 + Math.random() * 18,
+            alpha: reduceM ? 0.3 : 0.55,
+            size: reduceM ? 2 : 1.6 + Math.random() * 1.6,
+            color: 'rgba(251, 146, 60, 0.7)',
+            life: 0,
+            maxLife: reduceM ? 1.2 : 0.9,
+            shape: 'circle',
+          });
+        }
+      }
+      if (stormTimerRef.current <= 0) {
+        onClearStorm();
+      }
+    }
+  }
+
+  const stormSlowMult =
+    stormPhaseRef.current === 'active' && !isSheltered ? GAME_CONSTANTS.DUST_STORM.SLOW_MULT : 1.0;
+  const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult * stormSlowMult;
 
   if (isMoving && !isPaused) {
     const length = Math.hypot(inputX, inputY) || 1;

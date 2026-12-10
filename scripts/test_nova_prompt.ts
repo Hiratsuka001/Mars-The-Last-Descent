@@ -180,7 +180,7 @@ check('4. Offline matcher avoids substring traps, checks Moon isolation, and ans
   assert.ok(weatherResp.includes('Source:'), 'Weather reply must include source line');
 
   const stormResp = getOfflineFallbackResponse('How do I survive dust storms?', 'mars', mockCtx);
-  assert.ok(stormResp.toLowerCase().includes('no open-world'), 'Storm reply must state no open-world storm hazard');
+  assert.ok(stormResp.toLowerCase().includes('shelter') && stormResp.includes('2018'), 'Storm reply must explain sheltering and 2018 storm');
 
   const hopResp = getOfflineFallbackResponse('How do I hop on the Moon?', 'moon', makeMoonCtx());
   assert.ok(hopResp.includes('Space') && hopResp.includes('1.4'), 'Moon hop answer must cite Space and x1.4 speed');
