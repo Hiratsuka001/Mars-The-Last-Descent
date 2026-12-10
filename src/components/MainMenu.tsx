@@ -83,7 +83,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   return (
     <div
       data-testid="main-menu"
-      className="relative w-full h-full min-h-app bg-[#04060d] text-slate-100 flex flex-col justify-between overflow-hidden select-none"
+      className="relative w-full h-full min-h-app bg-[#04060d] text-slate-100 flex flex-col justify-between overflow-x-hidden overflow-y-auto select-none"
     >
       {/* Background Cinematic Space Panorama */}
       <div className="absolute inset-0 pointer-events-none z-0">

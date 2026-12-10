@@ -160,6 +160,38 @@ async function run() {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
 
   try {
+    // Main menu: everything must be reachable by scrolling (it used to be clipped on phones).
+    for (const [sizeName, width, height] of SIZES) {
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => localStorage.clear());
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(2000);
+      // Scroll like a user would (scrollIntoView also moves overflow:hidden boxes, so it can't catch this).
+      // Passes if the button is fully on screen at any point while scrolling down.
+      const measureLastButton = () =>
+        page.evaluate(() => {
+          const buttons = [...document.querySelectorAll('button')].filter((b) => /CREDITS & SOURCES/i.test(b.textContent || ''));
+          const target = buttons[buttons.length - 1];
+          if (!target) return 'missing';
+          const r = target.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= window.innerHeight + 0.5
+            ? 'ok'
+            : `at ${Math.round(r.top)}-${Math.round(r.bottom)} of ${window.innerHeight}`;
+        });
+      let lastButton = await measureLastButton();
+      for (let i = 0; i < 20 && lastButton !== 'ok' && lastButton !== 'missing'; i++) {
+        await page.mouse.move(width / 2, height / 2);
+        await page.mouse.wheel(0, 120);
+        await page.waitForTimeout(150);
+        lastButton = await measureLastButton();
+      }
+      check(lastButton === 'ok', `menu ${sizeName}: last menu button cannot be scrolled into view (${lastButton})`);
+      console.log(`  checked menu ${sizeName}`);
+      await context.close();
+    }
+
     for (const scene of SCENES) {
       for (const [sizeName, width, height] of SIZES) {
         const label = `${scene.name} ${sizeName}`;
