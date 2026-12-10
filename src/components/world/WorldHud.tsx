@@ -42,7 +42,7 @@ export interface WorldHudProps {
   researchPoints: number;
   collectedPartIds: string[];
   completedEquipmentIds: string[];
-  logToast: { number: number; reaction: string; probeName: string } | null;
+  logToast: { number: number; reaction: string; probeName: string; text?: string } | null;
   partToast: { partName: string; iconKey: string; headerLabel?: string } | null;
   sampleToast: { name: string; fact: string } | null;
   minorFindToast: MinorFindToastData | null;
@@ -475,23 +475,28 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {logToast && (
         <div
           data-testid="log-toast"
-          className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200 max-w-md pointer-events-none select-none"
+          className="absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-start gap-2.5 animate-in fade-in zoom-in-95 duration-200 w-[min(92vw,28rem)] pointer-events-none select-none"
         >
-          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300 shrink-0">
-            <Radio className="w-5 h-5 text-cyan-400" />
+          <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300 shrink-0 mt-0.5">
+            <Radio className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span data-testid="log-toast-title" className="text-xs font-bold text-white font-mono uppercase tracking-wider">
-                LOG {logToast.number}/8 recovered
+              <span data-testid="log-toast-title" className="text-xs font-bold text-white font-mono uppercase tracking-wider truncate">
+                LOG {logToast.number}/8 — {logToast.probeName}
               </span>
-              <span data-testid="fiction-tag" className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase">
+              <span data-testid="fiction-tag" className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase shrink-0">
                 FICTION
               </span>
             </div>
             <div data-testid="log-toast-reaction" className="text-[11px] text-cyan-200 font-mono italic mt-0.5 leading-snug">
               Nova: "{logToast.reaction}"
             </div>
+            {logToast.text && (
+              <p data-testid="log-toast-text" className="text-[10px] text-slate-200 mt-1 leading-snug line-clamp-3">
+                "{logToast.text}"
+              </p>
+            )}
           </div>
         </div>
       )}

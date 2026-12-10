@@ -210,7 +210,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [recoveredLogIds, setRecoveredLogIds] = useState<string[]>([]);
   const recoveredLogIdsRef = useRef<string[]>([]);
   recoveredLogIdsRef.current = recoveredLogIds;
-  const [logToast, setLogToast] = useState<{ number: number; reaction: string; probeName: string } | null>(null);
+  const [logToast, setLogToast] = useState<{ number: number; reaction: string; probeName: string; text?: string } | null>(null);
 
   // Astronaut Sprint & Jetpack Thruster State
   const [sprintEnergy, setSprintEnergy] = useState<number>(100);
@@ -2413,10 +2413,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         setRecoveredLogIds(nextLogs);
         recoveredLogIdsRef.current = nextLogs;
 
+        sound.playNovaChirp();
         setLogToast({
           number: nextLogs.length,
           reaction: log.reaction,
           probeName: log.probeName,
+          text: log.text,
         });
         setTimeout(() => {
           setLogToast(null);
@@ -2444,11 +2446,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setResearchPoints(10);
     researchPointsRef.current = 10;
 
+    sound.playNovaChirp();
     const lastLog = ORDERED_LOGS[ORDERED_LOGS.length - 1];
     setLogToast({
       number: allLogIds.length,
       reaction: lastLog.reaction,
       probeName: lastLog.probeName,
+      text: lastLog.text,
     });
     setTimeout(() => {
       setLogToast(null);
@@ -2558,10 +2562,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       recoveredLogIdsRef.current = nextLogs;
       logUnlocked = true;
 
+      sound.playNovaChirp();
       setLogToast({
         number: nextLogs.length,
         reaction: log.reaction,
         probeName: log.probeName,
+        text: log.text,
       });
       setTimeout(() => {
         setLogToast(null);
