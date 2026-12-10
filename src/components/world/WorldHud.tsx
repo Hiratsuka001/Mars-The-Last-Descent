@@ -475,7 +475,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {logToast && (
         <div
           data-testid="log-toast"
-          className="absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-start gap-2.5 animate-in fade-in zoom-in-95 duration-200 w-[min(92vw,28rem)] pointer-events-none select-none"
+          className="absolute top-[150px] sm:top-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-2xl bg-slate-950/95 border border-cyan-400 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.5)] flex items-start gap-2.5 animate-in fade-in zoom-in-95 duration-200 w-[min(92vw,28rem)] pointer-events-none select-none"
         >
           <div className="p-2 rounded-xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-300 shrink-0 mt-0.5">
             <Radio className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400" />
@@ -777,7 +777,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       )}
 
       {/* Autosave Notification Toast */}
-      {saveToast && (
+      {saveToast && !logToast && !partToast && !sampleToast && !minorFindToast && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-xl bg-slate-950/95 border border-emerald-500/60 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-2 text-xs font-mono animate-in fade-in duration-200 pointer-events-none">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{saveToast}</span>

@@ -88,9 +88,19 @@ async function runPass(browser, { name, width, height, isMobile }) {
   try {
     await enterMarsWorld(page);
 
-    // 1. Minor finds + Quests HUD visible at start
+    // 1. Minor finds + Quests HUD + Mystery Signal meter visible at start
     const questsHud = page.locator('[data-testid="quests-hud"]');
     await questsHud.waitFor({ state: 'visible', timeout: 5000 });
+    const signalHud = page.locator('[data-testid="signal-hud"]');
+    await signalHud.waitFor({ state: 'visible', timeout: 5000 });
+    const initialSignalText = await signalHud.textContent();
+    if (!initialSignalText?.includes('STATIC')) {
+      throw new Error(`Expected initial SIGNAL HUD STATIC, got "${initialSignalText}"`);
+    }
+    const initSig = await page.evaluate(() => window.__getSignalState?.());
+    if (initSig?.strengthPct !== 12 || initSig?.locked !== false) {
+      throw new Error(`Expected initial __getSignalState strengthPct=12 locked=false, got ${JSON.stringify(initSig)}`);
+    }
     const activeQCount = await page.evaluate(() => window.__getActiveQuests?.().length || 0);
     if (activeQCount < 1 || activeQCount > 2) {
       throw new Error(`Expected 1-2 active quests, got ${activeQCount}`);
@@ -320,7 +330,81 @@ async function runPass(browser, { name, width, height, isMobile }) {
     await page.locator('[data-testid="codex-modal"]').waitFor({ state: 'detached', timeout: 3000 });
     console.log(`  [PASS] Codex Rock Analyser unlocked deep entries (count="${analysedCountText?.trim()}")`);
 
-    // 9. Save & Reload persistence check (minor finds + new upgrades + analysed entries)
+    // 9. Audio Log Trail hints, Signal lock at 6/8 wrecks, and Precursor Beacon site
+    await page.evaluate(() => window.__grantPart?.());
+    const logToast = page.locator('[data-testid="log-toast"]');
+    await logToast.waitFor({ state: 'visible', timeout: 3000 });
+    const logToastText = await page.locator('[data-testid="log-toast-text"]').textContent();
+    if (!logToastText?.includes('Trail note:')) {
+      throw new Error(`Expected audio log toast to show Trail note hint, got "${logToastText}"`);
+    }
+    const logRxText = (await page.locator('[data-testid="log-toast-reaction"]').textContent() || '')
+      .replace(/^Nova:\s*"?/, '')
+      .replace(/"?$/, '')
+      .trim();
+    const rxWords = logRxText.split(/\s+/).filter(Boolean).length;
+    if (rxWords > 8) {
+      throw new Error(`Expected log reaction <= 8 words, got ${rxWords}: "${logRxText}"`);
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_12_audio_log_trail.png`) });
+
+    for (let i = 0; i < 5; i++) {
+      await page.evaluate(() => window.__grantPart?.());
+      await page.waitForTimeout(80);
+    }
+    await page.waitForTimeout(250);
+    const lockedSignalText = await signalHud.textContent();
+    const lockedSigState = await page.evaluate(() => window.__getSignalState?.());
+    if (!/\d+m (N|NE|E|SE|S|SW|W|NW)/.test(lockedSignalText || '') || !lockedSigState?.locked || lockedSigState?.strengthPct !== 100) {
+      throw new Error(`Expected locked signal after 6/8 wrecks, got HUD="${lockedSignalText}" state=${JSON.stringify(lockedSigState)}`);
+    }
+
+    const rpBeforeBeacon = await page.evaluate(() => window.__getResearchPoints?.() || 0);
+    const beaconTp = await page.evaluate(() => window.__teleportToMysterySite?.());
+    if (!beaconTp?.success) {
+      throw new Error('Failed to teleport to Mystery Signal precursor beacon site');
+    }
+    await page.waitForTimeout(250);
+    await promptLoc.waitFor({ state: 'visible', timeout: 3000 });
+    if (isMobile) await promptLoc.click();
+    else await page.keyboard.press('KeyE');
+
+    const beaconModal = page.locator('[data-testid="mystery-site-modal"]');
+    await beaconModal.waitFor({ state: 'visible', timeout: 3000 });
+    const beaconModalText = await beaconModal.textContent();
+    if (
+      !beaconModalText?.includes('FICTION') ||
+      !beaconModalText?.includes('401.5') ||
+      !beaconModalText?.includes('+6 RP')
+    ) {
+      throw new Error(`Unexpected Mystery Site modal text: "${beaconModalText}"`);
+    }
+    const rpAfterBeacon = await page.evaluate(() => window.__getResearchPoints?.() || 0);
+    if (rpAfterBeacon !== rpBeforeBeacon + 6) {
+      throw new Error(`Expected +6 RP reward on Mystery Site discovery (${rpBeforeBeacon} -> ${rpAfterBeacon})`);
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_13_mystery_signal_beacon.png`) });
+    await page.locator('[data-testid="close-mystery-site-modal"]').click();
+    await beaconModal.waitFor({ state: 'detached', timeout: 3000 });
+
+    await page.locator('[data-testid="codex-btn"]').click();
+    await page.locator('[data-testid="codex-modal"]').waitFor({ state: 'visible', timeout: 3000 });
+    await page.locator('[data-testid="field-sites-tab-btn"]').click();
+    const mysteryCardText = await page.locator('[data-testid="mystery-site-codex-card"]').textContent();
+    if (!mysteryCardText?.includes('DECODED')) {
+      throw new Error(`Expected DECODED beacon card in Codex Field Sites, got "${mysteryCardText}"`);
+    }
+    await page.locator('[data-testid="logs-tab-btn"]').click();
+    const codexLog1Text = await page.locator('[data-testid="log-text-1"]').textContent();
+    if (!codexLog1Text?.includes('Trail note:')) {
+      throw new Error(`Expected Codex log 1 to include Trail note, got "${codexLog1Text}"`);
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_14_codex_audio_logs.png`) });
+    await page.locator('[data-testid="codex-close-btn"]').click();
+    await page.locator('[data-testid="codex-modal"]').waitFor({ state: 'detached', timeout: 3000 });
+    console.log(`  [PASS] Mystery Signal (12%->100%), Precursor Beacon (+6 RP), and Audio Log Trail verified`);
+
+    // 10. Save & Reload persistence check (minor finds + upgrades + analysed entries + beacon + logs)
     await page.evaluate(() => window.__saveCurrentWorldState?.());
     await page.reload({ waitUntil: 'domcontentloaded' });
     const resumeBtn = page.locator('[data-testid="continue-mission-btn"]');
@@ -341,11 +425,13 @@ async function runPass(browser, { name, width, height, isMobile }) {
       persistedAfter?.upgrades?.rockAnalyser !== 1 ||
       persistedAfter?.upgrades?.stormResist !== 1 ||
       (persistedAfter?.analysedSampleIds?.length ?? 0) !== 1 ||
-      (persistedAfter?.analysedMinorFindCategories?.length ?? 0) !== 1
+      (persistedAfter?.analysedMinorFindCategories?.length ?? 0) !== 1 ||
+      persistedAfter?.mysterySiteDiscovered !== true ||
+      (persistedAfter?.recoveredLogIds?.length ?? 0) !== 6
     ) {
-      throw new Error(`New Phase 1 progress did not persist cleanly: ${JSON.stringify(persistedAfter?.upgrades)}`);
+      throw new Error(`New Phase 1/2 progress did not persist cleanly: ${JSON.stringify(persistedAfter)}`);
     }
-    console.log(`  [PASS] Save persistence across reload verified (finds=${reloadedFinds?.trim()}, drone/analyser/assays persisted)`);
+    console.log(`  [PASS] Save persistence across reload verified (finds=${reloadedFinds?.trim()}, drone/analyser/assays/beacon/logs persisted)`);
   } finally {
     await context.close();
   }
