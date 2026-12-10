@@ -6,6 +6,8 @@
 import { atlas } from '../render/atlas';
 import { PerlinNoise2D, SeededRNG } from './noise';
 import { BiomeType, BIOMES, getBiomeAt, PropSpawnRule } from './biomes';
+import { GAME_CONSTANTS } from '../data/gameFacts';
+import { MINOR_FIND_DEFS, MinorFindCategory, pickMinorFindCategory } from '../data/minorFinds';
 
 export const TILE_SIZE = 16;
 export const CHUNK_SIZE = 32;
@@ -30,6 +32,22 @@ export interface GroundDecoration {
   spriteKey: string;
 }
 
+export interface MinorFindItem {
+  id: string;
+  category: MinorFindCategory;
+  factIndex: number;
+  tileX: number;
+  tileY: number;
+  worldX: number;
+  worldY: number;
+}
+
+export interface MinorFindExclusionZone {
+  tileX: number;
+  tileY: number;
+  radius: number;
+}
+
 export interface ChunkData {
   cx: number;
   cy: number;
@@ -37,6 +55,7 @@ export interface ChunkData {
   biomes: BiomeType[][];   // 32x32 biome types
   decorations: GroundDecoration[]; // non-blocking ground details baked on chunk canvas
   props: WorldProp[];      // entities / obstacles in this chunk
+  minorFinds: MinorFindItem[]; // deterministic small collectibles per chunk
   canvas: HTMLCanvasElement | null;
   isPrerendered: boolean;
 }
@@ -50,6 +69,7 @@ export class WorldChunkManager {
   private patchNoise: PerlinNoise2D;
   private decorNoise: PerlinNoise2D;
   private chunks: Map<string, ChunkData> = new Map();
+  private minorFindExclusions: MinorFindExclusionZone[] = [];
 
   constructor(seed: string | number = 4242) {
     this.seed = seed;
@@ -329,6 +349,8 @@ export class WorldChunkManager {
       biomes.push(biomeRow);
     }
 
+    const minorFinds = this.generateChunkMinorFinds(cx, cy, smoothedBiomes, props);
+
     return {
       cx,
       cy,
@@ -336,9 +358,85 @@ export class WorldChunkManager {
       biomes,
       decorations,
       props,
+      minorFinds,
       canvas: null,
       isPrerendered: false,
     };
+  }
+
+  /**
+   * Register major POI exclusion zones (ship, equipment, samples, landmarks)
+   * so minor finds never spawn on top of them, even if chunks are evicted and regenerated.
+   */
+  public setMinorFindExclusions(zones: MinorFindExclusionZone[]): void {
+    this.minorFindExclusions = zones;
+    for (const chunk of this.chunks.values()) {
+      chunk.minorFinds = chunk.minorFinds.filter((mf) => !this.isExcludedForMinorFind(mf.tileX, mf.tileY));
+    }
+  }
+
+  private isExcludedForMinorFind(worldTileX: number, worldTileY: number): boolean {
+    if (Math.hypot(worldTileX, worldTileY) < 8) return true;
+    if (Math.hypot(worldTileX - 3, worldTileY - 2) < 5.5) return true;
+    for (let i = 0; i < this.minorFindExclusions.length; i++) {
+      const z = this.minorFindExclusions[i];
+      if (Math.hypot(worldTileX - z.tileX, worldTileY - z.tileY) <= z.radius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private generateChunkMinorFinds(
+    cx: number,
+    cy: number,
+    smoothedBiomes: BiomeType[][],
+    props: WorldProp[],
+  ): MinorFindItem[] {
+    const rng = new SeededRNG(`${this.seed}_minor_${cx}_${cy}`);
+    const finds: MinorFindItem[] = [];
+    const attempts = GAME_CONSTANTS.MINOR_FINDS.ATTEMPTS_PER_CHUNK;
+
+    for (let i = 0; i < attempts; i++) {
+      const lx = rng.nextInt(1, CHUNK_SIZE - 2);
+      const ly = rng.nextInt(1, CHUNK_SIZE - 2);
+      const categoryRoll = rng.next();
+      const factRoll = rng.next();
+
+      const biomeId = smoothedBiomes[ly][lx];
+      if (biomeId === 'water') continue;
+
+      const worldTileX = cx * CHUNK_SIZE + lx;
+      const worldTileY = cy * CHUNK_SIZE + ly;
+
+      if (this.isExcludedForMinorFind(worldTileX, worldTileY)) continue;
+
+      const hasBlockingProp = props.some(
+        (p) => p.blocksMovement && p.tileX === worldTileX && p.tileY === worldTileY,
+      );
+      if (hasBlockingProp) continue;
+
+      const tooCloseToSibling = finds.some(
+        (existing) => Math.hypot(existing.tileX - worldTileX, existing.tileY - worldTileY) < 4,
+      );
+      if (tooCloseToSibling) continue;
+
+      const category = pickMinorFindCategory(biomeId, categoryRoll);
+      const facts = MINOR_FIND_DEFS[category].facts;
+      const factIndex = Math.min(facts.length - 1, Math.floor(factRoll * facts.length));
+
+      finds.push({
+        id: `mf_${worldTileX}_${worldTileY}`,
+        category,
+        factIndex,
+        tileX: worldTileX,
+        tileY: worldTileY,
+        worldX: worldTileX * TILE_SIZE + TILE_SIZE / 2,
+        worldY: worldTileY * TILE_SIZE + TILE_SIZE - 2,
+      });
+    }
+
+    return finds;
   }
 
   private pickWeightedProp(rules: PropSpawnRule[], roll: number): PropSpawnRule | null {

@@ -303,6 +303,14 @@ export const SPRITE_MANIFEST: Record<string, SpriteDefinition> = {
     license: 'cc0',
   },
 
+  // Minor Field Finds (16x16 Procedural CC0)
+  minor_meteorite: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+  minor_backshell: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+  minor_instrument: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+  minor_ventifact: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+  minor_basalt: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+  minor_frost: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+
   // ==========================================
   // PLAYER SPRITES (Astronaut - User-provided spritesheet player_walk4)
   // Genuine 4-directional walk cycles (Down, Up, Left, Right)

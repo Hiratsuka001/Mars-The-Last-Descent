@@ -33,6 +33,8 @@ export interface WorldSaveData {
   researchPoints?: number;
   upgrades?: PlayerUpgrades;
   bonusRpWreckIds?: string[];
+  collectedMinorFindIds?: string[];
+  minorFindProgress?: number;
 }
 
 export interface MoonChapterData {
@@ -209,6 +211,8 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
       minimap: parseUpgradeLevel(upgradesRaw.minimap),
     },
     bonusRpWreckIds: toStringArray(raw.bonusRpWreckIds),
+    collectedMinorFindIds: toStringArray(raw.collectedMinorFindIds),
+    minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
   };
 }
 
@@ -339,6 +343,8 @@ export const saveWorldProgress = (worldData: Partial<WorldSaveData>, force = fal
     researchPoints: 0,
     upgrades: { jetpack: 0, scan: 0, minimap: 0 },
     bonusRpWreckIds: [],
+    collectedMinorFindIds: [],
+    minorFindProgress: 0,
   };
 
   const updatedWorld: WorldSaveData = {

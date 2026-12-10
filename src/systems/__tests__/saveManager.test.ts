@@ -73,9 +73,36 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(migrated.worldSave?.recoveredLogIds).toEqual(['log_sojourner', 'log_opportunity']);
     expect(migrated.worldSave?.upgrades).toEqual({ jetpack: 1, scan: 2, minimap: 2 });
     expect(migrated.worldSave?.solTime).toBe(0.35);
+    expect(migrated.worldSave?.collectedMinorFindIds).toEqual([]);
+    expect(migrated.worldSave?.minorFindProgress).toBe(0);
     // Legacy worldSave without moonChapter marks moonChapter completed so existing Mars players aren't sent back
     expect(migrated.moonChapter?.completed).toBe(true);
     expect(hasSavedWorldRun()).toBe(true);
+  });
+
+  it('persists and sanitizes minor find fields cleanly', () => {
+    const payload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 42,
+        collectedMinorFindIds: ['mf_10_12', 99, 'mf_-4_8'],
+        minorFindProgress: 3,
+      },
+    });
+    const parsed = parseSavedProgressPayload(payload);
+    expect(parsed?.worldSave?.collectedMinorFindIds).toEqual(['mf_10_12', 'mf_-4_8']);
+    expect(parsed?.worldSave?.minorFindProgress).toBe(3);
+
+    const negPayload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 42,
+        minorFindProgress: -5,
+      },
+    });
+    expect(parseSavedProgressPayload(negPayload)?.worldSave?.minorFindProgress).toBe(0);
   });
 
   it('prefers v3 over v2 and v1 when present', () => {

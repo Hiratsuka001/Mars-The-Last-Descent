@@ -10,8 +10,9 @@ import {
   REVEAL_RADIUS_TILES,
 } from '../../render/minimap';
 import { drawEllipseShadow, drawLabelBox } from '../../render/sceneRenderHelpers';
+import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import type { PlayerUpgrades } from '../../systems/saveManager';
-import { CHUNK_PIXEL_SIZE, type WorldChunkManager, type WorldProp } from '../../world/chunk';
+import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample } from '../../world/placement';
 import type {
   CompassPointerSnapshot,
@@ -44,6 +45,8 @@ export interface WorldRenderParams {
   samplesListRef: React.MutableRefObject<PlacedSample[]>;
   collectedSamplesRef: React.MutableRefObject<string[]>;
   nearbySampleRef: React.MutableRefObject<PlacedSample | null>;
+  collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
+  nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   completedRef: React.MutableRefObject<string[]>;
@@ -93,6 +96,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     samplesListRef,
     collectedSamplesRef,
     nearbySampleRef,
+    collectedMinorFindIdsRef,
+    nearbyMinorFindRef,
     landmarksListRef,
     discoveredLandmarksRef,
     completedRef,
@@ -142,6 +147,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   const maxCy = Math.floor(maxWorldY / CHUNK_PIXEL_SIZE);
 
   const visibleProps: WorldProp[] = [];
+  const visibleMinorFinds: MinorFindItem[] = [];
+  const collectedMinorSet = collectedMinorFindIdsRef.current;
 
   // Pass 1: Chunk Terrains
   for (let cy = minCy; cy <= maxCy; cy++) {
@@ -154,6 +161,14 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         const p = chunk.props[i];
         if (p.x >= minWorldX && p.x <= maxWorldX && p.y >= minWorldY && p.y <= maxWorldY) {
           visibleProps.push(p);
+        }
+      }
+
+      for (let i = 0; i < chunk.minorFinds.length; i++) {
+        const mf = chunk.minorFinds[i];
+        if (collectedMinorSet.has(mf.id)) continue;
+        if (mf.worldX >= minWorldX && mf.worldX <= maxWorldX && mf.worldY >= minWorldY && mf.worldY <= maxWorldY) {
+          visibleMinorFinds.push(mf);
         }
       }
     }
@@ -212,6 +227,30 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         const drawX = Math.round(prop.x - prop.width / 2);
         const drawY = Math.round(prop.y - prop.height);
         atlas.drawSprite(c, prop.spriteKey, drawX, drawY, prop.width, prop.height);
+      },
+    });
+  }
+
+  // Minor Field Finds (visible chunks only)
+  const activeNearbyMinor = nearbyMinorFindRef.current;
+  for (let i = 0; i < visibleMinorFinds.length; i++) {
+    const mf = visibleMinorFinds[i];
+    const def = MINOR_FIND_DEFS[mf.category];
+    renderList.push({
+      type: 'minorFind',
+      sortY: mf.worldY,
+      render: (c) => {
+        atlas.drawSprite(c, def.spriteKey, Math.round(mf.worldX - 8), Math.round(mf.worldY - 13), 16, 16);
+        const glint = (Math.sin(time * 0.006 + mf.tileX * 1.7 + mf.tileY) + 1) * 0.5;
+        if (glint > 0.65) {
+          c.fillStyle = `rgba(253, 224, 71, ${(glint - 0.65) * 2.2})`;
+          c.fillRect(Math.round(mf.worldX - 1), Math.round(mf.worldY - 8), 2, 2);
+        }
+        if (activeNearbyMinor?.id === mf.id) {
+          const tagY = mf.worldY - 19;
+          drawLabelBox(c, mf.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, '#fde68a', 12, 13, '8px monospace');
+          atlas.drawSprite(c, 'key_e', mf.worldX - 6, tagY - 14, 12, 12);
+        }
       },
     });
   }

@@ -3,18 +3,21 @@ import {
   CheckCircle2,
   Compass,
   Flame,
+  Gem,
   Microscope,
   Moon,
   Radio,
   Sparkles,
   Sun,
 } from 'lucide-react';
+import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { sound } from '../../systems/audio';
 import { isDebugMode } from '../../systems/debug';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
+import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
-import type { SolTimeDisplay, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
+import type { MinorFindToastData, SolTimeDisplay, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
   isLaunching: boolean;
@@ -27,12 +30,14 @@ export interface WorldHudProps {
   solTimeDisplay: SolTimeDisplay;
   collectedSampleIds: string[];
   totalSamplesCount: number;
+  collectedMinorFindsCount: number;
   researchPoints: number;
   collectedPartIds: string[];
   completedEquipmentIds: string[];
   logToast: { number: number; reaction: string; probeName: string } | null;
   partToast: { partName: string; iconKey: string } | null;
   sampleToast: { name: string; fact: string } | null;
+  minorFindToast: MinorFindToastData | null;
   landmarkToast: { name: string; fact: string } | null;
   saveToast: string | null;
   novaBubble: { text: string; mood?: string } | null;
@@ -62,6 +67,7 @@ export interface WorldHudProps {
   isNearShip: boolean;
   isShipRepaired: boolean;
   nearbySample: PlacedSample | null;
+  nearbyMinorFind: MinorFindItem | null;
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
   onTouchDir: (dir: CardinalDirection, active: boolean) => void;
@@ -79,12 +85,14 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   solTimeDisplay,
   collectedSampleIds,
   totalSamplesCount,
+  collectedMinorFindsCount,
   researchPoints,
   collectedPartIds,
   completedEquipmentIds,
   logToast,
   partToast,
   sampleToast,
+  minorFindToast,
   landmarkToast,
   saveToast,
   novaBubble,
@@ -114,6 +122,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   isNearShip,
   isShipRepaired,
   nearbySample,
+  nearbyMinorFind,
   canProbeCanyon,
   onTouchInteract,
   onTouchDir,
@@ -157,6 +166,16 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               <span className="text-slate-400">Samples:</span>
               <span className="text-white font-bold">{collectedSampleIds.length}</span>
               <span className="text-slate-500">/{totalSamplesCount}</span>
+            </div>
+
+            <div
+              data-testid="minor-finds-counter"
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs font-mono text-amber-300"
+              title="Minor Field Finds collected (4 finds = +1 RP)"
+            >
+              <Gem className="w-3.5 h-3.5 text-amber-400" />
+              <span className="text-slate-400">Finds:</span>
+              <span className="text-white font-bold">{collectedMinorFindsCount}</span>
             </div>
 
             <div
@@ -207,6 +226,13 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <span>
               {collectedSampleIds.length}/{totalSamplesCount}
             </span>
+          </div>
+          <div
+            data-testid="mobile-minor-finds-counter"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-amber-300"
+          >
+            <Gem className="w-3 h-3 text-amber-400" />
+            <span>{collectedMinorFindsCount}</span>
           </div>
         </div>
       )}
@@ -262,6 +288,38 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               MARTIAN FIELD SPECIMEN ANALYZED (+1)
             </div>
             <div className="text-sm font-bold text-white">{sampleToast.name}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Minor Field Find Pickup Toast */}
+      {minorFindToast && !sampleToast && !partToast && !logToast && (
+        <div
+          data-testid="minor-find-toast"
+          className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-amber-400/80 text-slate-100 shadow-[0_0_30px_rgba(245,158,11,0.35)] flex items-center gap-3 max-w-md w-[90vw] sm:w-auto pointer-events-none select-none"
+        >
+          <div className="p-2 rounded-xl bg-amber-950/80 border border-amber-500/50 text-amber-300 shrink-0">
+            <Gem className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10px] font-mono text-amber-300 uppercase tracking-wider font-bold">
+                {minorFindToast.name}
+              </span>
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40">
+                {minorFindToast.awardedRp
+                  ? '+1 RP!'
+                  : `${minorFindToast.progress}/${minorFindToast.perRp} RP`}
+              </span>
+              {minorFindToast.nightBonus && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-indigo-500/25 text-indigo-200 border border-indigo-400/40">
+                  NIGHT ×2
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-300 font-mono mt-0.5 leading-snug">
+              {minorFindToast.fact}
+            </div>
           </div>
         </div>
       )}
@@ -571,7 +629,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {!isShipTerminalOpen &&
         !isLaunching &&
         !showEnding &&
-        (nearbyEquipment || isNearShip || nearbySample || canProbeCanyon) && (
+        (nearbyEquipment || isNearShip || nearbySample || canProbeCanyon || nearbyMinorFind) && (
           <div
             data-testid="interact-prompt"
             onClick={onTouchInteract}
@@ -591,7 +649,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                       ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
                       : canProbeCanyon
                         ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
-                        : 'INTERACT'}
+                        : nearbyMinorFind
+                          ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
+                          : 'INTERACT'}
             </span>
           </div>
         )}
@@ -691,7 +751,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               </button>
             </div>
 
-            {(nearbyEquipment || isNearShip || nearbySample || canProbeCanyon) && (
+            {(nearbyEquipment || isNearShip || nearbySample || canProbeCanyon || nearbyMinorFind) && (
               <button
                 data-testid="touch-interact-btn"
                 onClick={onTouchInteract}
@@ -708,7 +768,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                           ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
                           : canProbeCanyon
                             ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
-                            : 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
+                            : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
                 }`}
               >
                 <span>
@@ -724,7 +784,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                           ? '[E] SAMPLE'
                           : canProbeCanyon
                             ? '[E] PROBE'
-                            : '[E] INTERACT'}
+                            : nearbyMinorFind
+                              ? '[E] PICK UP'
+                              : '[E] INTERACT'}
                 </span>
               </button>
             )}

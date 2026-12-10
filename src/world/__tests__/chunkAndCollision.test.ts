@@ -16,6 +16,30 @@ describe('WorldChunkManager', () => {
     expect(chunkA.biomes).toEqual(chunkB.biomes);
     expect(chunkA.decorations).toEqual(chunkB.decorations);
     expect(chunkA.props).toEqual(chunkB.props);
+    expect(chunkA.minorFinds).toEqual(chunkB.minorFinds);
+    expect(chunkA.minorFinds.length).toBeGreaterThan(0);
+    for (const mf of chunkA.minorFinds) {
+      expect(chunkA.biomes[((mf.tileY % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE][((mf.tileX % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE]).not.toBe('water');
+    }
+  });
+
+  it('filters minor finds against POI exclusion zones even after chunk eviction', () => {
+    const world = new WorldChunkManager(19970704);
+    const c0 = world.getChunk(2, 2);
+    expect(c0.minorFinds.length).toBeGreaterThan(0);
+    const target = c0.minorFinds[0];
+    world.setMinorFindExclusions([{ tileX: target.tileX, tileY: target.tileY, radius: 2 }]);
+    expect(c0.minorFinds.some((mf) => mf.id === target.id)).toBe(false);
+
+    // Fill cache beyond 36 chunks and prune so (2, 2) is regenerated
+    for (let cy = -4; cy <= 4; cy++) {
+      for (let cx = -4; cx <= 4; cx++) {
+        world.getChunk(cx, cy);
+      }
+    }
+    world.cleanupDistantChunks(-4, -4, 1);
+    const regenerated = world.getChunk(2, 2);
+    expect(regenerated.minorFinds.some((mf) => mf.id === target.id)).toBe(false);
   });
 
   it('handles negative tile coordinates and NaN inputs safely', () => {

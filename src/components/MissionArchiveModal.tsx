@@ -123,6 +123,7 @@ interface MissionArchiveModalProps {
   completedEquipmentIds?: string[];
   unlockedMissionIds?: string[];
   collectedSampleIds?: string[];
+  collectedMinorFindsCount?: number;
   discoveredLandmarkIds?: string[];
   recoveredLogIds?: string[];
   researchPoints?: number;
@@ -135,6 +136,7 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
   completedEquipmentIds = [],
   unlockedMissionIds = [],
   collectedSampleIds = [],
+  collectedMinorFindsCount = 0,
   discoveredLandmarkIds = [],
   recoveredLogIds = [],
   researchPoints = 0,
@@ -458,6 +460,12 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <div
+                  data-testid="codex-minor-finds-count"
+                  className="px-3 py-1 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-300 font-mono text-xs font-bold shrink-0"
+                >
+                  {collectedMinorFindsCount} Minor Finds
+                </div>
                 <div
                   data-testid="specimen-book-total-gathered"
                   className="px-3 py-1 rounded-xl bg-cyan-950/70 border border-cyan-500/40 text-cyan-300 font-mono text-xs font-bold shrink-0"

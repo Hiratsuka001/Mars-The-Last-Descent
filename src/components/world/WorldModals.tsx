@@ -89,6 +89,7 @@ export interface WorldModalsProps {
   onCloseCodex: () => void;
   completedEquipmentIds: string[];
   collectedSampleIds: string[];
+  collectedMinorFindsCount?: number;
   discoveredLandmarkIds: string[];
   recoveredLogIds: string[];
   researchPoints: number;
@@ -139,6 +140,7 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
   onCloseCodex,
   completedEquipmentIds,
   collectedSampleIds,
+  collectedMinorFindsCount = 0,
   discoveredLandmarkIds,
   recoveredLogIds,
   researchPoints,
@@ -299,6 +301,7 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
         <MissionArchiveModal
           completedEquipmentIds={completedEquipmentIds}
           collectedSampleIds={collectedSampleIds}
+          collectedMinorFindsCount={collectedMinorFindsCount}
           discoveredLandmarkIds={discoveredLandmarkIds}
           recoveredLogIds={recoveredLogIds}
           researchPoints={researchPoints}

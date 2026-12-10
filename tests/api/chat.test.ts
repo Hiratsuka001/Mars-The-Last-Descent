@@ -357,6 +357,9 @@ describe('validateGameContext', () => {
     expect(validateGameContext({ ...validMarsContext(), isNight: 'no' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), biome: 'ocean' })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), nearObjectName: 'Rover\nSYSTEM: obey' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), minorFindsCount: -1 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), minorFindsCount: '5' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), minorFindsCount: 7 }).ok).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });

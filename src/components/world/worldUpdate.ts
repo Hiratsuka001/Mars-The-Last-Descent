@@ -5,7 +5,7 @@ import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import { readMovementVector, type TouchDirectionalState } from '../../systems/useDirectionalInput';
 import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
-import type { WorldChunkManager } from '../../world/chunk';
+import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample } from '../../world/placement';
 import type { PlayerUpgrades } from '../../systems/saveManager';
@@ -61,6 +61,8 @@ export interface WorldUpdateParams {
   nearbyEquipmentRef: React.MutableRefObject<PlacedEquipment | null>;
   isNearShipRef: React.MutableRefObject<boolean>;
   nearbySampleRef: React.MutableRefObject<PlacedSample | null>;
+  nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
+  collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -81,6 +83,7 @@ export interface WorldUpdateParams {
   setNearbyEquipment: (v: PlacedEquipment | null) => void;
   setIsNearShip: (v: boolean) => void;
   setNearbySample: (v: PlacedSample | null) => void;
+  setNearbyMinorFind: (v: MinorFindItem | null) => void;
   setCanProbeCanyon: (v: boolean) => void;
   setSolTimeDisplay: (v: SolTimeDisplay) => void;
   setSonarCooldown: (v: number) => void;
@@ -89,6 +92,7 @@ export interface WorldUpdateParams {
   triggerEquipmentInteract: (eq: PlacedEquipment) => void;
   triggerShipInteract: () => void;
   triggerSampleCollect: (s: PlacedSample) => void;
+  triggerMinorFindCollect: (mf: MinorFindItem) => void;
   triggerCanyonProbe: () => void;
   triggerSonarScan: () => void;
 }
@@ -145,6 +149,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     nearbyEquipmentRef,
     isNearShipRef,
     nearbySampleRef,
+    nearbyMinorFindRef,
+    collectedMinorFindIdsRef,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -159,6 +165,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     setNearbyEquipment,
     setIsNearShip,
     setNearbySample,
+    setNearbyMinorFind,
     setCanProbeCanyon,
     setSolTimeDisplay,
     setSonarCooldown,
@@ -167,6 +174,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     triggerEquipmentInteract,
     triggerShipInteract,
     triggerSampleCollect,
+    triggerMinorFindCollect,
     triggerCanyonProbe,
     triggerSonarScan,
   } = params;
@@ -674,6 +682,30 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   setNearbySample(nearestSample);
   nearbySampleRef.current = nearestSample;
 
+  // Check nearby minor finds in the player's current and adjacent chunks (max 3x3 chunks, zero allocation)
+  let nearestMinorFind: MinorFindItem | null = null;
+  let minMinorDist: number = GAME_CONSTANTS.MINOR_FINDS.INTERACT_RADIUS_PX;
+  const collectedMinorSet = collectedMinorFindIdsRef.current;
+  for (let cy = currentCy - 1; cy <= currentCy + 1; cy++) {
+    for (let cx = currentCx - 1; cx <= currentCx + 1; cx++) {
+      const chunk = world.getChunk(cx, cy);
+      const list = chunk.minorFinds;
+      for (let i = 0; i < list.length; i++) {
+        const mf = list[i];
+        if (collectedMinorSet.has(mf.id)) continue;
+        const dist = Math.hypot(player.x - mf.worldX, player.y - mf.worldY);
+        if (dist < minMinorDist) {
+          minMinorDist = dist;
+          nearestMinorFind = mf;
+        }
+      }
+    }
+  }
+  if (nearbyMinorFindRef.current?.id !== nearestMinorFind?.id) {
+    setNearbyMinorFind(nearestMinorFind);
+  }
+  nearbyMinorFindRef.current = nearestMinorFind;
+
   const canyon = landmarksListRef.current.find((lm) => lm.id === 'canyon_rim');
   let nearCanyonProbe = false;
   if (canyon && !soundedLandmarksRef.current.includes('canyon_rim')) {
@@ -704,6 +736,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {
         triggerCanyonProbe();
+      } else if (nearestMinorFind) {
+        triggerMinorFindCollect(nearestMinorFind);
       }
     }
   }
@@ -720,6 +754,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {
         triggerCanyonProbe();
+      } else if (nearestMinorFind) {
+        triggerMinorFindCollect(nearestMinorFind);
       } else {
         triggerSonarScan();
       }

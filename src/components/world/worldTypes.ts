@@ -18,9 +18,18 @@ export interface WorldSceneProps {
 }
 
 export interface RenderEntity {
-  type: 'prop' | 'player' | 'nova' | 'ship' | 'equipment' | 'sample' | 'landmark';
+  type: 'prop' | 'player' | 'nova' | 'ship' | 'equipment' | 'sample' | 'landmark' | 'minorFind';
   sortY: number;
   render: (ctx: CanvasRenderingContext2D) => void;
+}
+
+export interface MinorFindToastData {
+  name: string;
+  fact: string;
+  progress: number;
+  perRp: number;
+  awardedRp: boolean;
+  nightBonus?: boolean;
 }
 
 export interface FootprintDecal {

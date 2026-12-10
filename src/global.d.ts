@@ -1,4 +1,4 @@
-import type { WorldChunkManager } from './world/chunk';
+import type { MinorFindItem, WorldChunkManager } from './world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample } from './world/placement';
 import type { GameProgress, PlayerUpgrades } from './systems/saveManager';
 import type {
@@ -46,6 +46,8 @@ declare global {
     __getNova?: () => WorldNovaState;
     __getSamplesList?: () => PlacedSample[];
     __getLandmarksList?: () => PlacedLandmark[];
+    __getMinorFindsNearby?: () => MinorFindItem[];
+    __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
     __getRecoveredLogs?: () => string[];
     __getResearchPoints?: () => number;

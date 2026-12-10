@@ -7,6 +7,7 @@ import { GAME_CONSTANTS } from './gameFacts';
 export type NovaEventType =
   | 'part_salvaged'
   | 'sample_collected'
+  | 'minor_find_collected'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -46,6 +47,7 @@ export interface MarsGameContext {
   moraleBoostS: number;
   isShipRepaired: boolean;
   nearObjectName?: string;
+  minorFindsCount?: number;
 }
 
 export interface MoonGameContext {
@@ -145,6 +147,8 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} salvaged${suffix}`;
     case 'sample_collected':
       return `- ${timePrefix} sampled${suffix}`;
+    case 'minor_find_collected':
+      return `- ${timePrefix} minor find${suffix}`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -227,6 +231,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `parts: ${ctx.collectedPartIds.length}/${GAME_CONSTANTS.PARTS_REQUIRED} collected = ${collectedPartNames.length > 0 ? collectedPartNames.join(', ') : 'none'}`,
     `missing_parts: ${missingList.length > 0 ? missingList.join(', ') : 'none'}`,
     `samples: ${ctx.collectedSampleIds.length}/${Object.keys(SCIENCE_SAMPLES).length} = ${sampleNames.length > 0 ? sampleNames.join(', ') : 'none'}`,
+    `minor_finds: ${ctx.minorFindsCount ?? 0} collected`,
     `landmarks: ${ctx.discoveredLandmarkIds.length}/${Object.keys(LANDMARK_DEFINITIONS).length} discovered = ${landmarkNames.length > 0 ? landmarkNames.join(', ') : 'none'}; depth_sounder_used: ${ctx.canyonSounded}`,
     `research_points: ${ctx.researchPoints}`,
     `upgrades: jetpack L${ctx.upgrades.jetpack}, scan L${ctx.upgrades.scan}, minimap L${ctx.upgrades.minimap}`,

@@ -14,6 +14,12 @@ export const GAME_CONSTANTS = {
   SOL: { REAL_SECONDS: 180, NIGHT_AFTER: 0.75, NIGHT_BEFORE: 0.22, START: 0.35 },
   UPGRADE_COST: { jetpack: [3, 6], scan: [4, 8], minimap: [5, 10] } as const,
   RP: { LANDMARK: 1, DEPTH_SOUNDER: 3, BONUS_3_STAR: 1, MOON_CARRYOVER_CAP: 4 },
+  MINOR_FINDS: {
+    ATTEMPTS_PER_CHUNK: 6,
+    PER_RP: 4,
+    NIGHT_BONUS_TICKS: 2,
+    INTERACT_RADIUS_PX: 26,
+  },
   CALIBRATION: {
     gimbal: { target: 0, tolerance: 2, start: 12 },
     powerBusHz: { min: 58, max: 62, target: 60, start: 30 },
