@@ -41,7 +41,7 @@ export interface WorldHudProps {
   collectedPartIds: string[];
   completedEquipmentIds: string[];
   logToast: { number: number; reaction: string; probeName: string } | null;
-  partToast: { partName: string; iconKey: string } | null;
+  partToast: { partName: string; iconKey: string; headerLabel?: string } | null;
   sampleToast: { name: string; fact: string } | null;
   minorFindToast: MinorFindToastData | null;
   storySpotToast: StorySpotToastData | null;
@@ -156,14 +156,14 @@ export const WorldHud: React.FC<WorldHudProps> = ({
     <>
       {/* Top HUD Strip */}
       {!isLaunching && !showEnding && (
-        <div className="absolute top-4 left-4 right-4 z-30 flex items-center justify-between pointer-events-none">
-          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 pointer-events-auto shadow-lg">
+        <div className="absolute top-3 sm:top-4 left-2.5 right-2.5 sm:left-4 sm:right-4 z-30 flex items-center justify-between gap-1.5 pointer-events-none">
+          <div className="flex items-center gap-1.5 sm:gap-3 px-2 py-1.5 sm:p-2.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 pointer-events-auto shadow-lg min-w-0">
             <button
               onClick={onExitToMenu}
-              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer text-xs font-mono"
+              className="px-1.5 py-1 sm:p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer text-[11px] sm:text-xs font-mono whitespace-nowrap shrink-0"
               title="Main Menu"
             >
-              ← Menu
+              ← <span className="hidden sm:inline">Menu</span>
             </button>
             <div className="text-xs font-mono hidden md:block">
               <span className="text-orange-400 font-bold">CHAPTER 4: MARS EXPLORATION</span>
@@ -171,7 +171,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               <span className="text-cyan-300">Open-World Salvage</span>
             </div>
 
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs font-mono">
+            <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-[11px] sm:text-xs font-mono whitespace-nowrap shrink-0">
               {solTimeDisplay.isNight ? (
                 <Moon className="w-3.5 h-3.5 text-indigo-400" />
               ) : (
@@ -193,10 +193,10 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 
             <div
               data-testid="samples-counter"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-xs font-mono text-cyan-300"
+              className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700/80 text-[11px] sm:text-xs font-mono text-cyan-300 whitespace-nowrap shrink-0"
             >
               <Microscope className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="text-slate-400">Samples:</span>
+              <span className="hidden sm:inline text-slate-400">Samples:</span>
               <span className="text-white font-bold">{collectedSampleIds.length}</span>
               <span className="text-slate-500">/{totalSamplesCount}</span>
             </div>
@@ -224,23 +224,24 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <PartsHUD collectedPartIds={collectedPartIds} />
           </div>
 
-          <div className="flex items-center gap-2 pointer-events-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
             <button
               data-testid="codex-btn"
               onClick={() => {
                 sound.playClick();
                 onOpenCodex();
               }}
-              className="px-3 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 hover:border-cyan-500/50 text-xs font-mono text-cyan-300 cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 hover:border-cyan-500/50 text-[11px] sm:text-xs font-mono text-cyan-300 cursor-pointer whitespace-nowrap"
             >
               Codex
             </button>
             {onToggleSound && (
               <button
                 onClick={onToggleSound}
-                className="p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 text-slate-300 cursor-pointer text-xs font-mono"
+                className="px-2 py-1.5 sm:p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 text-slate-300 cursor-pointer text-[11px] sm:text-xs font-mono whitespace-nowrap"
               >
-                {isMuted ? 'Muted' : 'Sound On'}
+                <span className="sm:hidden">{isMuted ? 'Off' : 'Snd'}</span>
+                <span className="hidden sm:inline">{isMuted ? 'Muted' : 'Sound On'}</span>
               </button>
             )}
           </div>
@@ -249,11 +250,11 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 
       {/* Mobile Parts Counter */}
       {!isLaunching && !showEnding && (
-        <div className="sm:hidden absolute top-18 left-4 pointer-events-auto z-20 flex items-center gap-2">
+        <div className="sm:hidden absolute top-[62px] left-2.5 right-2.5 pointer-events-auto z-20 flex items-center gap-1.5 overflow-x-auto">
           <PartsHUD collectedPartIds={collectedPartIds} />
           <div
             data-testid="mobile-samples-counter"
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-cyan-300"
+            className="flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-cyan-300 shrink-0"
           >
             <Microscope className="w-3 h-3 text-cyan-400" />
             <span>
@@ -262,11 +263,16 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </div>
           <div
             data-testid="mobile-minor-finds-counter"
-            className="flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-amber-300"
+            className="flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-amber-300 shrink-0"
           >
             <Gem className="w-3 h-3 text-amber-400" />
             <span>{collectedMinorFindsCount}</span>
           </div>
+          {solTimeDisplay.isNight && (
+            <div className="px-1.5 py-1 rounded-xl bg-indigo-950/90 border border-indigo-400/50 text-[9px] font-mono text-indigo-200 font-bold shrink-0">
+              NIGHT ×2
+            </div>
+          )}
         </div>
       )}
 
@@ -274,7 +280,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {!isLaunching && !showEnding && !isShipTerminalOpen && !(showDebug && isDebugMode) && activeQuests.length > 0 && (
         <div
           data-testid="quests-hud"
-          className="absolute sm:top-20 top-28 left-4 z-20 pointer-events-auto select-none max-w-[235px] sm:max-w-[270px]"
+          className="absolute sm:top-20 top-[102px] left-2.5 sm:left-4 z-20 pointer-events-auto select-none max-w-[180px] sm:max-w-[270px]"
         >
           <div className="rounded-xl bg-slate-950/85 backdrop-blur-md border border-cyan-500/35 shadow-lg overflow-hidden">
             <button
@@ -338,7 +344,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 
       {/* Active Orbital Supply Drop, Dust Storm & Overcharge Banner */}
       {!isLaunching && !showEnding && (supplyDropHud || supplyBoostHudSec > 0 || stormHud.phase !== 'clear') && (
-        <div className="absolute sm:top-20 top-28 right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none">
+        <div className="absolute sm:top-20 top-[102px] right-2.5 sm:right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none max-w-[175px] sm:max-w-none">
           {stormHud.phase !== 'clear' && (
             <div
               data-testid="storm-hud"
@@ -428,7 +434,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </div>
           <div>
             <div className="text-[10px] font-mono text-cyan-400 uppercase tracking-widest font-semibold">
-              SHIP PART SALVAGED · CODEX UPDATED (+1)
+              {partToast.headerLabel || 'SHIP PART SALVAGED · CODEX UPDATED (+1)'}
             </div>
             <div className="text-sm font-bold text-white">{partToast.partName}</div>
           </div>
@@ -486,7 +492,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {storySpotToast && !landmarkToast && (
         <div
           data-testid="story-spot-toast"
-          className="absolute bottom-20 left-1/2 -translate-x-1/2 z-45 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-amber-400/80 text-slate-100 shadow-[0_0_30px_rgba(245,158,11,0.4)] flex items-center gap-3 max-w-md w-[92vw] sm:w-auto pointer-events-none select-none"
+          className="absolute bottom-36 sm:bottom-24 left-1/2 -translate-x-1/2 z-45 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-amber-400/80 text-slate-100 shadow-[0_0_30px_rgba(245,158,11,0.4)] flex items-center gap-3 max-w-md w-[92vw] sm:w-auto pointer-events-none select-none"
         >
           <div className="p-2 rounded-xl bg-amber-950/80 border border-amber-500/50 text-amber-300 shrink-0">
             <Compass className="w-5 h-5 text-amber-400" />
@@ -535,7 +541,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         <div
           ref={novaBubbleElementRef}
           data-testid="nova-speech-bubble"
-          className="absolute top-0 left-0 z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-3 py-1.5 rounded-xl bg-slate-900/95 border border-cyan-400 text-cyan-200 text-xs font-mono shadow-[0_0_20px_rgba(6,182,212,0.45)] flex items-center gap-1.5 whitespace-nowrap animate-in fade-in zoom-in-95 duration-150"
+          className="absolute top-0 left-0 z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-3 py-1.5 rounded-xl bg-slate-900/95 border border-cyan-400 text-cyan-200 text-[11px] sm:text-xs font-mono shadow-[0_0_20px_rgba(6,182,212,0.45)] flex items-center gap-1.5 max-w-[88vw] sm:max-w-lg whitespace-normal text-center leading-snug animate-in fade-in zoom-in-95 duration-150"
           style={{ willChange: 'transform' }}
         >
           <span className="font-bold text-cyan-300">🐱 NOVA:</span>
@@ -697,7 +703,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 
       {/* Autosave Notification Toast */}
       {saveToast && (
-        <div className="absolute top-20 right-4 z-50 px-3.5 py-2 rounded-xl bg-slate-950/95 border border-emerald-500/60 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-2 text-xs font-mono animate-in fade-in duration-200 pointer-events-none">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-xl bg-slate-950/95 border border-emerald-500/60 text-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center gap-2 text-xs font-mono animate-in fade-in duration-200 pointer-events-none">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{saveToast}</span>
         </div>

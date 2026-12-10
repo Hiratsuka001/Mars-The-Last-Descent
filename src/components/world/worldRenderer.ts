@@ -287,11 +287,6 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           c.fillStyle = `rgba(253, 224, 71, ${(glint - 0.65) * 2.2})`;
           c.fillRect(Math.round(mf.worldX - 1), Math.round(mf.worldY - 8), 2, 2);
         }
-        if (activeNearbyMinor?.id === mf.id) {
-          const tagY = mf.worldY - 19;
-          drawLabelBox(c, mf.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, '#fde68a', 12, 13, '8px monospace');
-          atlas.drawSprite(c, 'key_e', mf.worldX - 6, tagY - 14, 12, 12);
-        }
       },
     });
   }
@@ -305,11 +300,6 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       sortY: mf.worldY,
       render: (c) => {
         atlas.drawSprite(c, def.spriteKey, Math.round(mf.worldX - 8), Math.round(mf.worldY - 13), 16, 16);
-        if (activeNearbyMinor?.id === mf.id) {
-          const tagY = mf.worldY - 19;
-          drawLabelBox(c, mf.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, '#bae6fd', 12, 13, '8px monospace');
-          atlas.drawSprite(c, 'key_e', mf.worldX - 6, tagY - 14, 12, 12);
-        }
       },
     });
   }
@@ -642,12 +632,6 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           c.beginPath();
           c.arc(activeDrop.worldX, activeDrop.worldY - 19, 2 + pulse * 1.5, 0, Math.PI * 2);
           c.fill();
-
-          if (isNearSupplyDropRef.current) {
-            const tagY = activeDrop.worldY - 30;
-            drawLabelBox(c, activeDrop.worldX, tagY, 'SUPPLY DROP [E]', '#10b981', '#6ee7b7', 12, 14, '8px monospace');
-            atlas.drawSprite(c, 'key_e', activeDrop.worldX - 6, tagY - 15, 12, 12);
-          }
         }
       },
     });
@@ -709,6 +693,20 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     }
   }
 
+  // Pass 2c: Foreground [E] prompt tags above actors
+  if (activeNearbyMinor && (!activeNearbyMinor.nightOnly || isNightRender)) {
+    const def = MINOR_FIND_DEFS[activeNearbyMinor.category];
+    const tagY = activeNearbyMinor.worldY - 26;
+    const textCol = activeNearbyMinor.nightOnly ? '#bae6fd' : '#fde68a';
+    drawLabelBox(ctx, activeNearbyMinor.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, textCol, 12, 13, '8px monospace');
+    atlas.drawSprite(ctx, 'key_e', activeNearbyMinor.worldX - 6, tagY - 14, 12, 12);
+  }
+  if (activeDrop && activeDrop.descendProgress >= 0.85 && isNearSupplyDropRef.current) {
+    const tagY = activeDrop.worldY - 34;
+    drawLabelBox(ctx, activeDrop.worldX, tagY, 'SUPPLY DROP [E]', '#10b981', '#6ee7b7', 12, 14, '8px monospace');
+    atlas.drawSprite(ctx, 'key_e', activeDrop.worldX - 6, tagY - 15, 12, 12);
+  }
+
   ctx.restore();
 
   // ==========================================
@@ -752,6 +750,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     }
     const lCtx = lc.getContext('2d');
     if (lCtx) {
+      lCtx.globalCompositeOperation = 'source-over';
       lCtx.clearRect(0, 0, lc.width, lc.height);
       lCtx.fillStyle = `rgba(${ambR}, ${ambG}, ${ambB}, ${darkness})`;
       lCtx.fillRect(0, 0, lc.width, lc.height);

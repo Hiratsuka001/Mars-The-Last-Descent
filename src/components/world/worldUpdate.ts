@@ -1054,12 +1054,14 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     }
   }
 
-  if (isMobileDevice) {
+  const reduceMotion = isReduceMotionEnabled();
+  if (reduceMotion || isMobileDevice) {
+    const dustCap = reduceMotion ? 3 : 8;
     let liveDustCount = 0;
     for (let pIdx = particlesRef.current.length - 1; pIdx >= 0; pIdx--) {
       if (particlesRef.current[pIdx].shape === 'circle') {
         liveDustCount++;
-        if (liveDustCount > 8) {
+        if (liveDustCount > dustCap) {
           particlesRef.current.splice(pIdx, 1);
         }
       }
@@ -1069,7 +1071,6 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   // ==========================================
   // 4. CAMERA (Nudge / Shake)
   // ==========================================
-  const reduceMotion = isReduceMotionEnabled();
   let targetCamX = player.x;
   let targetCamY = player.y;
 

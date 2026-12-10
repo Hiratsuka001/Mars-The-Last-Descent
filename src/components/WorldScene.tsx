@@ -340,6 +340,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [partToast, setPartToast] = useState<{
     partName: string;
     iconKey: string;
+    headerLabel?: string;
   } | null>(null);
 
   // Player state (world pixels)
@@ -757,7 +758,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
           best = mf;
         }
       }
-      playerRef.current.x = best.worldX + 12;
+      playerRef.current.x = best.worldX + 20;
       playerRef.current.y = best.worldY;
       playerRef.current.facing = 'left';
       novaRef.current.x = playerRef.current.x + 14;
@@ -2043,6 +2044,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setPartToast({
       partName: `Supply Drop (+${rpGain} RP & Overcharge!)`,
       iconKey: 'supply_capsule',
+      headerLabel: 'ORBITAL SUPPLY DROP SECURED',
     });
     setTimeout(() => setPartToast(null), 3000);
 
