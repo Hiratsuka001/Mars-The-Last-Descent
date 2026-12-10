@@ -6,7 +6,9 @@ export type MinorFindCategory =
   | 'instrument'
   | 'ventifact'
   | 'basalt'
-  | 'frost';
+  | 'frost'
+  | 'night_frost_glint'
+  | 'night_mineral_glint';
 
 export interface MinorFindDefinition {
   id: MinorFindCategory;
@@ -15,6 +17,7 @@ export interface MinorFindDefinition {
   spriteKey: string;
   preferredBiomes: BiomeType[];
   accentColor: string;
+  nightOnly?: boolean;
   facts: string[];
 }
 
@@ -97,16 +100,56 @@ export const MINOR_FIND_DEFS: Record<MinorFindCategory, MinorFindDefinition> = {
       'In spring sunlight, Martian CO₂ frost sublimates straight from solid ice into gas without ever melting.',
     ],
   },
+  night_frost_glint: {
+    id: 'night_frost_glint',
+    name: 'Nocturnal Frost Glint',
+    shortLabel: 'Night Frost Glint',
+    spriteKey: 'minor_night_frost',
+    preferredBiomes: ['snow', 'rocky', 'grassland'],
+    accentColor: '#38bdf8',
+    nightOnly: true,
+    facts: [
+      'Under Mars’s thin 6 mbar air, nights plunge below −90°C, letting delicate frost glints form on cold grains until dawn.',
+      'Mars swings nearly 100°C between noon and midnight—making nocturnal frost condensation a genuine nightly cycle.',
+      'Phoenix’s lidar detected nighttime water-ice crystals falling gently through the frigid Martian dark.',
+    ],
+  },
+  night_mineral_glint: {
+    id: 'night_mineral_glint',
+    name: 'Specular Night Mineral Glint',
+    shortLabel: 'Night Mineral Glint',
+    spriteKey: 'minor_night_mineral',
+    preferredBiomes: ['desert', 'rocky', 'grassland'],
+    accentColor: '#67e8f9',
+    nightOnly: true,
+    facts: [
+      'Oblique headlamp beams catch flat cleavage planes on olivine and feldspar grains hidden in daytime glare.',
+      'Curiosity’s MAHLI imager uses white and UV LEDs at night to reveal mineral textures without harsh solar shadows.',
+      'Mars rovers run night laser and LED campaigns because frigid night air lowers thermal noise on detectors.',
+    ],
+  },
 };
 
 export const MINOR_FIND_LIST: MinorFindDefinition[] = Object.values(MINOR_FIND_DEFS);
+export const DAY_MINOR_FIND_LIST: MinorFindDefinition[] = MINOR_FIND_LIST.filter((d) => !d.nightOnly);
+export const NIGHT_MINOR_FIND_LIST: MinorFindDefinition[] = MINOR_FIND_LIST.filter((d) => d.nightOnly);
 
 /**
- * Deterministically select a biome-appropriate minor find category given a uniform roll in [0, 1).
+ * Deterministically select a biome-appropriate daytime minor find category given a uniform roll in [0, 1).
  */
 export function pickMinorFindCategory(biome: BiomeType, roll: number): MinorFindCategory {
-  const candidates = MINOR_FIND_LIST.filter((def) => def.preferredBiomes.includes(biome));
-  const pool = candidates.length > 0 ? candidates : MINOR_FIND_LIST;
+  const candidates = DAY_MINOR_FIND_LIST.filter((def) => def.preferredBiomes.includes(biome));
+  const pool = candidates.length > 0 ? candidates : DAY_MINOR_FIND_LIST;
+  const idx = Math.min(pool.length - 1, Math.floor(roll * pool.length));
+  return pool[idx].id;
+}
+
+/**
+ * Deterministically select a biome-appropriate nocturnal headlamp-only find category.
+ */
+export function pickNightMinorFindCategory(biome: BiomeType, roll: number): MinorFindCategory {
+  const candidates = NIGHT_MINOR_FIND_LIST.filter((def) => def.preferredBiomes.includes(biome));
+  const pool = candidates.length > 0 ? candidates : NIGHT_MINOR_FIND_LIST;
   const idx = Math.min(pool.length - 1, Math.floor(roll * pool.length));
   return pool[idx].id;
 }

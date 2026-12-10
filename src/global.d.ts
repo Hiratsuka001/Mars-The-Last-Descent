@@ -52,6 +52,8 @@ declare global {
     __teleportToSupplyDrop?: () => { success: boolean; id?: string; directionLabel?: string; distTiles?: number };
     __getActiveQuests?: () => Array<{ id: string; progress: number }>;
     __triggerDustStorm?: (phase?: 'warning' | 'active' | 'clear') => void;
+    __setSolTime?: (solTime: number) => void;
+    __teleportToNearestNightGlint?: () => { success: boolean; id?: string; category?: string };
     __getMinorFindsNearby?: () => MinorFindItem[];
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];

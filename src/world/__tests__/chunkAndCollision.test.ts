@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_SIZE, TILE_SIZE, WorldChunkManager } from '../chunk';
 import { CollisionSystem } from '../collision';
 import { EquipmentPlacementSystem } from '../placement';
+import { isIlluminatedByBeam } from '../../components/world/worldTypes';
 
 describe('WorldChunkManager', () => {
   it('deterministically generates identical chunks for the same seed', () => {
@@ -19,6 +20,8 @@ describe('WorldChunkManager', () => {
     expect(chunkA.props).toEqual(chunkB.props);
     expect(chunkA.minorFinds).toEqual(chunkB.minorFinds);
     expect(chunkA.minorFinds.length).toBeGreaterThan(0);
+    expect(chunkA.minorFinds.some((mf) => !mf.nightOnly)).toBe(true);
+    expect(chunkA.minorFinds.some((mf) => mf.nightOnly === true)).toBe(true);
     for (const mf of chunkA.minorFinds) {
       expect(chunkA.biomes[((mf.tileY % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE][((mf.tileX % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE]).not.toBe('water');
     }
@@ -132,5 +135,19 @@ describe('CollisionSystem', () => {
       expect(biome).not.toBe('water');
       expect(s.def.preferredBiomes).toContain(biome);
     }
+  });
+
+  it('reveals nocturnal finds only inside headlamp cone or NOVA companion light', () => {
+    const player = { x: 100, y: 100, facing: 'right' as const };
+    const nova = { x: 80, y: 100 };
+
+    // Directly ahead in headlamp cone (within 54px, facing right)
+    expect(isIlluminatedByBeam(140, 96, player, nova)).toBe(true);
+    // Behind player and away from NOVA (outside cone and aura)
+    expect(isIlluminatedByBeam(40, 100, player, nova)).toBe(false);
+    // Right beside NOVA's aura
+    expect(isIlluminatedByBeam(64, 96, player, nova)).toBe(true);
+    // Too far ahead (outside 54px headlamp cone)
+    expect(isIlluminatedByBeam(170, 96, player, nova)).toBe(false);
   });
 });

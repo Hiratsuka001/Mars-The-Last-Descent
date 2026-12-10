@@ -252,6 +252,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   // Dynamic Martian Sol Day/Night Cycle State
   const solTimeRef = useRef<number>(GAME_CONSTANTS.SOL.START); // 0.0 to 1.0 (start at 0.35 = mid morning)
+  const wasNightRef = useRef<boolean>(false);
   const [solTimeDisplay, setSolTimeDisplay] = useState<SolTimeDisplay>({
     sol: 1,
     timeStr: '08:24',
@@ -740,6 +741,32 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__spawnSupplyDrop = () => triggerSpawnSupplyDropRef.current();
     window.__getActiveQuests = () => activeQuestsRef.current;
     window.__triggerDustStorm = (phase = 'active') => triggerDustStormDebugRef.current(phase);
+    window.__setSolTime = (solTime: number) => {
+      solTimeRef.current = ((solTime % 1) + 1) % 1;
+    };
+    window.__teleportToNearestNightGlint = () => {
+      const list = window.__getMinorFindsNearby?.() || [];
+      const nightList = list.filter((mf) => mf.nightOnly);
+      if (nightList.length === 0) return { success: false };
+      let best = nightList[0];
+      let bestD = Infinity;
+      for (const mf of nightList) {
+        const d = Math.hypot(playerRef.current.x - mf.worldX, playerRef.current.y - mf.worldY);
+        if (d < bestD) {
+          bestD = d;
+          best = mf;
+        }
+      }
+      playerRef.current.x = best.worldX + 12;
+      playerRef.current.y = best.worldY;
+      playerRef.current.facing = 'left';
+      novaRef.current.x = playerRef.current.x + 14;
+      novaRef.current.y = playerRef.current.y;
+      cameraRef.current.x = playerRef.current.x;
+      cameraRef.current.y = playerRef.current.y;
+      fogRef.current.revealArea(best.tileX, best.tileY, 18);
+      return { success: true, id: best.id, category: best.category };
+    };
     window.__teleportToSupplyDrop = () => {
       const drop = activeSupplyDropRef.current;
       if (!drop) return { success: false };
@@ -787,7 +814,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       return out;
     };
     window.__teleportToNearestMinorFind = () => {
-      const list = window.__getMinorFindsNearby?.() || [];
+      const list = (window.__getMinorFindsNearby?.() || []).filter((mf) => !mf.nightOnly);
       if (list.length === 0) return { success: false };
       let best = list[0];
       let bestD = Infinity;
@@ -1250,6 +1277,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__spawnSupplyDrop;
       delete window.__getActiveQuests;
       delete window.__triggerDustStorm;
+      delete window.__setSolTime;
+      delete window.__teleportToNearestNightGlint;
       delete window.__teleportToSupplyDrop;
       delete window.__teleportToStorySpot;
       delete window.__getMinorFindsNearby;
@@ -2547,6 +2576,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isShelteredRef,
         lastStormHudSecRef,
         stormQuestTriggeredRef,
+        wasNightRef,
         footprintsRef,
         particlesRef,
         novaTrotTargetRef,

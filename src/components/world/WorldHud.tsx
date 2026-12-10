@@ -180,6 +180,15 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               <span className="text-slate-200 font-bold">SOL {solTimeDisplay.sol}</span>
               <span className="text-slate-600">·</span>
               <span className="text-amber-300 font-bold">{solTimeDisplay.timeStr}</span>
+              {solTimeDisplay.isNight && (
+                <span
+                  data-testid="night-bonus-badge"
+                  className="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/50 text-[9px] text-indigo-200 font-bold"
+                  title="Nocturnal frost & mineral glints visible in headlamp beam; minor finds grant x2 RP progress"
+                >
+                  NIGHT ×2
+                </span>
+              )}
             </div>
 
             <div

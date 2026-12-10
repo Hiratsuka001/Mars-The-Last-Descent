@@ -15,16 +15,17 @@ import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
-import type {
-  ActiveSupplyDrop,
-  CompassPointerSnapshot,
-  FootprintDecal,
-  RenderEntity,
-  WorldDebugInfo,
-  WorldNovaState,
-  WorldParticle,
-  WorldPlayerState,
-  WorldShipPosition,
+import {
+  isIlluminatedByBeam,
+  type ActiveSupplyDrop,
+  type CompassPointerSnapshot,
+  type FootprintDecal,
+  type RenderEntity,
+  type WorldDebugInfo,
+  type WorldNovaState,
+  type WorldParticle,
+  type WorldPlayerState,
+  type WorldShipPosition,
 } from './worldTypes';
 import type { WorldUpdateResult } from './worldUpdate';
 
@@ -162,7 +163,11 @@ export function renderWorldFrame(params: WorldRenderParams): void {
 
   const visibleProps: WorldProp[] = [];
   const visibleMinorFinds: MinorFindItem[] = [];
+  const visibleNightGlints: MinorFindItem[] = [];
   const collectedMinorSet = collectedMinorFindIdsRef.current;
+  const isNightRender =
+    solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+    solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
 
   // Pass 1: Chunk Terrains
   for (let cy = minCy; cy <= maxCy; cy++) {
@@ -182,7 +187,13 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         const mf = chunk.minorFinds[i];
         if (collectedMinorSet.has(mf.id)) continue;
         if (mf.worldX >= minWorldX && mf.worldX <= maxWorldX && mf.worldY >= minWorldY && mf.worldY <= maxWorldY) {
-          visibleMinorFinds.push(mf);
+          if (mf.nightOnly) {
+            if (isNightRender && isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova)) {
+              visibleNightGlints.push(mf);
+            }
+          } else {
+            visibleMinorFinds.push(mf);
+          }
         }
       }
     }
@@ -279,6 +290,24 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         if (activeNearbyMinor?.id === mf.id) {
           const tagY = mf.worldY - 19;
           drawLabelBox(c, mf.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, '#fde68a', 12, 13, '8px monospace');
+          atlas.drawSprite(c, 'key_e', mf.worldX - 6, tagY - 14, 12, 12);
+        }
+      },
+    });
+  }
+
+  // Nocturnal Headlamp-Revealed Glints (also highlighted after darkness mask)
+  for (let i = 0; i < visibleNightGlints.length; i++) {
+    const mf = visibleNightGlints[i];
+    const def = MINOR_FIND_DEFS[mf.category];
+    renderList.push({
+      type: 'minorFind',
+      sortY: mf.worldY,
+      render: (c) => {
+        atlas.drawSprite(c, def.spriteKey, Math.round(mf.worldX - 8), Math.round(mf.worldY - 13), 16, 16);
+        if (activeNearbyMinor?.id === mf.id) {
+          const tagY = mf.worldY - 19;
+          drawLabelBox(c, mf.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, '#bae6fd', 12, 13, '8px monospace');
           atlas.drawSprite(c, 'key_e', mf.worldX - 6, tagY - 14, 12, 12);
         }
       },
@@ -859,6 +888,37 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       }
     }
     ctx.restore();
+  }
+
+  // ==========================================
+  // PASS 3a2: NOCTURNAL HEADLAMP-BEAM GLINT SPARKLES
+  // ==========================================
+  if (visibleNightGlints.length > 0) {
+    for (let i = 0; i < visibleNightGlints.length; i++) {
+      const mf = visibleNightGlints[i];
+      const gx = viewCenterW + (mf.worldX - camRenderX) * cameraScale;
+      const gy = viewCenterH + (mf.worldY - 6 - camRenderY) * cameraScale;
+      const shimmer = (Math.sin(time * 0.012 + i * 1.9) + 1) * 0.5;
+      ctx.save();
+      const grad = ctx.createRadialGradient(gx, gy, 1, gx, gy, 16 * (cameraScale / 3));
+      grad.addColorStop(0, `rgba(125, 211, 252, ${0.75 * (0.5 + shimmer * 0.5)})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 16 * (cameraScale / 3), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1.2;
+      const arm = (5 + shimmer * 3) * (cameraScale / 3);
+      ctx.beginPath();
+      ctx.moveTo(gx - arm, gy);
+      ctx.lineTo(gx + arm, gy);
+      ctx.moveTo(gx, gy - arm);
+      ctx.lineTo(gx, gy + arm);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // ==========================================

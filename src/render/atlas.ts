@@ -310,6 +310,8 @@ export const SPRITE_MANIFEST: Record<string, SpriteDefinition> = {
   minor_ventifact: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
   minor_basalt: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
   minor_frost: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+  minor_night_frost: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
+  minor_night_mineral: { sheet: 'procedural', x: 0, y: 0, w: 16, h: 16, renderW: 16, renderH: 16, license: 'cc0' },
   supply_capsule: { sheet: 'procedural', x: 0, y: 0, w: 20, h: 24, renderW: 20, renderH: 24, license: 'cc0' },
 
   // ==========================================

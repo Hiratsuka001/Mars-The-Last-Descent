@@ -11,18 +11,19 @@ import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } f
 import type { BiomeType } from '../../world/biomes';
 import type { QuestProgressEvent } from '../../data/quests';
 import type { PlayerUpgrades } from '../../systems/saveManager';
-import type {
-  ActiveSupplyDrop,
-  DustStormHudState,
-  DustStormPhase,
-  FootprintDecal,
-  SolTimeDisplay,
-  SupplyDropHudState,
-  WorldNovaDialogue,
-  WorldNovaState,
-  WorldParticle,
-  WorldPlayerState,
-  WorldShipPosition,
+import {
+  isIlluminatedByBeam,
+  type ActiveSupplyDrop,
+  type DustStormHudState,
+  type DustStormPhase,
+  type FootprintDecal,
+  type SolTimeDisplay,
+  type SupplyDropHudState,
+  type WorldNovaDialogue,
+  type WorldNovaState,
+  type WorldParticle,
+  type WorldPlayerState,
+  type WorldShipPosition,
 } from './worldTypes';
 
 export interface WorldUpdateParams {
@@ -57,6 +58,7 @@ export interface WorldUpdateParams {
   isShelteredRef: React.MutableRefObject<boolean>;
   lastStormHudSecRef: React.MutableRefObject<number>;
   stormQuestTriggeredRef: React.MutableRefObject<boolean>;
+  wasNightRef: React.MutableRefObject<boolean>;
   footprintsRef: React.MutableRefObject<FootprintDecal[]>;
   particlesRef: React.MutableRefObject<WorldParticle[]>;
   novaTrotTargetRef: React.MutableRefObject<{ x: number; y: number; timer: number } | null>;
@@ -171,6 +173,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isShelteredRef,
     lastStormHudSecRef,
     stormQuestTriggeredRef,
+    wasNightRef,
     footprintsRef,
     particlesRef,
     novaTrotTargetRef,
@@ -852,6 +855,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   nearbySampleRef.current = nearestSample;
 
   // Check nearby minor finds in the player's current and adjacent chunks (max 3x3 chunks, zero allocation)
+  const isNightForFinds =
+    solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+    solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
   let nearestMinorFind: MinorFindItem | null = null;
   let minMinorDist: number = GAME_CONSTANTS.MINOR_FINDS.INTERACT_RADIUS_PX;
   const collectedMinorSet = collectedMinorFindIdsRef.current;
@@ -862,6 +868,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       for (let i = 0; i < list.length; i++) {
         const mf = list[i];
         if (collectedMinorSet.has(mf.id)) continue;
+        if (mf.nightOnly && (!isNightForFinds || !isIlluminatedByBeam(mf.worldX, mf.worldY, player, nova))) {
+          continue;
+        }
         const dist = Math.hypot(player.x - mf.worldX, player.y - mf.worldY);
         if (dist < minMinorDist) {
           minMinorDist = dist;
@@ -990,6 +999,15 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
     const currentSolNumber = 1 + Math.floor(playTimeRef.current / GAME_CONSTANTS.SOL.REAL_SECONDS);
     setSolTimeDisplay({ sol: currentSolNumber, timeStr, isNight });
+    if (isNight && !wasNightRef.current && !novaDialogueRef.current) {
+      setNovaBubble({
+        text: 'Nightfall! Sweep your headlamp—frost & mineral glints shimmer in the beam (×2 finds!).',
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 5.0;
+      generalBubbleCooldownRef.current = 14.0;
+    }
+    wasNightRef.current = isNight;
   }
 
   // Sonar & Compass Cooldowns

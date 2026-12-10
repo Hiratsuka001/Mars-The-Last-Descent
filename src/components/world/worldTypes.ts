@@ -55,6 +55,49 @@ export interface DustStormHudState {
   isSheltered: boolean;
 }
 
+/**
+ * Returns true if world point (wx, wy) falls inside the player's headlamp cone,
+ * immediate suit light, or NOVA's companion light aura.
+ */
+export function isIlluminatedByBeam(
+  wx: number,
+  wy: number,
+  player: Pick<WorldPlayerState, 'x' | 'y' | 'facing'>,
+  nova: Pick<WorldNovaState, 'x' | 'y'>,
+): boolean {
+  // NOVA companion glow (~28 world px)
+  const ndx = wx - nova.x;
+  const ndy = wy - (nova.y - 4);
+  if (ndx * ndx + ndy * ndy <= 28 * 28) return true;
+
+  // Player close suit aura (~18 world px)
+  const pdx = wx - player.x;
+  const pdy = wy - (player.y - 6);
+  const pDistSq = pdx * pdx + pdy * pdy;
+  if (pDistSq <= 18 * 18) return true;
+
+  // Player headlamp cone (~54 world px, half-angle ~0.62 rad => cos >= 0.81)
+  if (pDistSq <= 54 * 54 && pDistSq > 0) {
+    const pDist = Math.sqrt(pDistSq);
+    let fx = 0;
+    let fy = 1;
+    if (player.facing === 'up') {
+      fx = 0;
+      fy = -1;
+    } else if (player.facing === 'left') {
+      fx = -1;
+      fy = 0;
+    } else if (player.facing === 'right') {
+      fx = 1;
+      fy = 0;
+    }
+    const dot = (pdx * fx + pdy * fy) / pDist;
+    if (dot >= 0.81) return true;
+  }
+
+  return false;
+}
+
 export interface MinorFindToastData {
   name: string;
   fact: string;

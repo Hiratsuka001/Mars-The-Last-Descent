@@ -1231,4 +1231,31 @@ export const PROCEDURAL_TILE_DEFS: ProceduralTileConfig[] = [
       { x: 9, y: 16, color: '#64748b' }, { x: 10, y: 16, color: '#475569' }, { x: 9, y: 17, color: '#475569' }, { x: 10, y: 17, color: '#334155' },
     ],
   },
+  {
+    key: 'minor_night_frost',
+    name: 'Nocturnal Frost Glint',
+    biome: 'snow',
+    width: 16,
+    height: 16,
+    pixels: [
+      { x: 7, y: 4, color: '#ffffff' },
+      { x: 7, y: 5, color: '#e0f2fe' }, { x: 6, y: 6, color: '#7dd3fc' }, { x: 7, y: 6, color: '#ffffff' }, { x: 8, y: 6, color: '#7dd3fc' },
+      { x: 4, y: 7, color: '#bae6fd' }, { x: 5, y: 7, color: '#e0f2fe' }, { x: 6, y: 7, color: '#ffffff' }, { x: 7, y: 7, color: '#38bdf8' }, { x: 8, y: 7, color: '#ffffff' }, { x: 9, y: 7, color: '#e0f2fe' }, { x: 10, y: 7, color: '#bae6fd' },
+      { x: 6, y: 8, color: '#7dd3fc' }, { x: 7, y: 8, color: '#ffffff' }, { x: 8, y: 8, color: '#7dd3fc' },
+      { x: 7, y: 9, color: '#38bdf8' }, { x: 7, y: 10, color: '#0284c7' },
+    ],
+  },
+  {
+    key: 'minor_night_mineral',
+    name: 'Specular Night Mineral Glint',
+    biome: 'desert',
+    width: 16,
+    height: 16,
+    pixels: [
+      { x: 6, y: 6, color: '#a5f3fc' }, { x: 7, y: 6, color: '#ffffff' },
+      { x: 5, y: 7, color: '#22d3ee' }, { x: 6, y: 7, color: '#ecfeff' }, { x: 7, y: 7, color: '#67e8f9' }, { x: 8, y: 7, color: '#0891b2' },
+      { x: 5, y: 8, color: '#0891b2' }, { x: 6, y: 8, color: '#67e8f9' }, { x: 7, y: 8, color: '#06b6d4' }, { x: 8, y: 8, color: '#164e63' },
+      { x: 6, y: 9, color: '#155e75' }, { x: 7, y: 9, color: '#164e63' },
+    ],
+  },
 ];

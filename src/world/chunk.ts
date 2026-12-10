@@ -7,7 +7,7 @@ import { atlas } from '../render/atlas';
 import { PerlinNoise2D, SeededRNG } from './noise';
 import { BiomeType, BIOMES, getBiomeAt, PropSpawnRule } from './biomes';
 import { GAME_CONSTANTS } from '../data/gameFacts';
-import { MINOR_FIND_DEFS, MinorFindCategory, pickMinorFindCategory } from '../data/minorFinds';
+import { MINOR_FIND_DEFS, MinorFindCategory, pickMinorFindCategory, pickNightMinorFindCategory } from '../data/minorFinds';
 
 export const TILE_SIZE = 16;
 export const CHUNK_SIZE = 32;
@@ -40,6 +40,7 @@ export interface MinorFindItem {
   tileY: number;
   worldX: number;
   worldY: number;
+  nightOnly?: boolean;
 }
 
 export interface MinorFindExclusionZone {
@@ -433,6 +434,47 @@ export class WorldChunkManager {
         tileY: worldTileY,
         worldX: worldTileX * TILE_SIZE + TILE_SIZE / 2,
         worldY: worldTileY * TILE_SIZE + TILE_SIZE - 2,
+      });
+    }
+
+    // Nocturnal headlamp-only glints (2 deterministic candidates per chunk)
+    const nightRng = new SeededRNG(`${this.seed}_night_minor_${cx}_${cy}`);
+    for (let i = 0; i < 3; i++) {
+      const lx = nightRng.nextInt(1, CHUNK_SIZE - 2);
+      const ly = nightRng.nextInt(1, CHUNK_SIZE - 2);
+      const catRoll = nightRng.next();
+      const factRoll = nightRng.next();
+
+      const biomeId = smoothedBiomes[ly][lx];
+      if (biomeId === 'water') continue;
+
+      const worldTileX = cx * CHUNK_SIZE + lx;
+      const worldTileY = cy * CHUNK_SIZE + ly;
+      if (this.isExcludedForMinorFind(worldTileX, worldTileY)) continue;
+
+      const hasBlockingProp = props.some(
+        (p) => p.blocksMovement && p.tileX === worldTileX && p.tileY === worldTileY,
+      );
+      if (hasBlockingProp) continue;
+
+      const tooClose = finds.some(
+        (existing) => Math.hypot(existing.tileX - worldTileX, existing.tileY - worldTileY) < 4,
+      );
+      if (tooClose) continue;
+
+      const category = pickNightMinorFindCategory(biomeId, catRoll);
+      const facts = MINOR_FIND_DEFS[category].facts;
+      const factIndex = Math.min(facts.length - 1, Math.floor(factRoll * facts.length));
+
+      finds.push({
+        id: `mfn_${worldTileX}_${worldTileY}`,
+        category,
+        factIndex,
+        tileX: worldTileX,
+        tileY: worldTileY,
+        worldX: worldTileX * TILE_SIZE + TILE_SIZE / 2,
+        worldY: worldTileY * TILE_SIZE + TILE_SIZE - 2,
+        nightOnly: true,
       });
     }
 
