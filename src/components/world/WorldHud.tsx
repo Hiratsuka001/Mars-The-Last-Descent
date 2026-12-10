@@ -483,7 +483,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span data-testid="log-toast-title" className="text-xs font-bold text-white font-mono uppercase tracking-wider truncate">
-                LOG {logToast.number}/8 — {logToast.probeName}
+                LOG {logToast.number}/8 recovered · {logToast.probeName}
               </span>
               <span data-testid="fiction-tag" className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase shrink-0">
                 FICTION
