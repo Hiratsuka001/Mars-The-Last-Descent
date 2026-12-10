@@ -333,6 +333,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   // Placed Science Samples
   const visibleSamples = samplesListRef.current;
   const activeNearbySample = nearbySampleRef.current;
+  const droneStateForTags = droneRef.current;
   for (let sIdx = 0; sIdx < visibleSamples.length; sIdx++) {
     const s = visibleSamples[sIdx];
     if (collectedSamplesRef.current.includes(s.id)) continue;
@@ -350,7 +351,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           c.arc(s.worldX, s.worldY - 7, 1.5 + pulse * 1.2, 0, Math.PI * 2);
           c.fill();
 
-          if (activeNearbySample?.id === s.id) {
+          if (droneStateForTags.phase !== 'flying' && activeNearbySample?.id === s.id) {
             const tagY = s.worldY - 22;
             drawLabelBox(c, s.worldX, tagY, `${s.def.name} [E]`, '#38bdf8', '#38bdf8', 12, 14, '8px monospace');
             atlas.drawSprite(c, 'key_e', s.worldX - 6, tagY - 15, 12, 12);
@@ -507,7 +508,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       }
 
       const distToPlayer = Math.hypot(player.x - ship.x, player.y - ship.y);
-      if (distToPlayer < 75) {
+      if (distToPlayer < 75 && droneStateForTags.phase !== 'flying') {
         const tagY = drawY - 14;
         const isReadyToRepair = parts.length >= 8 && !isRepaired;
 
@@ -580,7 +581,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
             c.fill();
           }
 
-          if (nearestActive?.def.id === def.id) {
+          if (nearestActive?.def.id === def.id && droneStateForTags.phase !== 'flying') {
             const tagY = drawY - 14;
             const labelText = isCompleted ? `${def.name} [SALVAGED]` : def.name;
             drawLabelBox(
@@ -731,18 +732,20 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     }
   }
 
-  // Pass 2c: Foreground [E] prompt tags above actors
-  if (activeNearbyMinor && (!activeNearbyMinor.nightOnly || isNightRender)) {
-    const def = MINOR_FIND_DEFS[activeNearbyMinor.category];
-    const tagY = activeNearbyMinor.worldY - 26;
-    const textCol = activeNearbyMinor.nightOnly ? '#bae6fd' : '#fde68a';
-    drawLabelBox(ctx, activeNearbyMinor.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, textCol, 12, 13, '8px monospace');
-    atlas.drawSprite(ctx, 'key_e', activeNearbyMinor.worldX - 6, tagY - 14, 12, 12);
-  }
-  if (activeDrop && activeDrop.descendProgress >= 0.85 && isNearSupplyDropRef.current) {
-    const tagY = activeDrop.worldY - 34;
-    drawLabelBox(ctx, activeDrop.worldX, tagY, 'SUPPLY DROP [E]', '#10b981', '#6ee7b7', 12, 14, '8px monospace');
-    atlas.drawSprite(ctx, 'key_e', activeDrop.worldX - 6, tagY - 15, 12, 12);
+  // Pass 2c: Foreground [E] prompt tags above actors (hidden while piloting scout drone)
+  if (droneState.phase !== 'flying') {
+    if (activeNearbyMinor && (!activeNearbyMinor.nightOnly || isNightRender)) {
+      const def = MINOR_FIND_DEFS[activeNearbyMinor.category];
+      const tagY = activeNearbyMinor.worldY - 26;
+      const textCol = activeNearbyMinor.nightOnly ? '#bae6fd' : '#fde68a';
+      drawLabelBox(ctx, activeNearbyMinor.worldX, tagY, `${def.shortLabel} [E]`, def.accentColor, textCol, 12, 13, '8px monospace');
+      atlas.drawSprite(ctx, 'key_e', activeNearbyMinor.worldX - 6, tagY - 14, 12, 12);
+    }
+    if (activeDrop && activeDrop.descendProgress >= 0.85 && isNearSupplyDropRef.current) {
+      const tagY = activeDrop.worldY - 34;
+      drawLabelBox(ctx, activeDrop.worldX, tagY, 'SUPPLY DROP [E]', '#10b981', '#6ee7b7', 12, 14, '8px monospace');
+      atlas.drawSprite(ctx, 'key_e', activeDrop.worldX - 6, tagY - 15, 12, 12);
+    }
   }
 
   ctx.restore();

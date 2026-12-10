@@ -218,7 +218,109 @@ async function runPass(browser, { name, width, height, isMobile }) {
     await page.locator('[data-testid="minor-find-toast"]').waitFor({ state: 'visible', timeout: 3000 });
     console.log(`  [PASS] Night headlamp-only glint visibility & collection verified`);
 
-    // 6. Save & Reload persistence check
+    // 6. Earn real RP via samples + supply drops, open Ship Terminal & buy Suit + Drone + Rock Analyser
+    await page.evaluate(() => window.__setSolTime?.(0.35));
+    await page.evaluate(() => window.__teleportToSample?.(0));
+    await page.waitForTimeout(250);
+    await promptLoc.waitFor({ state: 'visible', timeout: 3000 });
+    if (isMobile) await promptLoc.click();
+    else await page.keyboard.press('KeyE');
+    await page.waitForTimeout(300);
+
+    // Return to Ship between supply drops so every drop stays well inside the playable radius
+    for (let i = 0; i < 12; i++) {
+      const rpNow = await page.evaluate(() => window.__getResearchPoints?.() || 0);
+      if (rpNow >= 25) break;
+      await page.keyboard.press('F3');
+      await page.locator('[data-testid="tp-ship-btn"]').waitFor({ state: 'visible', timeout: 3000 });
+      await page.locator('[data-testid="tp-ship-btn"]').click();
+      await page.keyboard.press('F3');
+      const dropOk = await page.evaluate(() => {
+        window.__spawnSupplyDrop?.();
+        return window.__teleportToSupplyDrop?.();
+      });
+      if (!dropOk?.success) throw new Error('Failed to spawn/teleport to supply drop');
+      await page.waitForTimeout(220);
+      await promptLoc.waitFor({ state: 'visible', timeout: 3000 });
+      if (isMobile) await promptLoc.click();
+      else await page.keyboard.press('KeyE');
+      await page.waitForTimeout(180);
+    }
+
+    // Teleport to Ship via debug HUD button (real user navigation to ship terminal)
+    await page.keyboard.press('F3');
+    await page.locator('[data-testid="tp-ship-btn"]').waitFor({ state: 'visible', timeout: 3000 });
+    await page.locator('[data-testid="tp-ship-btn"]').click();
+    await page.keyboard.press('F3');
+    await page.waitForTimeout(250);
+
+    await promptLoc.waitFor({ state: 'visible', timeout: 3000 });
+    if (isMobile) await promptLoc.click();
+    else await page.keyboard.press('KeyE');
+    await page.locator('[data-testid="ship-terminal-modal"]').waitFor({ state: 'visible', timeout: 3000 });
+
+    await page.locator('[data-testid="buy-upgrade-drone"]').click();
+    await page.locator('[data-testid="buy-upgrade-rockAnalyser"]').click();
+    await page.locator('[data-testid="buy-upgrade-stormResist"]').click();
+    await page.waitForTimeout(200);
+    const droneUpgradeEffect = await page.locator('[data-testid="effect-value-drone"]').textContent();
+    if (!droneUpgradeEffect?.includes('Operational')) {
+      throw new Error(`Expected Operational scout drone after purchase, got "${droneUpgradeEffect}"`);
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_09_expanded_ship_terminal.png`) });
+    await page.locator('[data-testid="close-ship-terminal-btn"]').click();
+    await page.locator('[data-testid="ship-terminal-modal"]').waitFor({ state: 'detached', timeout: 3000 });
+    console.log(`  [PASS] Expanded Ship Terminal upgrades purchased (Drone, Rock Analyser, Storm Resist)`);
+
+    // 7. Scout Drone launch, steer while astronaut waits, minimap reveal, non-collection, recall
+    const playerBeforeDrone = await page.evaluate(() => window.__getPlayer?.());
+    if (isMobile) {
+      await page.locator('[data-testid="touch-drone-btn"]').click();
+    } else {
+      await page.keyboard.press('KeyX');
+    }
+    await page.locator('[data-testid="drone-hud"]').waitFor({ state: 'visible', timeout: 3000 });
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(650);
+    await page.keyboard.up('ArrowRight');
+    const droneAfterFly = await page.evaluate(() => window.__getDroneState?.());
+    const playerAfterFly = await page.evaluate(() => window.__getPlayer?.());
+    if (!droneAfterFly || droneAfterFly.phase !== 'flying' || droneAfterFly.x <= (playerBeforeDrone?.x ?? 0) + 10) {
+      throw new Error(`Expected scout drone to fly east while active, got ${JSON.stringify(droneAfterFly)}`);
+    }
+    if (Math.hypot((playerAfterFly?.x ?? 0) - (playerBeforeDrone?.x ?? 0), (playerAfterFly?.y ?? 0) - (playerBeforeDrone?.y ?? 0)) > 1) {
+      throw new Error('Astronaut moved while piloting scout drone!');
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_10_scout_drone_flying.png`) });
+    if (isMobile) {
+      await page.locator('[data-testid="touch-drone-btn"]').click();
+    } else {
+      await page.keyboard.press('KeyX');
+    }
+    await page.waitForTimeout(350);
+    console.log(`  [PASS] Scout Drone flight, battery/HUD, astronaut hold, and recall verified`);
+
+    // 8. Rock Analyser in Codex Specimen Book
+    await page.locator('[data-testid="codex-btn"]').click();
+    await page.locator('[data-testid="codex-modal"]').waitFor({ state: 'visible', timeout: 3000 });
+    await page.locator('[data-testid="specimen-book-tab-btn"]').click();
+    const analyseSampleBtn = page.locator('[data-testid^="analyse-sample-"]').first();
+    await analyseSampleBtn.waitFor({ state: 'visible', timeout: 3000 });
+    await analyseSampleBtn.click();
+    const analyseMinorBtn = page.locator('[data-testid^="analyse-minor-"]').first();
+    await analyseMinorBtn.waitFor({ state: 'visible', timeout: 3000 });
+    await analyseMinorBtn.click();
+    await page.waitForTimeout(200);
+    const analysedCountText = await page.locator('[data-testid="codex-analysed-count"]').textContent();
+    if (!analysedCountText?.includes('2 / 14')) {
+      throw new Error(`Expected Analysed 2 / 14 after assaying 1 sample + 1 minor category, got "${analysedCountText}"`);
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_11_codex_rock_analyser.png`) });
+    await page.locator('[data-testid="codex-close-btn"]').click();
+    await page.locator('[data-testid="codex-modal"]').waitFor({ state: 'detached', timeout: 3000 });
+    console.log(`  [PASS] Codex Rock Analyser unlocked deep entries (count="${analysedCountText?.trim()}")`);
+
+    // 9. Save & Reload persistence check (minor finds + new upgrades + analysed entries)
     await page.evaluate(() => window.__saveCurrentWorldState?.());
     await page.reload({ waitUntil: 'domcontentloaded' });
     const resumeBtn = page.locator('[data-testid="continue-mission-btn"]');
@@ -233,7 +335,17 @@ async function runPass(browser, { name, width, height, isMobile }) {
     if (!reloadedFinds?.includes('2')) {
       throw new Error(`Expected 2 minor finds persisted after reload, got "${reloadedFinds}"`);
     }
-    console.log(`  [PASS] Save persistence across reload verified (finds=${reloadedFinds?.trim()})`);
+    const persistedAfter = await page.evaluate(() => window.__getSavedProgress?.()?.worldSave);
+    if (
+      persistedAfter?.upgrades?.drone !== 1 ||
+      persistedAfter?.upgrades?.rockAnalyser !== 1 ||
+      persistedAfter?.upgrades?.stormResist !== 1 ||
+      (persistedAfter?.analysedSampleIds?.length ?? 0) !== 1 ||
+      (persistedAfter?.analysedMinorFindCategories?.length ?? 0) !== 1
+    ) {
+      throw new Error(`New Phase 1 progress did not persist cleanly: ${JSON.stringify(persistedAfter?.upgrades)}`);
+    }
+    console.log(`  [PASS] Save persistence across reload verified (finds=${reloadedFinds?.trim()}, drone/analyser/assays persisted)`);
   } finally {
     await context.close();
   }

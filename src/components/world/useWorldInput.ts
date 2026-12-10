@@ -279,5 +279,6 @@ export function useWorldInput(params: UseWorldInputParams): void {
     teleportNearestRef,
     triggerPetNova,
     triggerSonarScan,
+    triggerDroneToggle,
   ]);
 }

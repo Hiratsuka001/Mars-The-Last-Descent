@@ -285,10 +285,10 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {!isLaunching && !showEnding && !isShipTerminalOpen && droneHud.visible && droneHud.phase !== 'docked' && (
         <div
           data-testid="drone-hud"
-          className="absolute top-16 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-xl bg-slate-950/92 border border-cyan-400/80 text-cyan-200 font-mono text-[11px] shadow-[0_0_24px_rgba(34,211,238,0.35)] flex items-center gap-2.5 pointer-events-auto select-none max-w-[92vw]"
+          className="absolute sm:top-16 sm:bottom-auto bottom-[168px] left-4 sm:left-1/2 sm:-translate-x-1/2 z-40 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-950/92 border border-cyan-400/80 text-cyan-200 font-mono text-[10px] sm:text-[11px] shadow-[0_0_24px_rgba(34,211,238,0.35)] flex items-center gap-2 pointer-events-auto select-none max-w-[215px] sm:max-w-[92vw]"
         >
           <span className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
-          <span className="font-bold text-white whitespace-nowrap">
+          <span className="font-bold text-white whitespace-nowrap truncate">
             {droneHud.phase === 'flying'
               ? `DRONE · ${droneHud.battery}% (${droneHud.timeLeftS}s) · ${droneHud.tetherDistTiles}/${droneHud.maxTetherTiles}t`
               : 'DRONE RETURNING…'}
@@ -297,7 +297,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <button
               type="button"
               onClick={onTriggerDroneToggle}
-              className="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 cursor-pointer shrink-0"
+              className="hidden sm:inline-block px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 cursor-pointer shrink-0"
             >
               [X] RECALL
             </button>
@@ -970,7 +970,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </div>
 
           <div className="flex flex-col items-end gap-2 pointer-events-auto">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               {droneHud.visible && (
                 <button
                   data-testid="touch-drone-btn"
@@ -1033,54 +1033,58 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                 <span>{sonarCooldown > 0 ? `${sonarCooldown}s` : 'SCAN'}</span>
               </button>
             </div>
-
-            {droneHud.phase !== 'flying' &&
-              (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
-              <button
-                data-testid="touch-interact-btn"
-                onClick={onTouchInteract}
-                className={`px-5 py-3 rounded-2xl font-bold font-mono text-xs shadow-lg animate-pulse flex items-center gap-2 cursor-pointer ${
-                  nearbyEquipment
-                    ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
-                    : isShipRepaired
-                      ? 'bg-sky-400 active:bg-sky-300 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.6)]'
-                      : isNearShip
-                        ? collectedPartIds.length >= 8
-                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.6)]'
-                          : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
-                        : isNearSupplyDrop
-                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                          : nearbySample
-                            ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                            : canProbeCanyon
-                              ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
-                              : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
-                }`}
-              >
-                <span>
-                  {nearbyEquipment
-                    ? '[E] SALVAGE'
-                    : isShipRepaired
-                      ? '[E] LAUNCH'
-                      : isNearShip
-                        ? collectedPartIds.length >= 8
-                          ? '[E] REPAIR SHIP'
-                          : '[E] INSPECT SHIP'
-                        : isNearSupplyDrop
-                          ? '[E] SUPPLY DROP'
-                          : nearbySample
-                            ? '[E] SAMPLE'
-                            : canProbeCanyon
-                              ? '[E] PROBE'
-                              : nearbyMinorFind
-                                ? '[E] PICK UP'
-                                : '[E] INTERACT'}
-                </span>
-              </button>
-            )}
           </div>
         </div>
       )}
+
+      {/* Mobile Proximity Action Button (floating above D-pad, never colliding with minimap) */}
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+          <button
+            data-testid="touch-interact-btn"
+            onClick={onTouchInteract}
+            className={`sm:hidden fixed bottom-[164px] left-4 z-30 px-4 py-2.5 rounded-2xl font-bold font-mono text-xs shadow-lg animate-pulse flex items-center gap-2 cursor-pointer pointer-events-auto ${
+              nearbyEquipment
+                ? 'bg-cyan-400 active:bg-cyan-300 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.6)]'
+                : isShipRepaired
+                  ? 'bg-sky-400 active:bg-sky-300 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.6)]'
+                  : isNearShip
+                    ? collectedPartIds.length >= 8
+                      ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.6)]'
+                      : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
+                    : isNearSupplyDrop
+                      ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
+                      : nearbySample
+                        ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
+                        : canProbeCanyon
+                          ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
+                          : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
+            }`}
+          >
+            <span>
+              {nearbyEquipment
+                ? '[E] SALVAGE'
+                : isShipRepaired
+                  ? '[E] LAUNCH'
+                  : isNearShip
+                    ? collectedPartIds.length >= 8
+                      ? '[E] REPAIR SHIP'
+                      : '[E] INSPECT SHIP'
+                    : isNearSupplyDrop
+                      ? '[E] SUPPLY DROP'
+                      : nearbySample
+                        ? '[E] SAMPLE'
+                        : canProbeCanyon
+                          ? '[E] PROBE'
+                          : nearbyMinorFind
+                            ? '[E] PICK UP'
+                            : '[E] INTERACT'}
+            </span>
+          </button>
+        )}
     </>
   );
 };
