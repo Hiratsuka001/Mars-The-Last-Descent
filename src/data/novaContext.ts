@@ -24,6 +24,8 @@ export type NovaEventType =
   | 'storm_started'
   | 'drone_launched'
   | 'rock_analysed'
+  | 'signal_level_changed'
+  | 'final_site_found'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -84,6 +86,10 @@ export interface MarsGameContext {
   isSheltered?: boolean;
   analysedSampleIds?: string[];
   analysedMinorCategories?: string[];
+  signalStrengthPct?: number;
+  signalDirection?: 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+  signalDistanceTiles?: number;
+  mysterySiteDiscovered?: boolean;
 }
 
 export interface MoonGameContext {
@@ -191,6 +197,10 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} launched scout drone`;
     case 'rock_analysed':
       return `- ${timePrefix} analysed specimen${suffix}`;
+    case 'signal_level_changed':
+      return `- ${timePrefix} mystery signal upgraded${suffix}`;
+    case 'final_site_found':
+      return `- ${timePrefix} discovered precursor beacon site${suffix}`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -284,6 +294,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `samples: ${ctx.collectedSampleIds.length}/${Object.keys(SCIENCE_SAMPLES).length} = ${sampleNames.length > 0 ? sampleNames.join(', ') : 'none'}`,
     `minor_finds: ${ctx.minorFindsCount ?? 0} collected`,
     `analysed_codex_entries: ${(ctx.analysedSampleIds?.length ?? 0) + (ctx.analysedMinorCategories?.length ?? 0)}/14`,
+    `mystery_signal: ${ctx.mysterySiteDiscovered ? 'decoded (Ares-IV Precursor Beacon found)' : `${ctx.signalStrengthPct ?? 12}%${ctx.signalDirection ? ` bearing ${ctx.signalDirection}` : ''}${ctx.signalDistanceTiles !== undefined ? ` (${ctx.signalDistanceTiles}m)` : ''}`}`,
     `story_spots: ${(ctx.discoveredStorySpotKinds ?? []).length}/8 cataloged`,
     `supply_drops: ${ctx.supplyDropsClaimed ?? 0} claimed${ctx.activeDropDirection ? ` (active beacon ${ctx.activeDropDirection})` : ''}`,
     `side_quests: ${(ctx.completedQuestIds ?? []).length} done; active = ${describeActiveQuests(ctx.activeQuestIds)}`,

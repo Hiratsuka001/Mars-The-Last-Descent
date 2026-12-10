@@ -40,6 +40,7 @@ export interface WorldSaveData {
   minorFindProgress?: number;
   analysedSampleIds?: string[];
   analysedMinorFindCategories?: string[];
+  mysterySiteDiscovered?: boolean;
   discoveredStorySpotIds?: string[];
   discoveredStorySpotKinds?: string[];
   supplyDropsClaimed?: number;
@@ -241,6 +242,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
     analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),
     analysedMinorFindCategories: toKnownUniqueIds(raw.analysedMinorFindCategories, VALID_MINOR_CATEGORIES),
+    mysterySiteDiscovered: Boolean(raw.mysterySiteDiscovered),
     discoveredStorySpotIds: toStringArray(raw.discoveredStorySpotIds),
     discoveredStorySpotKinds: toStringArray(raw.discoveredStorySpotKinds),
     supplyDropsClaimed: Math.max(0, Math.floor(toFiniteNumber(raw.supplyDropsClaimed, 0))),

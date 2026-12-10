@@ -149,5 +149,27 @@ describe('CollisionSystem', () => {
     expect(isIlluminatedByBeam(64, 96, player, nova)).toBe(true);
     // Too far ahead (outside 54px headlamp cone)
     expect(isIlluminatedByBeam(170, 96, player, nova)).toBe(false);
+    // Illuminated with upgraded UV headlamp
+    expect(isIlluminatedByBeam(170, 96, player, nova, 2)).toBe(true);
+  });
+
+  it('deterministically places the hidden mystery site beyond the outer wreck ring', () => {
+    const worldA = new WorldChunkManager(19970704);
+    const colA = new CollisionSystem(worldA);
+    const spawnA = colA.findSafeSpawnPoint();
+    const placeA = new EquipmentPlacementSystem(19970704, worldA, spawnA.tileX, spawnA.tileY);
+    const wrecks = placeA.generate();
+    const siteA = placeA.generateMysterySite();
+
+    const worldB = new WorldChunkManager(19970704);
+    const colB = new CollisionSystem(worldB);
+    const spawnB = colB.findSafeSpawnPoint();
+    const placeB = new EquipmentPlacementSystem(19970704, worldB, spawnB.tileX, spawnB.tileY);
+    const siteB = placeB.generateMysterySite();
+
+    const maxWreckDist = wrecks.reduce((m, w) => Math.max(m, w.distanceFromSpawn), 0);
+    expect(siteA.distanceFromSpawn).toBeGreaterThan(maxWreckDist);
+    expect(siteA).toEqual(siteB);
+    expect(colA.isTileWalkable(siteA.tileX, siteA.tileY)).toBe(true);
   });
 });

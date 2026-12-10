@@ -38,9 +38,11 @@ import {
   type QuestEligibilityContext,
   type QuestProgressEvent,
 } from '../data/quests';
-import { PLAY_RADIUS_TILES, type PlacedStorySpot } from '../world/placement';
+import { PLAY_RADIUS_TILES, type PlacedMysterySite, type PlacedStorySpot } from '../world/placement';
 import { CollisionSystem } from '../world/collision';
 import { EquipmentPlacementSystem, PlacedEquipment, PlacedSample, PlacedLandmark } from '../world/placement';
+import { MYSTERY_SITE_DEFINITION, MYSTERY_SITE_RP_REWARD } from '../data/mysterySignal';
+import { computeSignalStatus, getSignalTier, SIGNAL_TIER_NOVA_LINES, type SignalStatusSnapshot } from './world/signal';
 import { SHIP_PARTS, EquipmentDefinition, EQUIPMENT_DEFINITIONS } from '../data/equipment';
 import { SCIENCE_SAMPLES } from '../data/samples';
 import { LANDMARK_DEFINITIONS } from '../data/landmarks';
@@ -171,6 +173,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   // Story Spots State (16 biome-appropriate geological micro-scenes across 8 kinds)
   const storySpotsListRef = useRef<PlacedStorySpot[]>([]);
+  // Mystery Signal Final Site State (deterministic beacon beyond outer wreck ring)
+  const mysterySiteRef = useRef<PlacedMysterySite | null>(null);
+  const [mysterySiteDiscovered, setMysterySiteDiscovered] = useState<boolean>(false);
+  const mysterySiteDiscoveredRef = useRef<boolean>(false);
+  const [isNearMysterySite, setIsNearMysterySite] = useState<boolean>(false);
+  const isNearMysterySiteRef = useRef<boolean>(false);
+  const [showMysterySiteModal, setShowMysterySiteModal] = useState<boolean>(false);
+  const lastSignalHudKeyRef = useRef<string>('');
+  const [signalHud, setSignalHud] = useState<SignalStatusSnapshot>(() =>
+    computeSignalStatus(0, false, 0, 0, 130, 0),
+  );
   const [discoveredStorySpotIds, setDiscoveredStorySpotIds] = useState<string[]>([]);
   const discoveredStorySpotIdsRef = useRef<string[]>([]);
   discoveredStorySpotIdsRef.current = discoveredStorySpotIds;
@@ -401,6 +414,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     showEnding ||
     showCredits ||
     showCodex ||
+    showMysterySiteModal ||
     isShipTerminalOpen ||
     isNovaChatOpen;
   const isPausedRef = useRef(isPaused);
@@ -491,6 +505,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     samplesListRef.current = placementRef.current.generateSamples();
     landmarksListRef.current = placementRef.current.generateLandmarks();
     storySpotsListRef.current = placementRef.current.generateStorySpots();
+    mysterySiteRef.current = placementRef.current.generateMysterySite();
 
     // Exclude spawn, ship, equipment, samples, landmarks, and story spots from minor find spawns
     worldRef.current.setMinorFindExclusions([
@@ -504,6 +519,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         radius: Math.ceil(lm.widthTiles / 2) + 1,
       })),
       ...storySpotsListRef.current.map((ss) => ({ tileX: ss.tileX, tileY: ss.tileY, radius: 2.5 })),
+      { tileX: mysterySiteRef.current.tileX, tileY: mysterySiteRef.current.tileY, radius: 3 },
     ]);
 
     // Register obstacle box for canyon rim chasm (walkable around, not over)
@@ -541,6 +557,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedAnalysedMinor = Array.isArray(worldSave.analysedMinorFindCategories) ? worldSave.analysedMinorFindCategories : [];
       setAnalysedMinorFindCategories(loadedAnalysedMinor);
       analysedMinorFindCategoriesRef.current = loadedAnalysedMinor;
+      const loadedMysteryDone = Boolean(worldSave.mysterySiteDiscovered);
+      setMysterySiteDiscovered(loadedMysteryDone);
+      mysterySiteDiscoveredRef.current = loadedMysteryDone;
       minorFindProgressRef.current = typeof worldSave.minorFindProgress === 'number' ? worldSave.minorFindProgress : 0;
       setDiscoveredLandmarkIds(worldSave.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = worldSave.discoveredLandmarkIds || [];
@@ -870,6 +889,33 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     window.__getResearchPoints = () => researchPointsRef.current;
     window.__getUpgrades = () => upgradesRef.current;
     window.__getDroneState = () => ({ ...droneRef.current });
+    window.__teleportToMysterySite = () => {
+      const site = mysterySiteRef.current;
+      if (!site) return { success: false };
+      playerRef.current.x = site.worldX;
+      playerRef.current.y = site.worldY + 20;
+      playerRef.current.facing = 'up';
+      novaRef.current.x = playerRef.current.x - 16;
+      novaRef.current.y = playerRef.current.y;
+      cameraRef.current.x = playerRef.current.x;
+      cameraRef.current.y = playerRef.current.y;
+      fogRef.current.revealArea(site.tileX, site.tileY, 18);
+      return { success: true, tileX: site.tileX, tileY: site.tileY, distanceFromSpawn: site.distanceFromSpawn };
+    };
+    window.__getSignalState = () => {
+      const site = mysterySiteRef.current;
+      const sig = site
+        ? computeSignalStatus(
+            completedRef.current.length,
+            mysterySiteDiscoveredRef.current,
+            Math.floor(playerRef.current.x / 16),
+            Math.floor(playerRef.current.y / 16),
+            site.tileX,
+            site.tileY,
+          )
+        : signalHud;
+      return { strengthPct: sig.strengthPct, locked: sig.locked, discovered: sig.discovered };
+    };
     window.__getCollectedPartIds = () => collectedPartIdsRef.current;
     window.__getRecoveredLogIds = () => recoveredLogIdsRef.current;
     window.__getBonusRpWreckIds = () => bonusRpWreckIdsRef.current;
@@ -1322,6 +1368,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getResearchPoints;
       delete window.__getUpgrades;
       delete window.__getDroneState;
+      delete window.__teleportToMysterySite;
+      delete window.__getSignalState;
       delete window.__getCollectedPartIds;
       delete window.__getRecoveredLogIds;
       delete window.__getBonusRpWreckIds;
@@ -1416,6 +1464,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         minorFindProgress: minorFindProgressRef.current,
         analysedSampleIds: analysedSampleIdsRef.current,
         analysedMinorFindCategories: analysedMinorFindCategoriesRef.current,
+        mysterySiteDiscovered: mysterySiteDiscoveredRef.current,
         discoveredLandmarkIds: discoveredLandmarksRef.current,
         discoveredStorySpotIds: discoveredStorySpotIdsRef.current,
         discoveredStorySpotKinds: discoveredStorySpotKindsRef.current,
@@ -1499,6 +1548,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedAnalysedMinor = Array.isArray(saved.analysedMinorFindCategories) ? saved.analysedMinorFindCategories : [];
       setAnalysedMinorFindCategories(loadedAnalysedMinor);
       analysedMinorFindCategoriesRef.current = loadedAnalysedMinor;
+      const loadedMysteryDone = Boolean(saved.mysterySiteDiscovered);
+      setMysterySiteDiscovered(loadedMysteryDone);
+      mysterySiteDiscoveredRef.current = loadedMysteryDone;
       minorFindProgressRef.current = typeof saved.minorFindProgress === 'number' ? saved.minorFindProgress : 0;
       setDiscoveredLandmarkIds(saved.discoveredLandmarkIds || []);
       discoveredLandmarksRef.current = saved.discoveredLandmarkIds || [];
@@ -1568,6 +1620,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     analysedSampleIdsRef.current = [];
     setAnalysedMinorFindCategories([]);
     analysedMinorFindCategoriesRef.current = [];
+    setMysterySiteDiscovered(false);
+    mysterySiteDiscoveredRef.current = false;
+    setShowMysterySiteModal(false);
+    lastSignalHudKeyRef.current = '';
     minorFindProgressRef.current = 0;
     setDiscoveredLandmarkIds([]);
     discoveredLandmarksRef.current = [];
@@ -2477,8 +2533,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const part = SHIP_PARTS[def.rewardPartId];
 
     // Mark equipment completed and award part
+    const prevTier = getSignalTier(completedRef.current.length);
     const nextCompleted = Array.from(new Set([...completedRef.current, equipId]));
     const nextParts = Array.from(new Set([...collectedPartIdsRef.current, def.rewardPartId]));
+    const nextTier = getSignalTier(nextCompleted.length);
 
     setCompletedEquipmentIds(nextCompleted);
     completedRef.current = nextCompleted;
@@ -2510,6 +2568,20 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }, 4000);
     }
 
+    if (nextTier > prevTier && !mysterySiteDiscoveredRef.current) {
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'signal_level_changed',
+        detail: `Receiver tier ${nextTier}/4`,
+      });
+      const tierLine = nextTier !== 0 ? SIGNAL_TIER_NOVA_LINES[nextTier] : undefined;
+      if (tierLine && nextParts.length < GAME_CONSTANTS.PARTS_REQUIRED) {
+        setNovaBubble({ text: tierLine, mood: nextTier === 4 ? 'celebrate' : 'curious' });
+        novaBubbleTimerRef.current = 5.0;
+        generalBubbleCooldownRef.current = 12.0;
+      }
+    }
+
     // Trigger immediate autosave on part collected
     triggerAutoSave(true);
 
@@ -2526,7 +2598,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
     setActiveMiniGame(null);
 
-    if (nextParts.length < GAME_CONSTANTS.PARTS_REQUIRED && generalBubbleCooldownRef.current <= 0) {
+    if (nextParts.length < GAME_CONSTANTS.PARTS_REQUIRED && generalBubbleCooldownRef.current <= 0 && nextTier === prevTier) {
       const remaining = GAME_CONSTANTS.PARTS_REQUIRED - nextParts.length;
       setNovaBubble({
         text: `${part?.name || 'Component'} salvaged (${nextParts.length}/${GAME_CONSTANTS.PARTS_REQUIRED})! ${remaining} left.`,
@@ -2549,6 +2621,35 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }, 1000);
     }
   }, [activeMiniGame, triggerAutoSave]);
+
+  // Discover Mystery Signal Precursor Beacon Site
+  const triggerMysterySiteInteract = useCallback(() => {
+    if (mysterySiteDiscoveredRef.current) return;
+    sound.playLandmarkDiscovery();
+    clearAllInputs();
+    mysterySiteDiscoveredRef.current = true;
+    setMysterySiteDiscovered(true);
+    setIsNearMysterySite(false);
+    isNearMysterySiteRef.current = false;
+
+    const nextRp = researchPointsRef.current + MYSTERY_SITE_RP_REWARD;
+    researchPointsRef.current = nextRp;
+    setResearchPoints(nextRp);
+
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'final_site_found',
+      detail: `${MYSTERY_SITE_DEFINITION.name} (+${MYSTERY_SITE_RP_REWARD} RP)`,
+    });
+    setNovaBubble({
+      text: MYSTERY_SITE_DEFINITION.novaReaction,
+      mood: 'celebrate',
+    });
+    novaBubbleTimerRef.current = 5.5;
+    generalBubbleCooldownRef.current = 14.0;
+    setShowMysterySiteModal(true);
+    triggerAutoSave(true);
+  }, [clearAllInputs, triggerAutoSave]);
 
   // Mini-Game Close Callback (Failure / Exit without penalty)
   const handleMiniGameClose = useCallback(() => {
@@ -2648,6 +2749,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       isSheltered: isShelteredRef.current,
       analysedSampleIds: [...analysedSampleIdsRef.current],
       analysedMinorCategories: [...analysedMinorFindCategoriesRef.current],
+      signalStrengthPct: signalHud.strengthPct,
+      signalDirection: signalHud.direction,
+      signalDistanceTiles: signalHud.locked ? signalHud.distTiles : undefined,
+      mysterySiteDiscovered: mysterySiteDiscoveredRef.current,
     };
   }, []);
 
@@ -2721,6 +2826,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isNearSupplyDropRef,
         lastSupplyHudSecRef,
         lastSupplyBoostSecRef,
+        mysterySiteRef,
+        mysterySiteDiscoveredRef,
+        isNearMysterySiteRef,
+        lastSignalHudKeyRef,
+        setIsNearMysterySite,
+        setSignalHud,
+        triggerMysterySiteInteract,
         stormPhaseRef,
         stormTimerRef,
         stormIntensityRef,
@@ -2824,6 +2936,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isShipRepairedRef,
         activeSupplyDropRef,
         isNearSupplyDropRef,
+        mysterySiteRef,
+        mysterySiteDiscoveredRef,
+        isNearMysterySiteRef,
         stormIntensityRef,
         isShelteredRef,
         debugSpritesRef,
@@ -2862,6 +2977,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       triggerShipInteract();
     } else if (isNearSupplyDrop) {
       triggerSupplyDropCollect();
+    } else if (isNearMysterySite) {
+      triggerMysterySiteInteract();
     } else if (nearbySample) {
       triggerSampleCollect(nearbySample);
     } else if (canProbeCanyon) {
@@ -2869,7 +2986,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     } else if (nearbyMinorFind) {
       triggerMinorFindCollect(nearbyMinorFind);
     }
-  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, nearbySample, canProbeCanyon, nearbyMinorFind, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect]);
+  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect]);
 
   return (
     <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
@@ -2902,6 +3019,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         supplyDropHud={supplyDropHud}
         supplyBoostHudSec={supplyBoostHudSec}
         stormHud={stormHud}
+        signalHud={signalHud}
         activeQuests={activeQuests}
         completedQuestsCount={completedQuestIds.length}
         questToast={questToast}
@@ -2935,6 +3053,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbyEquipment={nearbyEquipment}
         isNearShip={isNearShip}
         isNearSupplyDrop={isNearSupplyDrop}
+        isNearMysterySite={isNearMysterySite}
         isShipRepaired={isShipRepaired}
         nearbySample={nearbySample}
         nearbyMinorFind={nearbyMinorFind}
@@ -2987,6 +3106,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         analysedSampleIds={analysedSampleIds}
         analysedMinorFindCategories={analysedMinorFindCategories}
         discoveredStorySpotKinds={discoveredStorySpotKinds}
+        mysterySiteDiscovered={mysterySiteDiscovered}
+        showMysterySiteModal={showMysterySiteModal}
+        onCloseMysterySiteModal={() => setShowMysterySiteModal(false)}
         discoveredLandmarkIds={discoveredLandmarkIds}
         recoveredLogIds={recoveredLogIds}
         researchPoints={researchPoints}

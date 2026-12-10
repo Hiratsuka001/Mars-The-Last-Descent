@@ -154,6 +154,7 @@ const OPTIONAL_UPGRADE_KEYS = [
 
 const ALL_CONTEXT_UPGRADE_KEYS = ['jetpack', 'scan', 'minimap', ...OPTIONAL_UPGRADE_KEYS] as const;
 const VALID_STORM_STATES = new Set(['clear', 'warning', 'active']);
+const VALID_SIGNAL_DIRS = new Set(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']);
 const MARS_CONTEXT_KEYS = [
   'location',
   'solNumber',
@@ -182,6 +183,10 @@ const MARS_CONTEXT_KEYS = [
   'isSheltered',
   'analysedSampleIds',
   'analysedMinorCategories',
+  'signalStrengthPct',
+  'signalDirection',
+  'signalDistanceTiles',
+  'mysterySiteDiscovered',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -249,7 +254,11 @@ export function validateGameContext(
       (raw.stormState !== undefined && (typeof raw.stormState !== 'string' || !VALID_STORM_STATES.has(raw.stormState))) ||
       (raw.isSheltered !== undefined && typeof raw.isSheltered !== 'boolean') ||
       (raw.analysedSampleIds !== undefined && !isStringArray(raw.analysedSampleIds, 16)) ||
-      (raw.analysedMinorCategories !== undefined && !isStringArray(raw.analysedMinorCategories, 16))
+      (raw.analysedMinorCategories !== undefined && !isStringArray(raw.analysedMinorCategories, 16)) ||
+      (raw.signalStrengthPct !== undefined && !isFiniteInRange(raw.signalStrengthPct, 0, 100)) ||
+      (raw.signalDirection !== undefined && (typeof raw.signalDirection !== 'string' || !VALID_SIGNAL_DIRS.has(raw.signalDirection))) ||
+      (raw.signalDistanceTiles !== undefined && !isFiniteInRange(raw.signalDistanceTiles, 0, 500)) ||
+      (raw.mysterySiteDiscovered !== undefined && typeof raw.mysterySiteDiscovered !== 'boolean')
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -296,6 +305,10 @@ export function validateGameContext(
       isSheltered: raw.isSheltered,
       analysedSampleIds: keepKnownIds(raw.analysedSampleIds, KNOWN_SAMPLE_IDS),
       analysedMinorCategories: keepKnownIds(raw.analysedMinorCategories, KNOWN_MINOR_CATEGORIES),
+      signalStrengthPct: raw.signalStrengthPct !== undefined ? Math.floor(raw.signalStrengthPct) : undefined,
+      signalDirection: raw.signalDirection as MarsGameContext['signalDirection'],
+      signalDistanceTiles: raw.signalDistanceTiles !== undefined ? Math.floor(raw.signalDistanceTiles) : undefined,
+      mysterySiteDiscovered: raw.mysterySiteDiscovered,
     };
     return { ok: true, value: validMars };
   }

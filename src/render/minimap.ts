@@ -19,6 +19,13 @@ export interface DroneMinimapContext {
   isNight: boolean;
 }
 
+export interface MysterySiteMinimapContext {
+  tileX: number;
+  tileY: number;
+  locked: boolean;
+  discovered: boolean;
+}
+
 export const MINIMAP_VIEW_RADIUS = 36;   // Tiles visible in circular HUD radar
 export const OVERLAY_VIEW_RADIUS = 110;  // Tiles visible in full map overlay
 export const REVEAL_RADIUS_TILES = 18;   // Tiles revealed around player
@@ -292,7 +299,8 @@ export class MinimapRenderer {
     supplyDrop?: { tileX: number; tileY: number } | null,
     stormIntensity?: number,
     reduceMotion?: boolean,
-    drone?: DroneMinimapContext | null
+    drone?: DroneMinimapContext | null,
+    mysterySite?: MysterySiteMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -454,6 +462,42 @@ export class MinimapRenderer {
         targetCtx.fillStyle = pulse > 0.35 ? '#34d399' : '#6ee7b7';
         targetCtx.beginPath();
         targetCtx.moveTo(5, 0);
+        targetCtx.lineTo(-4, -3.5);
+        targetCtx.lineTo(-4, 3.5);
+        targetCtx.closePath();
+        targetCtx.fill();
+        targetCtx.restore();
+      }
+    }
+
+    // 2d2. Locked Mystery Signal Beacon (unlocked after 6 wrecks)
+    if (mysterySite && (mysterySite.locked || mysterySite.discovered)) {
+      const dx = mysterySite.tileX - playerTileX;
+      const dy = mysterySite.tileY - playerTileY;
+      const distTiles = Math.hypot(dx, dy);
+      const pulse = (Math.sin(time * 0.01) + 1) * 0.5;
+      if (distTiles <= MINIMAP_VIEW_RADIUS - 3) {
+        const mx = center + dx * scale;
+        const my = center + dy * scale;
+        targetCtx.fillStyle = mysterySite.discovered
+          ? 'rgba(52, 211, 153, 0.4)'
+          : `rgba(217, 70, 239, ${0.35 + pulse * 0.55})`;
+        targetCtx.beginPath();
+        targetCtx.arc(mx, my, 4 + pulse * 3, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = mysterySite.discovered ? '#34d399' : '#e879f9';
+        targetCtx.fillRect(mx - 2, my - 2, 4, 4);
+      } else {
+        const angle = Math.atan2(dy, dx);
+        const edgeR = radius - 8;
+        const ex = center + Math.cos(angle) * edgeR;
+        const ey = center + Math.sin(angle) * edgeR;
+        targetCtx.save();
+        targetCtx.translate(ex, ey);
+        targetCtx.rotate(angle);
+        targetCtx.fillStyle = mysterySite.discovered ? '#34d399' : pulse > 0.35 ? '#f0abfc' : '#c026d3';
+        targetCtx.beginPath();
+        targetCtx.moveTo(5.5, 0);
         targetCtx.lineTo(-4, -3.5);
         targetCtx.lineTo(-4, 3.5);
         targetCtx.closePath();
@@ -729,7 +773,8 @@ export class MinimapRenderer {
     supplyDrop?: { tileX: number; tileY: number } | null,
     stormIntensity?: number,
     reduceMotion?: boolean,
-    drone?: DroneMinimapContext | null
+    drone?: DroneMinimapContext | null,
+    mysterySite?: MysterySiteMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -888,6 +933,30 @@ export class MinimapRenderer {
         targetCtx.textAlign = 'center';
         targetCtx.fillText('SUPPLY DROP', mx, my - 9);
       }
+    }
+
+    // 2d2. Locked Mystery Signal Beacon (Full Overlay Map)
+    if (mysterySite && (mysterySite.locked || mysterySite.discovered)) {
+      const dx = mysterySite.tileX - playerTileX;
+      const dy = mysterySite.tileY - playerTileY;
+      const distTiles = Math.hypot(dx, dy);
+      const pulse = (Math.sin(time * 0.01) + 1) * 0.5;
+      const clampedDist = Math.min(distTiles, OVERLAY_VIEW_RADIUS - 8);
+      const ang = Math.atan2(dy, dx);
+      const mx = center + Math.cos(ang) * clampedDist * scale;
+      const my = center + Math.sin(ang) * clampedDist * scale;
+      targetCtx.fillStyle = mysterySite.discovered
+        ? 'rgba(52, 211, 153, 0.35)'
+        : `rgba(217, 70, 239, ${0.35 + pulse * 0.5})`;
+      targetCtx.beginPath();
+      targetCtx.arc(mx, my, 6 + pulse * 4, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.fillStyle = mysterySite.discovered ? '#34d399' : '#e879f9';
+      targetCtx.fillRect(mx - 3, my - 3, 6, 6);
+      targetCtx.fillStyle = mysterySite.discovered ? '#6ee7b7' : '#f5d0fe';
+      targetCtx.font = 'bold 9px monospace';
+      targetCtx.textAlign = 'center';
+      targetCtx.fillText(mysterySite.discovered ? 'PRECURSOR DEPOT' : 'SIGNAL 401.5MHz', mx, my - 9);
     }
 
     // 3. Spaceship Landmark

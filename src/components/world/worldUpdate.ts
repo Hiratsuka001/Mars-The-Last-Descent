@@ -7,9 +7,10 @@ import { readMovementVector, type TouchDirectionalState } from '../../systems/us
 import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
 import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
-import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
+import type { PlacedEquipment, PlacedLandmark, PlacedMysterySite, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import type { BiomeType } from '../../world/biomes';
 import type { QuestProgressEvent } from '../../data/quests';
+import { computeSignalStatus, type SignalStatusSnapshot } from './signal';
 import {
   getColdResistanceProfile,
   getStormSlowMultiplier,
@@ -66,6 +67,13 @@ export interface WorldUpdateParams {
   isNearSupplyDropRef: React.MutableRefObject<boolean>;
   lastSupplyHudSecRef: React.MutableRefObject<number>;
   lastSupplyBoostSecRef: React.MutableRefObject<number>;
+  mysterySiteRef: React.MutableRefObject<PlacedMysterySite | null>;
+  mysterySiteDiscoveredRef: React.MutableRefObject<boolean>;
+  isNearMysterySiteRef: React.MutableRefObject<boolean>;
+  lastSignalHudKeyRef: React.MutableRefObject<string>;
+  setIsNearMysterySite: (v: boolean) => void;
+  setSignalHud: (v: SignalStatusSnapshot) => void;
+  triggerMysterySiteInteract: () => void;
   stormPhaseRef: React.MutableRefObject<DustStormPhase>;
   stormTimerRef: React.MutableRefObject<number>;
   stormIntensityRef: React.MutableRefObject<number>;
@@ -185,6 +193,13 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isNearSupplyDropRef,
     lastSupplyHudSecRef,
     lastSupplyBoostSecRef,
+    mysterySiteRef,
+    mysterySiteDiscoveredRef,
+    isNearMysterySiteRef,
+    lastSignalHudKeyRef,
+    setIsNearMysterySite,
+    setSignalHud,
+    triggerMysterySiteInteract,
     stormPhaseRef,
     stormTimerRef,
     stormIntensityRef,
@@ -993,6 +1008,31 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
   isNearSupplyDropRef.current = nearSupplyDrop;
 
+  // Mystery Signal Receiver Status & Proximity Check
+  const mysterySite = mysterySiteRef.current;
+  let nearMysterySite = false;
+  if (mysterySite) {
+    const dSite = Math.hypot(player.x - mysterySite.worldX, player.y - (mysterySite.worldY - 10));
+    nearMysterySite = !mysterySiteDiscoveredRef.current && dSite <= 42;
+    const nextSig = computeSignalStatus(
+      completedRef.current.length,
+      mysterySiteDiscoveredRef.current,
+      currentTileX,
+      currentTileY,
+      mysterySite.tileX,
+      mysterySite.tileY,
+    );
+    const sigKey = `${nextSig.tier}|${nextSig.strengthPct}|${nextSig.hudLabel}|${nextSig.discovered}`;
+    if (sigKey !== lastSignalHudKeyRef.current) {
+      lastSignalHudKeyRef.current = sigKey;
+      setSignalHud(nextSig);
+    }
+  }
+  if (isNearMysterySiteRef.current !== nearMysterySite) {
+    setIsNearMysterySite(nearMysterySite);
+  }
+  isNearMysterySiteRef.current = nearMysterySite;
+
   // [E] / Enter interaction trigger (disabled while piloting scout drone so drone cannot collect items)
   const isInteract =
     heldKeysRef.current.has('KeyE') ||
@@ -1010,6 +1050,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerShipInteract();
       } else if (nearSupplyDrop) {
         triggerSupplyDropCollect();
+      } else if (nearMysterySite) {
+        triggerMysterySiteInteract();
       } else if (nearestSample) {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {
@@ -1030,6 +1072,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerShipInteract();
       } else if (nearSupplyDrop) {
         triggerSupplyDropCollect();
+      } else if (nearMysterySite) {
+        triggerMysterySiteInteract();
       } else if (nearestSample) {
         triggerSampleCollect(nearestSample);
       } else if (canProbeCanyonRef.current) {

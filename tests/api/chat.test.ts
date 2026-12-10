@@ -386,6 +386,18 @@ describe('validateGameContext', () => {
       expect(analysedCheck.value.analysedSampleIds).toEqual(['sample_hematite_blueberry']);
       expect(analysedCheck.value.analysedMinorCategories).toEqual(['meteorite']);
     }
+    expect(validateGameContext({ ...validMarsContext(), signalStrengthPct: 120 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), signalDirection: 'NNE' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), signalDistanceTiles: 9999 })).toMatchObject({ ok: false });
+    expect(
+      validateGameContext({
+        ...validMarsContext(),
+        signalStrengthPct: 100,
+        signalDirection: 'NE',
+        signalDistanceTiles: 132,
+        mysterySiteDiscovered: false,
+      }).ok,
+    ).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });

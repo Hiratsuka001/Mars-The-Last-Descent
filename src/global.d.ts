@@ -66,6 +66,8 @@ declare global {
       y: number;
       battery: number;
     };
+    __teleportToMysterySite?: () => { success: boolean; tileX?: number; tileY?: number; distanceFromSpawn?: number };
+    __getSignalState?: () => { strengthPct: number; locked: boolean; discovered: boolean };
     __getCollectedPartIds?: () => string[];
     __getRecoveredLogIds?: () => string[];
     __getBonusRpWreckIds?: () => string[];

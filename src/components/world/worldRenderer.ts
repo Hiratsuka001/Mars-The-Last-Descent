@@ -3,7 +3,8 @@ import { SHIP_PARTS } from '../../data/equipment';
 import { GAME_CONSTANTS } from '../../data/gameFacts';
 import { atlas } from '../../render/atlas';
 import { drawLandmark } from '../../render/landmarkRender';
-import { drawStorySpot } from '../../render/storySpotRender';
+import { drawMysteryBeaconScene, drawStorySpot } from '../../render/storySpotRender';
+import { SIGNAL_LOCK_WRECKS_REQUIRED } from '../../data/mysterySignal';
 import {
   FogOfWarSystem,
   MINIMAP_VIEW_RADIUS,
@@ -17,7 +18,7 @@ import type { DroneMinimapContext } from '../../render/minimap';
 import type { ScoutDroneState } from './drone';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
-import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from '../../world/placement';
+import type { PlacedEquipment, PlacedLandmark, PlacedMysterySite, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import {
   isIlluminatedByBeam,
   type ActiveSupplyDrop,
@@ -62,6 +63,9 @@ export interface WorldRenderParams {
   isShipRepairedRef: React.MutableRefObject<boolean>;
   activeSupplyDropRef: React.MutableRefObject<ActiveSupplyDrop | null>;
   isNearSupplyDropRef: React.MutableRefObject<boolean>;
+  mysterySiteRef: React.MutableRefObject<PlacedMysterySite | null>;
+  mysterySiteDiscoveredRef: React.MutableRefObject<boolean>;
+  isNearMysterySiteRef: React.MutableRefObject<boolean>;
   stormIntensityRef: React.MutableRefObject<number>;
   isShelteredRef: React.MutableRefObject<boolean>;
   debugSpritesRef: React.MutableRefObject<{ playerSprite: string; novaSprite: string }>;
@@ -120,6 +124,9 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     isShipRepairedRef,
     activeSupplyDropRef,
     isNearSupplyDropRef,
+    mysterySiteRef,
+    mysterySiteDiscoveredRef,
+    isNearMysterySiteRef,
     stormIntensityRef,
     isShelteredRef,
     debugSpritesRef,
@@ -308,6 +315,24 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       render: (c) => {
         atlas.drawSprite(c, def.spriteKey, Math.round(mf.worldX - 8), Math.round(mf.worldY - 13), 16, 16);
       },
+    });
+  }
+
+  // Grounded Ares-IV Precursor Homing Beacon Scene
+  const mysterySite = mysterySiteRef.current;
+  const isMysteryDiscovered = mysterySiteDiscoveredRef.current;
+  const reduceMotionForBeacon = isReduceMotionEnabled();
+  if (
+    mysterySite &&
+    mysterySite.worldX + 48 >= minWorldX &&
+    mysterySite.worldX - 48 <= maxWorldX &&
+    mysterySite.worldY + 48 >= minWorldY &&
+    mysterySite.worldY - 48 <= maxWorldY
+  ) {
+    renderList.push({
+      type: 'mysterySite',
+      sortY: mysterySite.worldY,
+      render: (c) => drawMysteryBeaconScene(c, mysterySite.worldX, mysterySite.worldY, time, isMysteryDiscovered, reduceMotionForBeacon),
     });
   }
 
@@ -746,6 +771,11 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       drawLabelBox(ctx, activeDrop.worldX, tagY, 'SUPPLY DROP [E]', '#10b981', '#6ee7b7', 12, 14, '8px monospace');
       atlas.drawSprite(ctx, 'key_e', activeDrop.worldX - 6, tagY - 15, 12, 12);
     }
+    if (mysterySite && isNearMysterySiteRef.current && !isMysteryDiscovered) {
+      const tagY = mysterySite.worldY - 38;
+      drawLabelBox(ctx, mysterySite.worldX, tagY, 'PRECURSOR BEACON [E]', '#c084fc', '#f5d0fe', 14, 14, '8px monospace');
+      atlas.drawSprite(ctx, 'key_e', mysterySite.worldX - 6, tagY - 15, 12, 12);
+    }
   }
 
   ctx.restore();
@@ -910,6 +940,20 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         lCtx.fill();
       }
 
+      if (mysterySite) {
+        const msScrX = viewCenterW + (mysterySite.worldX - camRenderX) * cameraScale;
+        const msScrY = viewCenterH + (mysterySite.worldY - 18 - camRenderY) * cameraScale;
+        if (msScrX >= -90 && msScrX <= canvas.width + 90 && msScrY >= -90 && msScrY <= canvas.height + 90) {
+          const msGrad = lCtx.createRadialGradient(msScrX, msScrY, 8, msScrX, msScrY, 80);
+          msGrad.addColorStop(0, 'rgba(0, 0, 0, 0.92)');
+          msGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          lCtx.fillStyle = msGrad;
+          lCtx.beginPath();
+          lCtx.arc(msScrX, msScrY, 80, 0, Math.PI * 2);
+          lCtx.fill();
+        }
+      }
+
       ctx.drawImage(lc, 0, 0);
     }
   }
@@ -1050,6 +1094,53 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       ctx.fillRect(lx - lw / 2, ly - 8, lw, 12);
       ctx.strokeRect(lx - lw / 2, ly - 8, lw, 12);
       ctx.fillStyle = '#6ee7b7';
+      ctx.fillText(label, lx, ly + 1);
+      ctx.restore();
+    }
+  }
+
+  const isSignalLocked = completedRef.current.length >= SIGNAL_LOCK_WRECKS_REQUIRED;
+  if (mysterySite && isSignalLocked && !isMysteryDiscovered) {
+    const dx = (mysterySite.worldX - camRenderX) * cameraScale;
+    const dy = (mysterySite.worldY - camRenderY) * cameraScale;
+    const screenX = viewCenterW + dx;
+    const screenY = viewCenterH + dy;
+    const margin = 48;
+    const isOffscreen =
+      screenX < margin || screenX > canvas.width - margin || screenY < margin || screenY > canvas.height - margin;
+    if (isOffscreen) {
+      const distTiles = Math.round(Math.hypot(player.x - mysterySite.worldX, player.y - mysterySite.worldY) / 16);
+      const angle = Math.atan2(dy, dx);
+      const bx = Math.max(margin, Math.min(canvas.width - margin, viewCenterW + Math.cos(angle) * (viewCenterW - margin)));
+      const by = Math.max(margin, Math.min(canvas.height - margin, viewCenterH + Math.sin(angle) * (viewCenterH - margin)));
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#e879f9';
+      ctx.strokeStyle = '#fdf4ff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-5, -6);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-5, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      const label = `SIGNAL ${distTiles}m`;
+      ctx.save();
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'center';
+      const lw = ctx.measureText(label).width + 8;
+      const lx = Math.max(lw / 2 + 8, Math.min(canvas.width - lw / 2 - 8, bx - Math.cos(angle) * 20));
+      const ly = Math.max(24, Math.min(canvas.height - 14, by - Math.sin(angle) * 20));
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+      ctx.strokeStyle = 'rgba(217, 70, 239, 0.65)';
+      ctx.fillRect(lx - lw / 2, ly - 8, lw, 12);
+      ctx.strokeRect(lx - lw / 2, ly - 8, lw, 12);
+      ctx.fillStyle = '#f5d0fe';
       ctx.fillText(label, lx, ly + 1);
       ctx.restore();
     }
@@ -1275,6 +1366,15 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         }
       : null;
 
+  const mysterySiteCtx = mysterySite
+    ? {
+        tileX: mysterySite.tileX,
+        tileY: mysterySite.tileY,
+        locked: isSignalLocked,
+        discovered: isMysteryDiscovered,
+      }
+    : null;
+
   // Render HUD Circular Minimap
   if (minimapCanvasRef.current) {
     const mCtx = minimapCanvasRef.current.getContext('2d');
@@ -1300,6 +1400,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         stormIntensityRef.current,
         reduceMotionActive,
         droneRadarCtx,
+        mysterySiteCtx,
       );
     }
   }
@@ -1329,6 +1430,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         stormIntensityRef.current,
         reduceMotionActive,
         droneRadarCtx,
+        mysterySiteCtx,
       );
     }
   }

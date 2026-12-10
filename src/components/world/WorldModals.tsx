@@ -1,5 +1,7 @@
 import React from 'react';
-import { Sparkles, Wrench, X } from 'lucide-react';
+import { Radio, Sparkles, Wrench, X } from 'lucide-react';
+import { MYSTERY_SITE_DEFINITION, MYSTERY_SITE_RP_REWARD } from '../../data/mysterySignal';
+import { drawMysteryBeaconScene } from '../../render/storySpotRender';
 import {
   getNextUpgradeCost,
   getUpgradeLevel,
@@ -68,6 +70,9 @@ export interface WorldModalsProps {
   analysedSampleIds?: string[];
   analysedMinorFindCategories?: string[];
   discoveredStorySpotKinds?: string[];
+  mysterySiteDiscovered?: boolean;
+  showMysterySiteModal?: boolean;
+  onCloseMysterySiteModal?: () => void;
   discoveredLandmarkIds: string[];
   recoveredLogIds: string[];
   researchPoints: number;
@@ -125,6 +130,9 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
   analysedSampleIds = [],
   analysedMinorFindCategories = [],
   discoveredStorySpotKinds = [],
+  mysterySiteDiscovered = false,
+  showMysterySiteModal = false,
+  onCloseMysterySiteModal,
   discoveredLandmarkIds,
   recoveredLogIds,
   researchPoints,
@@ -293,6 +301,7 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
           analysedMinorFindCategories={analysedMinorFindCategories}
           upgrades={upgrades}
           discoveredStorySpotKinds={discoveredStorySpotKinds}
+          mysterySiteDiscovered={mysterySiteDiscovered}
           discoveredLandmarkIds={discoveredLandmarkIds}
           recoveredLogIds={recoveredLogIds}
           researchPoints={researchPoints}
@@ -482,6 +491,90 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
                 className="ml-auto px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold font-mono text-xs cursor-pointer transition-colors"
               >
                 Exit Terminal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mystery Signal Final Site Discovery Modal */}
+      {showMysterySiteModal && onCloseMysterySiteModal && (
+        <div
+          data-testid="mystery-site-modal"
+          onClick={onCloseMysterySiteModal}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg rounded-2xl bg-slate-950 border border-fuchsia-500/50 shadow-[0_0_55px_rgba(217,70,239,0.3)] overflow-hidden text-slate-100 cursor-default"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-900/75 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Radio className="w-5 h-5 text-fuchsia-400 shrink-0" />
+                <div>
+                  <div className="flex items-center gap-2 text-[10px] font-mono text-fuchsia-300 uppercase font-bold tracking-wider">
+                    <span>401.5 MHz SIGNAL SOURCE</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[8px]">
+                      FICTION
+                    </span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-bold font-display text-white">
+                    {MYSTERY_SITE_DEFINITION.name}
+                  </h3>
+                </div>
+              </div>
+              <button
+                data-testid="close-mystery-site-modal"
+                onClick={onCloseMysterySiteModal}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-900/70 border border-fuchsia-500/30">
+                <canvas
+                  width={96}
+                  height={72}
+                  className="w-24 h-18 rounded-lg bg-[#632617] border border-slate-800 shrink-0"
+                  ref={(node) => {
+                    if (!node) return;
+                    const c = node.getContext('2d');
+                    if (!c) return;
+                    c.clearRect(0, 0, 96, 72);
+                    c.imageSmoothingEnabled = false;
+                    c.save();
+                    c.scale(1.6, 1.6);
+                    drawMysteryBeaconScene(c, 30, 38, 1200, true, true);
+                    c.restore();
+                  }}
+                />
+                <div className="space-y-1">
+                  <div className="text-emerald-300 font-mono font-bold text-xs">
+                    +{MYSTERY_SITE_RP_REWARD} RESEARCH POINTS · CODEX UPDATED
+                  </div>
+                  <p className="text-slate-200 leading-relaxed">{MYSTERY_SITE_DEFINITION.discoverySummary}</p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-cyan-950/30 border border-cyan-500/35 space-y-1">
+                <div className="text-[10px] font-mono text-cyan-300 font-bold uppercase tracking-wider">
+                  Real Mars Mission Science · Electra UHF Relay
+                </div>
+                <p className="text-slate-200 leading-relaxed">{MYSTERY_SITE_DEFINITION.scienceFact}</p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 font-mono text-[11px] text-fuchsia-200 italic">
+                NOVA: "{MYSTERY_SITE_DEFINITION.novaReaction}"
+              </div>
+
+              <button
+                type="button"
+                onClick={onCloseMysterySiteModal}
+                className="w-full py-2 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-slate-950 font-bold font-mono text-xs cursor-pointer transition-colors"
+              >
+                Continue Expedition →
               </button>
             </div>
           </div>

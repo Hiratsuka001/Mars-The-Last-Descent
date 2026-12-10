@@ -24,6 +24,7 @@ import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
 import type { DroneHudState } from './drone';
+import type { SignalStatusSnapshot } from './signal';
 import type { DustStormHudState, MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
 
 export interface WorldHudProps {
@@ -49,6 +50,7 @@ export interface WorldHudProps {
   supplyDropHud: SupplyDropHudState | null;
   supplyBoostHudSec: number;
   stormHud: DustStormHudState;
+  signalHud: SignalStatusSnapshot;
   activeQuests: ActiveQuestState[];
   completedQuestsCount: number;
   questToast: QuestToastData | null;
@@ -82,6 +84,7 @@ export interface WorldHudProps {
   nearbyEquipment: PlacedEquipment | null;
   isNearShip: boolean;
   isNearSupplyDrop: boolean;
+  isNearMysterySite: boolean;
   isShipRepaired: boolean;
   nearbySample: PlacedSample | null;
   nearbyMinorFind: MinorFindItem | null;
@@ -114,6 +117,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   supplyDropHud,
   supplyBoostHudSec,
   stormHud,
+  signalHud,
   activeQuests,
   completedQuestsCount,
   questToast,
@@ -147,6 +151,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   nearbyEquipment,
   isNearShip,
   isNearSupplyDrop,
+  isNearMysterySite,
   isShipRepaired,
   nearbySample,
   nearbyMinorFind,
@@ -371,9 +376,43 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         </div>
       )}
 
-      {/* Active Orbital Supply Drop, Dust Storm & Overcharge Banner */}
-      {!isLaunching && !showEnding && (supplyDropHud || supplyBoostHudSec > 0 || stormHud.phase !== 'clear') && (
-        <div className="absolute sm:top-20 top-[102px] right-2.5 sm:right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none max-w-[175px] sm:max-w-none">
+      {/* Active Orbital Supply Drop, Dust Storm, Signal Meter & Overcharge Banner */}
+      {!isLaunching && !showEnding && (
+        <div className="absolute sm:top-20 top-[102px] right-2.5 sm:right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none select-none max-w-[178px] sm:max-w-none">
+          <div
+            data-testid="signal-hud"
+            title={signalHud.hintLine}
+            className={`px-2.5 sm:px-3 py-1 rounded-xl border font-mono text-[10px] sm:text-[11px] shadow-lg flex items-center gap-1.5 sm:gap-2 ${
+              signalHud.discovered
+                ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
+                : signalHud.locked
+                  ? 'bg-fuchsia-950/90 border-fuchsia-400/80 text-fuchsia-100 shadow-[0_0_18px_rgba(217,70,239,0.35)]'
+                  : 'bg-slate-950/85 border-purple-500/40 text-purple-200'
+            }`}
+          >
+            <Radio className={`w-3 h-3 shrink-0 ${signalHud.locked && !signalHud.discovered ? 'text-fuchsia-300 animate-pulse' : 'text-purple-400'}`} />
+            <span className="font-bold text-white">SIGNAL</span>
+            <span className="flex items-end gap-0.5 h-2.5" aria-hidden="true">
+              {[1, 2, 3, 4, 5].map((b) => (
+                <span
+                  key={b}
+                  className={`w-1 rounded-xs ${
+                    b <= signalHud.bars
+                      ? signalHud.discovered
+                        ? 'bg-emerald-400'
+                        : signalHud.locked
+                          ? 'bg-fuchsia-400'
+                          : 'bg-purple-400'
+                      : 'bg-slate-800'
+                  }`}
+                  style={{ height: `${3 + b * 1.4}px` }}
+                />
+              ))}
+            </span>
+            <span className={`font-bold ${signalHud.discovered ? 'text-emerald-300' : signalHud.locked ? 'text-fuchsia-300' : 'text-purple-300'}`}>
+              {signalHud.hudLabel}
+            </span>
+          </div>
           {stormHud.phase !== 'clear' && (
             <div
               data-testid="storm-hud"
@@ -887,7 +926,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind) && (
           <div
             data-testid="interact-prompt"
             onClick={onTouchInteract}
@@ -905,13 +944,15 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                       : 'INSPECT CRASHED SPACECRAFT'
                     : isNearSupplyDrop
                       ? 'OPEN ORBITAL SUPPLY DROP (+2 RP)'
-                      : nearbySample
-                        ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
-                        : canProbeCanyon
-                          ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
-                          : nearbyMinorFind
-                            ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
-                            : 'INTERACT'}
+                      : isNearMysterySite
+                        ? 'INSPECT PRECURSOR BEACON (+6 RP)'
+                        : nearbySample
+                          ? `COLLECT ${nearbySample.def.name.toUpperCase()}`
+                          : canProbeCanyon
+                            ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
+                            : nearbyMinorFind
+                              ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
+                              : 'INTERACT'}
             </span>
           </div>
         )}
@@ -1042,7 +1083,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind) && (
           <button
             data-testid="touch-interact-btn"
             onClick={onTouchInteract}
@@ -1057,11 +1098,13 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                       : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
                     : isNearSupplyDrop
                       ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                      : nearbySample
-                        ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
-                        : canProbeCanyon
-                          ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
-                          : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
+                      : isNearMysterySite
+                        ? 'bg-fuchsia-400 active:bg-fuchsia-300 text-slate-950 shadow-[0_0_20px_rgba(217,70,239,0.6)]'
+                        : nearbySample
+                          ? 'bg-emerald-400 active:bg-emerald-300 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.6)]'
+                          : canProbeCanyon
+                            ? 'bg-indigo-400 active:bg-indigo-300 text-slate-950 shadow-[0_0_20px_rgba(129,140,248,0.6)]'
+                            : 'bg-amber-400 active:bg-amber-300 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.6)]'
             }`}
           >
             <span>
@@ -1075,13 +1118,15 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                       : '[E] INSPECT SHIP'
                     : isNearSupplyDrop
                       ? '[E] SUPPLY DROP'
-                      : nearbySample
-                        ? '[E] SAMPLE'
-                        : canProbeCanyon
-                          ? '[E] PROBE'
-                          : nearbyMinorFind
-                            ? '[E] PICK UP'
-                            : '[E] INTERACT'}
+                      : isNearMysterySite
+                        ? '[E] BEACON'
+                        : nearbySample
+                          ? '[E] SAMPLE'
+                          : canProbeCanyon
+                            ? '[E] PROBE'
+                            : nearbyMinorFind
+                              ? '[E] PICK UP'
+                              : '[E] INTERACT'}
             </span>
           </button>
         )}

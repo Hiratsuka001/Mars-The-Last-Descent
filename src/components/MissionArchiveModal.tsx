@@ -12,6 +12,7 @@ import {
   SAMPLE_ANALYSES,
 } from '../data/rockAnalysis';
 import { STORY_SPOT_LIST } from '../data/storySpots';
+import { MYSTERY_SITE_DEFINITION } from '../data/mysterySignal';
 import { ORDERED_LOGS, LogEntry } from '../data/logs';
 import { atlas } from '../render/atlas';
 import { sound } from '../systems/audio';
@@ -141,6 +142,7 @@ interface MissionArchiveModalProps {
   analysedMinorFindCategories?: string[];
   upgrades?: PlayerUpgrades;
   discoveredStorySpotKinds?: string[];
+  mysterySiteDiscovered?: boolean;
   discoveredLandmarkIds?: string[];
   recoveredLogIds?: string[];
   researchPoints?: number;
@@ -161,6 +163,7 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
   analysedMinorFindCategories = [],
   upgrades = {},
   discoveredStorySpotKinds = [],
+  mysterySiteDiscovered = false,
   discoveredLandmarkIds = [],
   recoveredLogIds = [],
   researchPoints = 0,
@@ -875,6 +878,51 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
                   {discoveredStorySpotKinds.length} / {STORY_SPOT_LIST.length} Sites
                 </div>
               </div>
+            </div>
+
+            <div
+              data-testid="mystery-site-codex-card"
+              className={`p-4 rounded-xl border transition-all space-y-2 ${
+                mysterySiteDiscovered
+                  ? 'border-fuchsia-500/50 bg-fuchsia-950/20 shadow-sm'
+                  : 'border-slate-800/60 bg-slate-950/40 opacity-80'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono text-fuchsia-300 uppercase tracking-widest font-bold flex items-center gap-1.5">
+                    <span>401.5 MHz MYSTERY SIGNAL SOURCE</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[8px]">
+                      FICTION
+                    </span>
+                  </div>
+                  <h5 className={`text-xs sm:text-sm font-bold ${mysterySiteDiscovered ? 'text-white' : 'text-slate-400'}`}>
+                    {mysterySiteDiscovered ? MYSTERY_SITE_DEFINITION.name : 'Unverified 401.5 MHz Repeating Carrier'}
+                  </h5>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[9px] font-mono uppercase font-bold border ${
+                    mysterySiteDiscovered
+                      ? 'border-emerald-500/50 bg-emerald-950/30 text-emerald-300'
+                      : 'border-fuchsia-500/40 bg-fuchsia-950/30 text-fuchsia-300'
+                  }`}
+                >
+                  {mysterySiteDiscovered ? 'DECODED (+6 RP)' : 'LOCKED AT 6 WRECKS'}
+                </span>
+              </div>
+              {mysterySiteDiscovered ? (
+                <div className="space-y-1.5 text-[11px] text-slate-200 leading-relaxed">
+                  <p>{MYSTERY_SITE_DEFINITION.discoverySummary}</p>
+                  <p className="text-cyan-200/90 border-t border-slate-800/80 pt-1.5">
+                    <span className="font-mono font-bold text-cyan-300">REAL MARS SCIENCE: </span>
+                    {MYSTERY_SITE_DEFINITION.scienceFact}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500 font-mono">
+                  Salvage 6 of 8 wrecks to triangulate the faint 401.5 MHz transponder beyond the outer wreck ring.
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
