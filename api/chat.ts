@@ -13,6 +13,9 @@ const KNOWN_STORY_SPOT_KINDS: ReadonlySet<string> = new Set(Object.keys(STORY_SP
 const KNOWN_SAMPLE_IDS: ReadonlySet<string> = new Set(ALL_SAMPLE_ANALYSIS_IDS);
 const KNOWN_MINOR_CATEGORIES: ReadonlySet<string> = new Set<string>(ALL_MINOR_ANALYSIS_CATEGORIES);
 const DROP_DIRECTION_PATTERN = /^\d{1,4}m (N|NE|E|SE|S|SW|W|NW)$/;
+// The world is endless, so a player can wander any distance from the beacon. Cap the
+// number NOVA sees instead of rejecting the request (rejecting broke NOVA chat entirely).
+export const MAX_SIGNAL_DISTANCE_TILES = 9999;
 
 /** Keeps only IDs the game defines (deduplicated); undefined stays undefined. */
 export function keepKnownIds(values: string[] | undefined, known: ReadonlySet<string>): string[] | undefined {
@@ -260,7 +263,7 @@ export function validateGameContext(
       (raw.analysedMinorCategories !== undefined && !isStringArray(raw.analysedMinorCategories, 16)) ||
       (raw.signalStrengthPct !== undefined && !isFiniteInRange(raw.signalStrengthPct, 0, 100)) ||
       (raw.signalDirection !== undefined && (typeof raw.signalDirection !== 'string' || !VALID_SIGNAL_DIRS.has(raw.signalDirection))) ||
-      (raw.signalDistanceTiles !== undefined && !isFiniteInRange(raw.signalDistanceTiles, 0, 500)) ||
+      (raw.signalDistanceTiles !== undefined && !isFiniteInRange(raw.signalDistanceTiles, 0, Number.MAX_SAFE_INTEGER)) ||
       (raw.mysterySiteDiscovered !== undefined && typeof raw.mysterySiteDiscovered !== 'boolean') ||
       (raw.roverUnlocked !== undefined && typeof raw.roverUnlocked !== 'boolean') ||
       (raw.isDrivingRover !== undefined && typeof raw.isDrivingRover !== 'boolean') ||
@@ -313,7 +316,7 @@ export function validateGameContext(
       analysedMinorCategories: keepKnownIds(raw.analysedMinorCategories, KNOWN_MINOR_CATEGORIES),
       signalStrengthPct: raw.signalStrengthPct !== undefined ? Math.floor(raw.signalStrengthPct) : undefined,
       signalDirection: raw.signalDirection as MarsGameContext['signalDirection'],
-      signalDistanceTiles: raw.signalDistanceTiles !== undefined ? Math.floor(raw.signalDistanceTiles) : undefined,
+      signalDistanceTiles: raw.signalDistanceTiles !== undefined ? Math.min(Math.floor(raw.signalDistanceTiles), MAX_SIGNAL_DISTANCE_TILES) : undefined,
       mysterySiteDiscovered: raw.mysterySiteDiscovered,
       roverUnlocked: raw.roverUnlocked,
       isDrivingRover: raw.isDrivingRover,

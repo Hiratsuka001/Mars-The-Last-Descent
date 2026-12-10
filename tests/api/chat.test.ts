@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_BODY_BYTES,
   MAX_GAME_CONTEXT_BYTES,
+  MAX_SIGNAL_DISTANCE_TILES,
   MAX_MESSAGES,
   MAX_MESSAGE_CHARS,
   MAX_TOTAL_MESSAGE_CHARS,
@@ -388,7 +389,9 @@ describe('validateGameContext', () => {
     }
     expect(validateGameContext({ ...validMarsContext(), signalStrengthPct: 120 })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), signalDirection: 'NNE' })).toMatchObject({ ok: false });
-    expect(validateGameContext({ ...validMarsContext(), signalDistanceTiles: 9999 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), signalDistanceTiles: -1 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), signalDistanceTiles: Number.NaN })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), signalDistanceTiles: '40' })).toMatchObject({ ok: false });
     expect(
       validateGameContext({
         ...validMarsContext(),
@@ -668,5 +671,39 @@ describe('keepKnownIds / normalizeDropDirection', () => {
     expect(keepKnownIds(undefined, known)).toBeUndefined();
     expect(normalizeDropDirection(undefined)).toBeUndefined();
     expect(normalizeDropDirection('12345m N')).toBeUndefined();
+  });
+});
+
+describe('mystery signal distance far from the beacon', () => {
+  it('accepts any distance and caps what NOVA sees, instead of failing the chat', () => {
+    for (const [sent, seen] of [
+      [94, 94],
+      [500, 500],
+      [501, 501],
+      [12_345.7, MAX_SIGNAL_DISTANCE_TILES],
+    ] as const) {
+      const result = validateGameContext({ ...validMarsContext(), signalDistanceTiles: sent });
+      expect(result.ok).toBe(true);
+      if (result.ok && result.value?.location === 'mars') {
+        expect(result.value.signalDistanceTiles).toBe(seen);
+      }
+    }
+  });
+
+  it('still answers through the HTTP handler when the player is 800 tiles away', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(geminiReply('Signal is faint out here.')));
+    const { res, captured } = fakeResponse();
+    await handleChatRequest(
+      fakeRequest({
+        body: JSON.stringify({
+          contents: [userMessage('Where is the signal?')],
+          gameContext: { ...validMarsContext(), signalStrengthPct: 100, signalDirection: 'NE', signalDistanceTiles: 800 },
+        }),
+      }),
+      res,
+      { apiKey: 'k', allowedOrigins: ALLOWED },
+    );
+    expect(captured.statusCode).toBe(200);
+    expect(captured.json().reply).toBe('Signal is faint out here.');
   });
 });
