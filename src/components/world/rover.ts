@@ -293,12 +293,12 @@ export function stepMarsRover(rover: MarsRoverState, step: RoverStepInput): Rove
     rover.speed =
       rover.speed < 0
         ? Math.min(0, rover.speed + MARS_ROVER_CONSTANTS.BRAKE_DECEL * dt)
-        : Math.min(maxSpeed, rover.speed + MARS_ROVER_CONSTANTS.ACCEL * dt);
+        : Math.min(maxSpeed, rover.speed + MARS_ROVER_CONSTANTS.ACCEL * Math.min(1, Math.abs(throttleInput)) * dt);
   } else if (throttleInput < 0) {
     rover.speed =
       rover.speed > 0
         ? Math.max(0, rover.speed - MARS_ROVER_CONSTANTS.BRAKE_DECEL * dt)
-        : Math.max(maxRev, rover.speed - MARS_ROVER_CONSTANTS.ACCEL * 0.72 * dt);
+        : Math.max(maxRev, rover.speed - MARS_ROVER_CONSTANTS.ACCEL * 0.72 * Math.min(1, Math.abs(throttleInput)) * dt);
   } else if (rover.speed > 0) {
     rover.speed = Math.max(0, rover.speed - MARS_ROVER_CONSTANTS.COAST_DECEL * dt);
   } else if (rover.speed < 0) {

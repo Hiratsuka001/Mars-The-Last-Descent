@@ -3,7 +3,7 @@ import { GAME_CONSTANTS } from '../../data/gameFacts';
 import { pushNovaEvent } from '../../data/novaContext';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
-import { readMovementVector, type TouchDirectionalState } from '../../systems/useDirectionalInput';
+import { readMovementVector, scaleAnalogMovement, type TouchDirectionalState } from '../../systems/useDirectionalInput';
 import { computeSmoothedCamera, isCoarseOrMobileDevice } from '../../render/sceneRenderHelpers';
 import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
@@ -568,9 +568,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult * stormSlowMult;
 
   if (isMoving && !isPaused) {
-    const length = Math.hypot(inputX, inputY) || 1;
-    const vx = (inputX / length) * baseSpeed * dt;
-    const vy = (inputY / length) * baseSpeed * dt;
+    const scaled = scaleAnalogMovement(inputX, inputY);
+    const vx = scaled.x * baseSpeed * dt;
+    const vy = scaled.y * baseSpeed * dt;
 
     const moveResult = collision.resolveMovement(player.x, player.y, vx, vy, 6, 4);
     player.x = moveResult.x;

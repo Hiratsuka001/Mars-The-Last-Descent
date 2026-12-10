@@ -245,7 +245,7 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
   const isNovaChatOpenRef = useRef(false);
   isNovaChatOpenRef.current = isNovaChatOpen;
 
-  const { heldKeysRef, touchStateRef, handleTouchDir, clearAllInputs } = useDirectionalInput([
+  const { heldKeysRef, touchStateRef, handleTouchStick, clearAllInputs } = useDirectionalInput([
     activeRelic,
     novaDialogue,
     showEarthrise,
@@ -1305,7 +1305,7 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
         novaDialogue={novaDialogue}
         activeRelic={activeRelic}
         isHopping={isHopping}
-        onTouchDir={handleTouchDir}
+        onTouchStick={handleTouchStick}
         onStartHop={startHop}
         onBoardRover={boardRover}
         onDismountRover={dismountRover}

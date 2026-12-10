@@ -24,6 +24,7 @@ import type { CardinalDirection, TouchDirectionalState } from '../../systems/use
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
+import { VirtualJoystick } from '../VirtualJoystick';
 import type { DroneHudState } from './drone';
 import type { RoverHudState } from './rover';
 import type { SignalStatusSnapshot } from './signal';
@@ -94,7 +95,7 @@ export interface WorldHudProps {
   nearbyMinorFind: MinorFindItem | null;
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
-  onTouchDir: (dir: CardinalDirection, active: boolean) => void;
+  onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
   touchStateRef: React.MutableRefObject<TouchDirectionalState>;
 }
 
@@ -163,7 +164,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   nearbyMinorFind,
   canProbeCanyon,
   onTouchInteract,
-  onTouchDir,
+  onTouchStick,
   touchStateRef,
 }) => {
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
@@ -1066,58 +1067,10 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </div>
         )}
 
-      {/* Touch Interaction & D-Pad Controls (Mobile) */}
+      {/* Touch Interaction & Analog Joystick Controls (Mobile) */}
       {!isShipTerminalOpen && !isLaunching && !showEnding && (
         <div className="sm:hidden absolute bottom-4 left-4 right-4 z-20 flex items-end justify-between pointer-events-none">
-          <div data-testid="virtual-dpad" className="flex flex-col items-center pointer-events-auto">
-            <button
-              onPointerDown={(e) => {
-                try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                onTouchDir('up', true);
-              }}
-              onPointerUp={(e) => {
-                try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                onTouchDir('up', false);
-              }}
-              onPointerCancel={(e) => {
-                try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                onTouchDir('up', false);
-              }}
-              onPointerLeave={() => onTouchDir('up', false)}
-              className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-            >
-              ▲
-            </button>
-            <div className="flex gap-2 my-1">
-              {(
-                [
-                  ['left', '◀'],
-                  ['down', '▼'],
-                  ['right', '▶'],
-                ] as const
-              ).map(([dir, glyph]) => (
-                <button
-                  key={dir}
-                  onPointerDown={(e) => {
-                    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                    onTouchDir(dir, true);
-                  }}
-                  onPointerUp={(e) => {
-                    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                    onTouchDir(dir, false);
-                  }}
-                  onPointerCancel={(e) => {
-                    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                    onTouchDir(dir, false);
-                  }}
-                  onPointerLeave={() => onTouchDir(dir, false)}
-                  className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-                >
-                  {glyph}
-                </button>
-              ))}
-            </div>
-          </div>
+          <VirtualJoystick onStickMove={onTouchStick} />
 
           <div className="flex flex-col items-end gap-2 pointer-events-auto">
             <div className="flex items-center gap-1.5">

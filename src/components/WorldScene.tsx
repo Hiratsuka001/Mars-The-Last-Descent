@@ -467,7 +467,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     y: 0,
   });
 
-  const { heldKeysRef, touchStateRef, handleTouchDir, clearAllInputs } = useDirectionalInput([
+  const { heldKeysRef, touchStateRef, handleTouchStick, clearAllInputs } = useDirectionalInput([
     isPaused,
     activeMiniGame,
     novaDialogue,
@@ -3300,7 +3300,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbyMinorFind={nearbyMinorFind}
         canProbeCanyon={canProbeCanyon}
         onTouchInteract={handleTouchInteract}
-        onTouchDir={handleTouchDir}
+        onTouchStick={handleTouchStick}
         touchStateRef={touchStateRef}
       />
 

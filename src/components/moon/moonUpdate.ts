@@ -10,7 +10,11 @@ import type {
 } from '../../data/moonMap';
 import { sound } from '../../systems/audio';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
-import type { TouchDirectionalState } from '../../systems/useDirectionalInput';
+import {
+  readMovementVector,
+  scaleAnalogMovement,
+  type TouchDirectionalState,
+} from '../../systems/useDirectionalInput';
 import type {
   DustParticle,
   FlyingGolfBallState,
@@ -171,13 +175,9 @@ export function updateMoonFrame(params: MoonUpdateParams): void {
   let currentTy = Math.floor(player.y / TILE_SIZE);
 
   if (rover.isDriving) {
-    let steerInput = 0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft') || touch.left) steerInput -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight') || touch.right) steerInput += 1;
-
-    let throttleInput = 0;
-    if (keys.has('KeyW') || keys.has('ArrowUp') || touch.up) throttleInput += 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown') || touch.down) throttleInput -= 1;
+    const { inputX, inputY } = readMovementVector(keys, touch);
+    const steerInput = inputX;
+    const throttleInput = -inputY; // Forward (-Y) = +throttle
 
     const STEER_SPEED = 2.4;
     if (steerInput !== 0) {
@@ -199,10 +199,14 @@ export function updateMoonFrame(params: MoonUpdateParams): void {
 
     if (throttleInput > 0) {
       rover.speed =
-        rover.speed < 0 ? Math.min(0, rover.speed + BRAKE * dt) : Math.min(MAX_SPEED, rover.speed + ACCEL * dt);
+        rover.speed < 0
+          ? Math.min(0, rover.speed + BRAKE * dt)
+          : Math.min(MAX_SPEED, rover.speed + ACCEL * Math.min(1, Math.abs(throttleInput)) * dt);
     } else if (throttleInput < 0) {
       rover.speed =
-        rover.speed > 0 ? Math.max(0, rover.speed - BRAKE * dt) : Math.max(MAX_REV, rover.speed - ACCEL * 0.7 * dt);
+        rover.speed > 0
+          ? Math.max(0, rover.speed - BRAKE * dt)
+          : Math.max(MAX_REV, rover.speed - ACCEL * 0.7 * Math.min(1, Math.abs(throttleInput)) * dt);
     } else if (rover.speed > 0) {
       rover.speed = Math.max(0, rover.speed - DECEL_FRICTION * dt);
     } else if (rover.speed < 0) {
@@ -358,16 +362,10 @@ export function updateMoonFrame(params: MoonUpdateParams): void {
         }
       }
     } else if (!activeRelic && !showEarthrise && (!novaDialogue || !novaDialogue.actionLabel)) {
-      if (keys.has('KeyA') || keys.has('ArrowLeft') || touch.left) moveX -= 1;
-      if (keys.has('KeyD') || keys.has('ArrowRight') || touch.right) moveX += 1;
-      if (keys.has('KeyW') || keys.has('ArrowUp') || touch.up) moveY -= 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown') || touch.down) moveY += 1;
-
-      if (moveX !== 0 && moveY !== 0) {
-        const inv = 1 / Math.SQRT2;
-        moveX *= inv;
-        moveY *= inv;
-      }
+      const { inputX, inputY } = readMovementVector(keys, touch);
+      const scaled = scaleAnalogMovement(inputX, inputY);
+      moveX = scaled.x;
+      moveY = scaled.y;
     }
 
     const isMoving = moveX !== 0 || moveY !== 0;

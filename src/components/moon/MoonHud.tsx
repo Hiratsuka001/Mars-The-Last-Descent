@@ -8,7 +8,7 @@ import type {
   SecretDef,
 } from '../../data/moonMap';
 import { sound } from '../../systems/audio';
-import type { CardinalDirection } from '../../systems/useDirectionalInput';
+import { VirtualJoystick } from '../VirtualJoystick';
 import type { MoonDialogueState } from './moonTypes';
 
 export interface MoonHudProps {
@@ -37,7 +37,7 @@ export interface MoonHudProps {
   novaDialogue: MoonDialogueState | null;
   activeRelic: RelicDef | null;
   isHopping: boolean;
-  onTouchDir: (dir: CardinalDirection, active: boolean) => void;
+  onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
   onStartHop: () => void;
   onBoardRover: () => void;
   onDismountRover: () => void;
@@ -77,7 +77,7 @@ export const MoonHud: React.FC<MoonHudProps> = ({
   novaDialogue,
   activeRelic,
   isHopping,
-  onTouchDir,
+  onTouchStick,
   onStartHop,
   onBoardRover,
   onDismountRover,
@@ -274,55 +274,7 @@ export const MoonHud: React.FC<MoonHudProps> = ({
 
       {/* Mobile Touch Controls */}
       <div className="sm:hidden absolute bottom-4 left-4 right-4 z-50 flex items-end justify-between pointer-events-none">
-        <div data-testid="virtual-dpad" className="flex flex-col items-center pointer-events-auto">
-          <button
-            onPointerDown={(e) => {
-              try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-              onTouchDir('up', true);
-            }}
-            onPointerUp={(e) => {
-              try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-              onTouchDir('up', false);
-            }}
-            onPointerCancel={(e) => {
-              try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-              onTouchDir('up', false);
-            }}
-            onPointerLeave={() => onTouchDir('up', false)}
-            className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-          >
-            ▲
-          </button>
-          <div className="flex gap-2 my-1">
-            {(
-              [
-                ['left', '◀'],
-                ['down', '▼'],
-                ['right', '▶'],
-              ] as const
-            ).map(([dir, glyph]) => (
-              <button
-                key={dir}
-                onPointerDown={(e) => {
-                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                  onTouchDir(dir, true);
-                }}
-                onPointerUp={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  onTouchDir(dir, false);
-                }}
-                onPointerCancel={(e) => {
-                  try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                  onTouchDir(dir, false);
-                }}
-                onPointerLeave={() => onTouchDir(dir, false)}
-                className="w-11 h-11 rounded-lg bg-slate-900/80 border border-slate-700 active:bg-cyan-900 text-slate-200 flex items-center justify-center font-bold"
-              >
-                {glyph}
-              </button>
-            ))}
-          </div>
-        </div>
+        <VirtualJoystick onStickMove={onTouchStick} />
 
         <div className="flex flex-col items-end gap-2.5 pointer-events-auto">
           {(() => {

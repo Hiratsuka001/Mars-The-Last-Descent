@@ -1,5 +1,5 @@
 import { getUpgradeLevel, type PlayerUpgradesState } from '../../data/upgrades';
-import type { CardinalDirection } from '../../systems/useDirectionalInput';
+import { scaleAnalogMovement, type CardinalDirection } from '../../systems/useDirectionalInput';
 
 export type DronePhase = 'docked' | 'flying' | 'returning';
 
@@ -151,9 +151,9 @@ export function stepScoutDrone(state: ScoutDroneState, params: StepDroneParams):
     else if (inputX > 0) state.facing = 'right';
 
     if (inputX !== 0 || inputY !== 0) {
-      const mag = Math.hypot(inputX, inputY) || 1;
-      state.vx = (inputX / mag) * profile.speedPxPerSec;
-      state.vy = (inputY / mag) * profile.speedPxPerSec;
+      const scaled = scaleAnalogMovement(inputX, inputY);
+      state.vx = scaled.x * profile.speedPxPerSec;
+      state.vy = scaled.y * profile.speedPxPerSec;
       state.x += state.vx * dt;
       state.y += state.vy * dt;
 
