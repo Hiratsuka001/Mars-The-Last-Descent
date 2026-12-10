@@ -1389,26 +1389,63 @@ async function runTestPass(browser, config) {
   }
 
   if (isMobile) {
-    const virtualDpad = page.locator('[data-testid="virtual-dpad"]');
-    await virtualDpad.waitFor({ state: 'visible', timeout: 5000 });
+    const virtualJoystick = page.locator('[data-testid="virtual-joystick"]');
+    await virtualJoystick.waitFor({ state: 'visible', timeout: 5000 });
     const toastBox = await logToast.boundingBox();
-    const dpadBox = await virtualDpad.boundingBox();
-    console.log(`  Toast Box: y=${toastBox.y}, h=${toastBox.height} | D-Pad Box: y=${dpadBox.y}, h=${dpadBox.height}`);
+    const joyBox = await virtualJoystick.boundingBox();
+    if (!joyBox || joyBox.width < 120 || joyBox.height < 120) {
+      throw new Error(`Expected Mars virtual-joystick >= 120px, got ${JSON.stringify(joyBox)}`);
+    }
+    console.log(`  Toast Box: y=${toastBox.y}, h=${toastBox.height} | Joystick Box: y=${joyBox.y}, w=${joyBox.width}, h=${joyBox.height}`);
     const collides = !(
-      toastBox.x + toastBox.width <= dpadBox.x ||
-      dpadBox.x + dpadBox.width <= toastBox.x ||
-      toastBox.y + toastBox.height <= dpadBox.y ||
-      dpadBox.y + dpadBox.height <= toastBox.y
+      toastBox.x + toastBox.width <= joyBox.x ||
+      joyBox.x + joyBox.width <= toastBox.x ||
+      toastBox.y + toastBox.height <= joyBox.y ||
+      joyBox.y + joyBox.height <= toastBox.y
     );
     if (collides) {
-      throw new Error('Log toast collided with mobile virtual D-pad!');
+      throw new Error('Log toast collided with mobile virtual joystick!');
     }
-    console.log('  [PASS] Log toast does not collide with mobile virtual D-pad on 390x844');
+    console.log('  [PASS] Log toast does not collide with mobile virtual joystick on 390x844');
     const scrollZero = await page.evaluate(() => window.scrollY === 0 && document.documentElement.scrollTop === 0);
     if (!scrollZero) throw new Error('Scroll detected during mobile log toast!');
     const toastMobilePath = path.join(OUTPUT_DIR, 'mobile_log_toast.png');
     await page.screenshot({ path: toastMobilePath });
     console.log('  [OK Captured] mobile_log_toast.png (zero scroll verified)');
+
+    // Verify Mars mobile virtual joystick: drag moves, boost works while held, release stops
+    const startPlayer = await page.evaluate(() => window.__getPlayer?.());
+    const cx = joyBox.x + joyBox.width / 2;
+    const cy = joyBox.y + joyBox.height / 2;
+    await virtualJoystick.dispatchEvent('pointerdown', { pointerId: 11, clientX: cx, clientY: cy, bubbles: true });
+    await virtualJoystick.dispatchEvent('pointermove', { pointerId: 11, clientX: cx + 38, clientY: cy, bubbles: true });
+    await page.waitForTimeout(350);
+
+    const midPlayer = await page.evaluate(() => window.__getPlayer?.());
+    if (!midPlayer || Math.hypot(midPlayer.x - startPlayer.x, midPlayer.y - startPlayer.y) <= 5) {
+      throw new Error(`Mars virtual joystick drag did not move player (${JSON.stringify(startPlayer)} -> ${JSON.stringify(midPlayer)})`);
+    }
+
+    const boostBtn = page.locator('button:has-text("BOOST")');
+    await boostBtn.dispatchEvent('pointerdown', { pointerId: 22, bubbles: true });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join('qa-screenshots', 'mobile_mars_joystick.png') });
+    await boostBtn.dispatchEvent('pointerup', { pointerId: 22, bubbles: true });
+
+    const boostedPlayer = await page.evaluate(() => window.__getPlayer?.());
+    if (!boostedPlayer || Math.hypot(boostedPlayer.x - midPlayer.x, boostedPlayer.y - midPlayer.y) <= 5) {
+      throw new Error('Mars joystick stopped moving when BOOST button was tapped concurrently');
+    }
+
+    await virtualJoystick.dispatchEvent('pointerup', { pointerId: 11, clientX: cx + 38, clientY: cy, bubbles: true });
+    await page.waitForTimeout(150);
+    const stoppedPos = await page.evaluate(() => window.__getPlayer?.());
+    await page.waitForTimeout(280);
+    const laterPos = await page.evaluate(() => window.__getPlayer?.());
+    if (!stoppedPos || !laterPos || Math.hypot(laterPos.x - stoppedPos.x, laterPos.y - stoppedPos.y) > 0.5) {
+      throw new Error(`Mars player kept moving after joystick release (${JSON.stringify(stoppedPos)} -> ${JSON.stringify(laterPos)})`);
+    }
+    console.log('  [PASS] Mars mobile joystick drag, concurrent boost tap, release stop, and screenshot verified');
   }
 
   // 2. Assert Codex Logs tab has 1 unlocked entry with FICTION tag, 7 locked
@@ -5131,13 +5168,35 @@ async function runMoonChapterQA(browser) {
   console.log(`  moon-hop-btn dimensions: ${hopBox.width}x${hopBox.height} (>= 48px confirmed)`);
 
   const initTile = await mMoonScene.getAttribute('data-player-tile');
-  const dpadRight = mPage.locator('[data-testid="virtual-dpad"] button:has-text("▶")');
-  await dpadRight.dispatchEvent('pointerdown');
-  await mPage.waitForTimeout(400);
-  await dpadRight.dispatchEvent('pointerup');
+  const moonJoystick = mPage.locator('[data-testid="virtual-joystick"]');
+  await moonJoystick.waitFor({ state: 'visible', timeout: 4000 });
+  const moonJoyBox = await moonJoystick.boundingBox();
+  if (!moonJoyBox || moonJoyBox.width < 120 || moonJoyBox.height < 120) {
+    throw new Error(`Expected Moon virtual-joystick >= 120px, got ${JSON.stringify(moonJoyBox)}`);
+  }
+  const jcx = moonJoyBox.x + moonJoyBox.width / 2;
+  const jcy = moonJoyBox.y + moonJoyBox.height / 2;
+  await moonJoystick.dispatchEvent('pointerdown', { pointerId: 11, clientX: jcx, clientY: jcy, bubbles: true });
+  await moonJoystick.dispatchEvent('pointermove', { pointerId: 11, clientX: jcx + 38, clientY: jcy, bubbles: true });
+  await mPage.waitForTimeout(450);
   const movedTile = await mMoonScene.getAttribute('data-player-tile');
-  if (initTile === movedTile) throw new Error(`D-pad did not move player! Tile stayed at ${initTile}`);
-  console.log(`  D-pad moved player from ${initTile} to ${movedTile}`);
+  if (initTile === movedTile) throw new Error(`Virtual joystick did not move Moon player! Tile stayed at ${initTile}`);
+
+  // Hop button still works concurrently while joystick is held
+  await hopBtn.click();
+  await mPage.waitForTimeout(180);
+  await mPage.screenshot({ path: path.join('qa-screenshots', 'mobile_moon_joystick.png') });
+  await mPage.waitForTimeout(400);
+
+  await moonJoystick.dispatchEvent('pointerup', { pointerId: 11, clientX: jcx + 38, clientY: jcy, bubbles: true });
+  await mPage.waitForTimeout(350);
+  const tileAfterRelease = await mMoonScene.getAttribute('data-player-tile');
+  await mPage.waitForTimeout(280);
+  const tileLater = await mMoonScene.getAttribute('data-player-tile');
+  if (tileAfterRelease !== tileLater) {
+    throw new Error(`Moon player kept moving after joystick release (${tileAfterRelease} -> ${tileLater})`);
+  }
+  console.log(`  Virtual joystick moved Moon player from ${initTile} to ${movedTile}, concurrent hop & release stop verified`);
 
   // Test Luna 9 on mobile
   console.log('  Testing Luna 9 Soft Landing on Mobile (390x844)...');

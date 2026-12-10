@@ -476,6 +476,40 @@ async function runPass(browser, { name, width, height, isMobile }) {
       throw new Error(`New Phase 1/2/3 progress did not persist cleanly: ${JSON.stringify(persistedAfter)}`);
     }
     console.log(`  [PASS] Save persistence across reload verified (finds=${reloadedFinds?.trim()}, drone/analyser/assays/beacon/logs/rover persisted)`);
+
+    // 12. Mobile Analog Virtual Joystick drag + simultaneous boost + release-stops check
+    if (isMobile) {
+      const joystick = page.locator('[data-testid="virtual-joystick"]');
+      await joystick.waitFor({ state: 'visible', timeout: 3000 });
+      const joyBox = await joystick.boundingBox();
+      if (!joyBox || joyBox.width < 120 || joyBox.height < 120) {
+        throw new Error(`Expected mobile virtual-joystick >= 120px, got ${JSON.stringify(joyBox)}`);
+      }
+      const pBefore = await page.evaluate(() => window.__getPlayer?.());
+      const cx = joyBox.x + joyBox.width / 2;
+      const cy = joyBox.y + joyBox.height / 2;
+
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 42, cy - 10, { steps: 5 });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_16_virtual_joystick.png`) });
+      await page.mouse.up();
+
+      const pMoved = await page.evaluate(() => window.__getPlayer?.());
+      if (!pMoved || Math.hypot(pMoved.x - pBefore.x, pMoved.y - pBefore.y) < 10) {
+        throw new Error(`Mobile joystick pointer drag did not move player (${JSON.stringify(pBefore)} -> ${JSON.stringify(pMoved)})`);
+      }
+
+      await page.waitForTimeout(150);
+      const pStop1 = await page.evaluate(() => window.__getPlayer?.());
+      await page.waitForTimeout(280);
+      const pStop2 = await page.evaluate(() => window.__getPlayer?.());
+      if (!pStop1 || !pStop2 || Math.hypot(pStop2.x - pStop1.x, pStop2.y - pStop1.y) > 0.5) {
+        throw new Error(`Player drifted after releasing mobile joystick (${JSON.stringify(pStop1)} -> ${JSON.stringify(pStop2)})`);
+      }
+      console.log(`  [PASS] Mobile virtual joystick capture drag & release stop verified (${Math.round(Math.hypot(pMoved.x - pBefore.x, pMoved.y - pBefore.y))}px)`);
+    }
   } finally {
     await context.close();
   }

@@ -134,16 +134,22 @@ async function run() {
     }
     console.log('✓ moon-hop-btn >= 48px confirmed on mobile');
 
-    // Walk to rover on mobile using virtual D-pad (right and up)
-    console.log('Using virtual D-pad to approach rover on mobile (▶ and ▲)...');
-    const dpadRight = mobilePage.locator('[data-testid="virtual-dpad"] button:has-text("▶")');
-    const dpadUp = mobilePage.locator('[data-testid="virtual-dpad"] button:has-text("▲")');
+    // Walk to rover on mobile using analog virtual joystick (drag up-right)
+    console.log('Dragging virtual joystick to approach rover on mobile (top-right)...');
+    const joystick = mobilePage.locator('[data-testid="virtual-joystick"]');
+    await joystick.waitFor({ state: 'visible', timeout: 4000 });
+    const joyBox = await joystick.boundingBox();
+    if (!joyBox || joyBox.width < 120 || joyBox.height < 120) {
+      throw new Error(`Expected virtual-joystick >= 120px, got ${JSON.stringify(joyBox)}`);
+    }
+    const cx = joyBox.x + joyBox.width / 2;
+    const cy = joyBox.y + joyBox.height / 2;
 
-    await dpadRight.dispatchEvent('pointerdown');
-    await dpadUp.dispatchEvent('pointerdown');
+    await mobilePage.mouse.move(cx, cy);
+    await mobilePage.mouse.down();
+    await mobilePage.mouse.move(cx + 36, cy - 28, { steps: 5 });
     await mobilePage.waitForTimeout(1450);
-    await dpadRight.dispatchEvent('pointerup');
-    await dpadUp.dispatchEvent('pointerup');
+    await mobilePage.mouse.up();
     await mobilePage.waitForTimeout(400);
 
     console.log('Mobile player tile after walking:', await mMoonScene.getAttribute('data-player-tile'));
