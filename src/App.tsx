@@ -238,7 +238,7 @@ export default function App() {
   ];
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#03060d] text-slate-100 flex flex-col font-sans select-none">
+    <div className="relative w-screen h-app overflow-hidden bg-[#03060d] text-slate-100 flex flex-col font-sans select-none">
       <Suspense fallback={<LoadingFallback />}>
         {/* CHAPTER 0: MAIN MENU */}
         {progress.currentChapter === 0 && (

@@ -265,19 +265,11 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         </div>
       )}
 
-      {/* Mobile Parts Counter */}
+      {/* Mobile Parts Counter. Samples are already in the top bar on phones, so this row only
+          carries parts, finds and the night badge; it wraps instead of running off-screen. */}
       {!isLaunching && !showEnding && (
-        <div className="sm:hidden absolute top-[62px] left-2.5 right-2.5 pointer-events-auto z-20 flex items-center gap-1.5 overflow-x-auto">
-          <PartsHUD collectedPartIds={collectedPartIds} />
-          <div
-            data-testid="mobile-samples-counter"
-            className="flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-cyan-300 shrink-0"
-          >
-            <Microscope className="w-3 h-3 text-cyan-400" />
-            <span>
-              {collectedSampleIds.length}/{totalSamplesCount}
-            </span>
-          </div>
+        <div className="sm:hidden absolute top-[58px] left-2.5 right-2.5 pointer-events-auto z-20 flex flex-wrap items-center gap-1.5">
+          <PartsHUD collectedPartIds={collectedPartIds} compact />
           <div
             data-testid="mobile-minor-finds-counter"
             className="flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/85 border border-slate-800 text-[10px] font-mono text-amber-300 shrink-0"
@@ -980,7 +972,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {!isLaunching && !showEnding && (
         <div
           data-testid="nova-chat-trigger"
-          className="absolute sm:bottom-48 sm:right-4 bottom-56 right-4 z-20 pointer-events-auto select-none"
+          className="absolute sm:bottom-48 sm:right-4 bottom-56 right-4 phone-landscape:bottom-4 phone-landscape:right-auto phone-landscape:left-1/2 phone-landscape:-translate-x-1/2 z-20 pointer-events-auto select-none"
         >
           <button
             onClick={() => {
@@ -1098,6 +1090,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               )}
 
               <button
+                data-testid="touch-boost-btn"
                 onPointerDown={(e) => {
                   try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
                   touchStateRef.current.boost = true;
@@ -1124,6 +1117,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               </button>
 
               <button
+                data-testid="touch-sonar-btn"
                 onClick={onTriggerSonarScan}
                 disabled={sonarCooldown > 0}
                 className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border font-mono text-[9px] font-bold shadow-lg transition-transform active:scale-95 ${

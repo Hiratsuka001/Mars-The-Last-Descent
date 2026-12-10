@@ -29,7 +29,7 @@ export const MinimapHUD: React.FC<MinimapHUDProps> = ({
       {/* ========================================== */}
       {/* 1. ROUND HUD MINIMAP (Bottom-Right Corner)  */}
       {/* ========================================== */}
-      <div data-testid="minimap-hud" className="absolute sm:bottom-4 sm:right-4 bottom-20 right-4 z-20 pointer-events-auto select-none">
+      <div data-testid="minimap-hud" className="absolute sm:bottom-4 sm:right-4 bottom-[88px] right-4 z-20 pointer-events-auto select-none">
         <div
           onClick={onToggle}
           className="relative group cursor-pointer rounded-full shadow-[0_0_25px_rgba(6,182,212,0.35)] transition-transform hover:scale-105 active:scale-95"
@@ -40,11 +40,11 @@ export const MinimapHUD: React.FC<MinimapHUDProps> = ({
             ref={canvasRef}
             width={150}
             height={150}
-            className="w-[140px] h-[140px] sm:w-[150px] sm:h-[150px] rounded-full block bg-slate-950/90"
+            className="w-[124px] h-[124px] sm:w-[150px] sm:h-[150px] rounded-full block bg-slate-950/90"
           />
 
           {/* Quick HUD [M] Keycap Pill */}
-          <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-950/90 border border-cyan-500/50 text-[9px] font-mono text-cyan-300 font-bold tracking-wider flex items-center gap-1 shadow-md group-hover:border-cyan-400 group-hover:text-cyan-200">
+          <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-950/90 border border-cyan-500/50 text-[9px] font-mono text-cyan-300 font-bold tracking-wider whitespace-nowrap flex items-center gap-1 shadow-md group-hover:border-cyan-400 group-hover:text-cyan-200">
             <Map className="w-2.5 h-2.5 text-cyan-400" />
             <span>[M] MAP</span>
           </div>

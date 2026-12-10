@@ -211,7 +211,7 @@ export const MoonHud: React.FC<MoonHudProps> = ({
       {!showEarthrise && (
         <div
           data-testid="nova-chat-trigger"
-          className="absolute sm:bottom-6 sm:right-6 bottom-36 right-4 z-20 pointer-events-auto select-none"
+          className="absolute sm:bottom-6 sm:right-6 bottom-36 right-4 phone-landscape:bottom-4 phone-landscape:right-auto phone-landscape:left-1/2 phone-landscape:-translate-x-1/2 z-20 pointer-events-auto select-none"
         >
           <button
             onClick={() => {

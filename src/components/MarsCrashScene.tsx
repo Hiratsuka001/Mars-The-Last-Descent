@@ -64,7 +64,7 @@ export const MarsCrashScene: React.FC<MarsCrashSceneProps> = ({ onDiagnosticComp
   const allInspected = Object.values(inspectedSystems).every(Boolean);
 
   return (
-    <div className={`relative w-full h-full min-h-screen bg-[#110503] text-slate-100 flex flex-col justify-between p-6 sm:p-12 overflow-hidden select-none ${screenShake && !reduceMotion ? 'animate-shake' : ''}`}>
+    <div className={`relative w-full h-full min-h-app bg-[#110503] text-slate-100 flex flex-col justify-between p-6 sm:p-12 overflow-hidden select-none ${screenShake && !reduceMotion ? 'animate-shake' : ''}`}>
       
       {/* Background Crash Visual */}
       <div className="absolute inset-0 pointer-events-none z-0">

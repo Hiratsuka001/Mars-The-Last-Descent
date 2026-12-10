@@ -33,7 +33,7 @@ export const PrologueScene: React.FC<PrologueSceneProps> = ({ onComplete }) => {
   }, [onComplete]);
 
   return (
-    <div className="relative w-full h-full min-h-screen bg-[#03060d] text-slate-100 flex flex-col justify-between p-6 sm:p-12 overflow-hidden select-none">
+    <div className="relative w-full h-full min-h-app bg-[#03060d] text-slate-100 flex flex-col justify-between p-6 sm:p-12 overflow-hidden select-none">
       
       {/* Top Header / Skip */}
       <div className="flex items-center justify-between z-20">

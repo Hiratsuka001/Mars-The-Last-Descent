@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+/*
+ * Phones turned sideways are wider than the `sm` breakpoint (640px) but only ~340-430px
+ * tall, so they used to get the desktop layout: keyboard hints, no joystick, overlapping
+ * bars. Treat a short touch screen as a phone at every breakpoint, so landscape phones
+ * keep the touch layout. Desktops, laptops and tablets are unaffected.
+ */
+@custom-variant sm (@media (width >= 40rem) and (not ((pointer: coarse) and (height < 32rem))));
+@custom-variant md (@media (width >= 48rem) and (not ((pointer: coarse) and (height < 32rem))));
+@custom-variant lg (@media (width >= 64rem) and (not ((pointer: coarse) and (height < 32rem))));
+@custom-variant xl (@media (width >= 80rem) and (not ((pointer: coarse) and (height < 32rem))));
+@custom-variant 2xl (@media (width >= 96rem) and (not ((pointer: coarse) and (height < 32rem))));
+
 @layer base {
   :root {
     --font-display: 'Chakra Petch', sans-serif;
@@ -23,6 +35,22 @@
   code, pre, .font-mono {
     font-family: var(--font-mono);
   }
+}
+
+/*
+ * Full-screen height that matches what the player can actually see.
+ * On phones, 100vh is the height with the browser's address bar and toolbar hidden,
+ * so anything pinned to the bottom ends up behind them. 100dvh tracks the visible
+ * height; browsers without dvh support keep the 100vh line.
+ */
+.h-app {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.min-h-app {
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* Sci-fi scanner & grid patterns */
@@ -53,3 +81,6 @@
   background: #334155;
 }
 
+
+/* Phone held sideways (the case the breakpoint overrides above catch). */
+@custom-variant phone-landscape (@media (pointer: coarse) and (height < 32rem) and (orientation: landscape));

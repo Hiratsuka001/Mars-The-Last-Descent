@@ -1270,7 +1270,7 @@ export const MoonScene: React.FC<MoonSceneProps> = ({
       data-hopping={isHopping ? 'true' : 'false'}
       data-player-tile={currentTile}
       data-player-sprite-height={28 * MOON_CAMERA_ZOOM}
-      className="relative w-screen h-screen overflow-hidden bg-[#03060d] text-slate-100 flex flex-col font-sans select-none touch-none overscroll-none"
+      className="relative w-screen h-app overflow-hidden bg-[#03060d] text-slate-100 flex flex-col font-sans select-none touch-none overscroll-none"
     >
       {/* Background World Canvas */}
       <canvas

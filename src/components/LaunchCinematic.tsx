@@ -87,7 +87,7 @@ export const LaunchCinematic: React.FC<LaunchCinematicProps> = ({
   return (
     <div
       data-testid="launch-cinematic"
-      className={`fixed inset-0 z-[100] w-screen h-screen bg-[#03060d] text-slate-100 flex flex-col justify-between p-4 sm:p-8 md:p-12 overflow-hidden select-none ${
+      className={`fixed inset-0 z-[100] w-screen h-app bg-[#03060d] text-slate-100 flex flex-col justify-between p-4 sm:p-8 md:p-12 overflow-hidden select-none ${
         reduceMotion ? '' : 'animate-in fade-in duration-300'
       }`}
     >
