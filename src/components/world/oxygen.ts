@@ -288,3 +288,23 @@ export function buildOxygenHudState(
     respawnAlpha: result.respawnAlpha,
   };
 }
+
+/**
+ * Works out which minor finds an oxygen blackout costs the player.
+ *
+ * Finds collected since the last ship visit leave the player's tally, but they
+ * stay off the map (they're marked lost, not uncollected). Their RP progress and
+ * quest credit were already given and are kept, so making them collectable again
+ * would hand out that credit a second time.
+ */
+export function computeOxygenBlackoutLoss(
+  collectedIds: readonly string[],
+  shipSafeIds: readonly string[],
+  alreadyLostIds: readonly string[],
+): { keptIds: string[]; lostIds: string[]; newlyLostCount: number } {
+  const safe = new Set(shipSafeIds);
+  const keptIds = collectedIds.filter((id) => safe.has(id));
+  const newlyLost = collectedIds.filter((id) => !safe.has(id));
+  const lostIds = [...new Set([...alreadyLostIds, ...newlyLost])];
+  return { keptIds, lostIds, newlyLostCount: newlyLost.length };
+}

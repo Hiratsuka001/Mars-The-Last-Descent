@@ -57,6 +57,7 @@ declare global {
     __setSolTime?: (solTime: number) => void;
     __teleportToNearestNightGlint?: () => { success: boolean; id?: string; category?: string };
     __getMinorFindsNearby?: () => MinorFindItem[];
+    __getMinorFindState?: () => { collected: string[]; lost: string[]; shipSafe: string[] };
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
     __getRecoveredLogs?: () => string[];

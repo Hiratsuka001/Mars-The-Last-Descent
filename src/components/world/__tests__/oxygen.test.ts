@@ -8,6 +8,7 @@ import {
   stepOxygen,
   type OxygenStepInputs,
 } from '../oxygen';
+import { computeOxygenBlackoutLoss } from '../oxygen';
 
 function baseInputs(overrides: Partial<OxygenStepInputs> = {}): OxygenStepInputs {
   return {
@@ -193,5 +194,31 @@ describe('Suit Oxygen system', () => {
     );
     expect(res.drainRatePerS).toBe(0);
     expect(relaxedState.current).toBe(100);
+  });
+});
+
+describe('oxygen blackout loss', () => {
+  it('drops finds collected since the ship visit from the tally but keeps them off the map', () => {
+    const loss = computeOxygenBlackoutLoss(['a', 'b', 'c', 'd'], ['a', 'b'], []);
+    expect(loss.keptIds).toEqual(['a', 'b']);
+    expect(loss.lostIds).toEqual(['c', 'd']);
+    expect(loss.newlyLostCount).toBe(2);
+    // Every find that was off the map is still off the map (kept or lost), so none
+    // can be picked up again for a second round of RP and quest credit.
+    expect(new Set([...loss.keptIds, ...loss.lostIds])).toEqual(new Set(['a', 'b', 'c', 'd']));
+  });
+
+  it('adds to finds lost in earlier blackouts without duplicates', () => {
+    const loss = computeOxygenBlackoutLoss(['a', 'e'], ['a'], ['c', 'd']);
+    expect(loss.keptIds).toEqual(['a']);
+    expect(loss.lostIds).toEqual(['c', 'd', 'e']);
+    expect(computeOxygenBlackoutLoss(['a'], ['a'], ['c']).lostIds).toEqual(['c']);
+  });
+
+  it('loses nothing when every find was already safe at the ship', () => {
+    const loss = computeOxygenBlackoutLoss(['a', 'b'], ['a', 'b'], []);
+    expect(loss.keptIds).toEqual(['a', 'b']);
+    expect(loss.lostIds).toEqual([]);
+    expect(loss.newlyLostCount).toBe(0);
   });
 });

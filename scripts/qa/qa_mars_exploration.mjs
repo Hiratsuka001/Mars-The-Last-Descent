@@ -569,10 +569,31 @@ async function runPass(browser, { name, width, height, isMobile }) {
     }
 
     // 13. Suit O2 soft-fail respawn (keeps parts/samples/RP) & Relaxed Exploration toggle
-    await page.evaluate(() => {
-      window.__teleportPlayer?.(18, 0);
-      window.__setOxygen?.(0.2);
-    });
+    // First pick up a minor find away from the ship, so the blackout has something to lose.
+    await page.evaluate(() => window.__teleportPlayer?.(18, 0));
+    await page.waitForTimeout(250);
+    const lossFind = await page.evaluate(() => window.__teleportToNearestMinorFind?.());
+    if (!lossFind?.success) throw new Error('Failed to find a minor find away from the ship for the O2 loss check');
+    await page.waitForTimeout(250);
+    const lossPrompt = isMobile
+      ? page.locator('[data-testid="touch-interact-btn"]')
+      : page.locator('[data-testid="interact-prompt"]');
+    await lossPrompt.waitFor({ state: 'visible', timeout: 3000 });
+    if (isMobile) {
+      await lossPrompt.click();
+    } else {
+      await page.keyboard.press('KeyE');
+    }
+    await page.waitForTimeout(300);
+    const beforeBlackout = await page.evaluate(() => ({
+      finds: window.__getMinorFindState?.(),
+      rp: window.__getResearchPoints?.(),
+    }));
+    if (!beforeBlackout.finds?.collected.includes(lossFind.id) || beforeBlackout.finds.shipSafe.includes(lossFind.id)) {
+      throw new Error(`Expected ${lossFind.id} collected and not yet ship-safe, got ${JSON.stringify(beforeBlackout.finds)}`);
+    }
+
+    await page.evaluate(() => window.__setOxygen?.(0.2));
     const respawnOverlay = page.locator('[data-testid="oxygen-respawn-overlay"]');
     await respawnOverlay.waitFor({ state: 'visible', timeout: 5000 });
     await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_17_o2_respawn_fade.png`) });
@@ -581,6 +602,25 @@ async function runPass(browser, { name, width, height, isMobile }) {
     if (!postRespawnO2 || postRespawnO2.pct !== 100) {
       throw new Error(`Expected full O2 after soft-fail respawn, got ${JSON.stringify(postRespawnO2)}`);
     }
+
+    // The find is lost from the tally, RP is untouched, and it does not reappear on the map.
+    const afterBlackout = await page.evaluate(() => ({
+      finds: window.__getMinorFindState?.(),
+      rp: window.__getResearchPoints?.(),
+    }));
+    if (afterBlackout.finds?.collected.includes(lossFind.id) || !afterBlackout.finds?.lost.includes(lossFind.id)) {
+      throw new Error(`Expected ${lossFind.id} moved from collected to lost, got ${JSON.stringify(afterBlackout.finds)}`);
+    }
+    if (afterBlackout.rp !== beforeBlackout.rp) {
+      throw new Error(`Expected RP unchanged by blackout (${beforeBlackout.rp} -> ${afterBlackout.rp})`);
+    }
+    await page.evaluate(() => window.__teleportPlayer?.(18, 0));
+    await page.waitForTimeout(250);
+    const reappeared = await page.evaluate((id) => (window.__getMinorFindsNearby?.() || []).some((mf) => mf.id === id), lossFind.id);
+    if (reappeared) {
+      throw new Error(`Lost minor find ${lossFind.id} reappeared on the map after the blackout`);
+    }
+    console.log(`  [PASS] O2 blackout lost ${lossFind.id} from the tally, kept RP, and it did not reappear`);
 
     await page.locator('[title="Main Menu"]').click();
     await page.locator('[data-testid="main-menu"]').waitFor({ state: 'visible', timeout: 5000 });

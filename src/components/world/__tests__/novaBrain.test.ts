@@ -8,6 +8,7 @@ import {
   findEligibleDigTarget,
   findEligibleFetchTarget,
   grantBondPoints,
+  resetNovaBehaviour,
   startNovaFetch,
   stepNovaBrain,
   triggerCollectionReaction,
@@ -333,5 +334,29 @@ describe('novaBrain regressions', () => {
     state.digCooldownS = 0;
     stepNovaBrain(state, baseSnapshot({ digCandidate: { id: 'mf_1', x: 260, y: 200 } }), 0.1);
     expect(state.behaviour).toBe('digging_trot');
+  });
+});
+
+describe('novaBrain reset on sudden player moves', () => {
+  it('drops an in-progress fetch or dig and keeps bond and cooldowns', () => {
+    const state = createInitialNovaBrainState(85);
+    const far = { kind: 'sample' as const, id: 's_far', x: 400, y: 200, label: 'Sample' };
+    expect(startNovaFetch(state, far).started).toBe(true);
+    state.fetchCooldownS = 7;
+    resetNovaBehaviour(state);
+    expect(state.behaviour).toBe('follow');
+    expect(state.fetchTarget).toBeNull();
+    expect(state.bond).toBe(85);
+    expect(state.fetchCooldownS).toBe(7);
+    // Next frame NOVA follows normally instead of running back to the old target
+    const step = stepNovaBrain(state, baseSnapshot(), 0.1);
+    expect(step.intents.trotTo).toBeNull();
+    expect(step.intents.collectFetchTarget).toBeNull();
+
+    state.behaviour = 'digging_action';
+    state.digTarget = { id: 'mf_1', x: 300, y: 200 };
+    resetNovaBehaviour(state);
+    expect(state.behaviour).toBe('follow');
+    expect(state.digTarget).toBeNull();
   });
 });

@@ -71,6 +71,7 @@ import {
   applyQuestBond,
   buildNovaHudSnapshot,
   createInitialNovaBrainState,
+  resetNovaBehaviour,
   setNovaBond,
   startNovaFetch,
   triggerCollectionReaction,
@@ -81,6 +82,7 @@ import {
 } from './world/novaBrain';
 import {
   createInitialOxygenState,
+  computeOxygenBlackoutLoss,
   refillOxygen,
   syncOxygenCapacity,
   type OxygenHudState,
@@ -191,6 +193,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const collectedMinorFindCategoriesRef = useRef<string[]>([]);
   const minorFindProgressRef = useRef<number>(0);
   const shipSafeMinorFindIdsRef = useRef<string[]>([]);
+  const lostMinorFindIdsRef = useRef<string[]>([]);
 
   // Suit Oxygen (O2) & Relaxed Exploration Mode
   const relaxedModeRef = useRef<boolean>(isRelaxedModeEnabled());
@@ -611,9 +614,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedSampleIds(worldSave.collectedSampleIds || []);
       collectedSamplesRef.current = worldSave.collectedSampleIds || [];
       const loadedMinorIds = Array.isArray(worldSave.collectedMinorFindIds) ? worldSave.collectedMinorFindIds : [];
+      const loadedLostMinorIds = Array.isArray(worldSave.lostMinorFindIds) ? worldSave.lostMinorFindIds : [];
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
-      collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      lostMinorFindIdsRef.current = loadedLostMinorIds;
+      // Off the map: everything collected plus anything lost in a blackout.
+      collectedMinorFindIdsRef.current = new Set([...loadedMinorIds, ...loadedLostMinorIds]);
       shipSafeMinorFindIdsRef.current = [...loadedMinorIds];
       const loadedMinorCats = Array.isArray(worldSave.collectedMinorFindCategories) ? worldSave.collectedMinorFindCategories : [];
       setCollectedMinorFindCategories(loadedMinorCats);
@@ -758,6 +764,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       lastNovaHudRef.current = '';
       setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
       shipSafeMinorFindIdsRef.current = [];
+      lostMinorFindIdsRef.current = [];
       oxygenRef.current = createInitialOxygenState(0);
       lastOxygenHudKeyRef.current = '';
 
@@ -989,6 +996,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       fogRef.current.revealArea(best.tileX, best.tileY, 18);
       return { success: true, id: best.id, category: best.category };
     };
+    window.__getMinorFindState = () => ({
+      collected: [...collectedMinorFindArrayRef.current],
+      lost: [...lostMinorFindIdsRef.current],
+      shipSafe: [...shipSafeMinorFindIdsRef.current],
+    });
     window.__getDiscoveredLandmarks = () => discoveredLandmarksRef.current;
     window.__getResearchPoints = () => researchPointsRef.current;
     window.__getUpgrades = () => upgradesRef.current;
@@ -1530,6 +1542,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__teleportToSupplyDrop;
       delete window.__teleportToStorySpot;
       delete window.__getMinorFindsNearby;
+      delete window.__getMinorFindState;
       delete window.__teleportToNearestMinorFind;
       delete window.__getDiscoveredLandmarks;
       delete window.__getRecoveredLogs;
@@ -1634,6 +1647,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         playTimeSeconds: playTimeRef.current,
         collectedSampleIds: collectedSamplesRef.current,
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
+        lostMinorFindIds: lostMinorFindIdsRef.current,
         collectedMinorFindCategories: collectedMinorFindCategoriesRef.current,
         minorFindProgress: minorFindProgressRef.current,
         analysedSampleIds: analysedSampleIdsRef.current,
@@ -1726,9 +1740,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedSampleIds(saved.collectedSampleIds || []);
       collectedSamplesRef.current = saved.collectedSampleIds || [];
       const loadedMinorIds = Array.isArray(saved.collectedMinorFindIds) ? saved.collectedMinorFindIds : [];
+      const loadedLostMinorIds = Array.isArray(saved.lostMinorFindIds) ? saved.lostMinorFindIds : [];
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
-      collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      lostMinorFindIdsRef.current = loadedLostMinorIds;
+      // Off the map: everything collected plus anything lost in a blackout.
+      collectedMinorFindIdsRef.current = new Set([...loadedMinorIds, ...loadedLostMinorIds]);
       shipSafeMinorFindIdsRef.current = [...loadedMinorIds];
       const loadedMinorCats = Array.isArray(saved.collectedMinorFindCategories) ? saved.collectedMinorFindCategories : [];
       setCollectedMinorFindCategories(loadedMinorCats);
@@ -1822,6 +1839,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     collectedMinorFindArrayRef.current = [];
     collectedMinorFindIdsRef.current = new Set();
     shipSafeMinorFindIdsRef.current = [];
+    lostMinorFindIdsRef.current = [];
     oxygenRef.current = createInitialOxygenState(0);
     lastOxygenHudKeyRef.current = '';
     setCollectedMinorFindCategories([]);
@@ -3194,10 +3212,23 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   }, []);
 
   const handleOxygenDepleted = useCallback(() => {
-    const safeMinor = [...shipSafeMinorFindIdsRef.current];
-    setCollectedMinorFindIds(safeMinor);
-    collectedMinorFindArrayRef.current = safeMinor;
-    collectedMinorFindIdsRef.current = new Set(safeMinor);
+    const loss = computeOxygenBlackoutLoss(
+      collectedMinorFindArrayRef.current,
+      shipSafeMinorFindIdsRef.current,
+      lostMinorFindIdsRef.current,
+    );
+    setCollectedMinorFindIds(loss.keptIds);
+    collectedMinorFindArrayRef.current = loss.keptIds;
+    lostMinorFindIdsRef.current = loss.lostIds;
+    // collectedMinorFindIdsRef (the off-the-map set) is left alone on purpose:
+    // lost finds must not reappear, or their RP and quest credit could be earned twice.
+
+    // NOVA was moved too: drop any dig or fetch it was in the middle of.
+    resetNovaBehaviour(novaBrainRef.current);
+    novaFetchCandidateRef.current = null;
+    novaTrotTargetRef.current = null;
+    lastNovaHudRef.current = '';
+    setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
 
     const ship = shipPosRef.current;
     const spawnX = ship.x - 16;

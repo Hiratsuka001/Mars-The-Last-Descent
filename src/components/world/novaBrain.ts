@@ -228,6 +228,24 @@ export function applyQuestBond(state: NovaBrainState): NovaTierUnlock[] {
   return grantBondPoints(state, GAME_CONSTANTS.NOVA.QUEST_BOND_GAIN);
 }
 
+/**
+ * Drops whatever NOVA was busy with (dig, fetch, reaction trot, sitting) and
+ * returns it to plain following. Bond, unlocked tiers and cooldowns are kept.
+ * Used when the player is moved suddenly, such as the oxygen blackout respawn.
+ */
+export function resetNovaBehaviour(state: NovaBrainState): void {
+  state.behaviour = 'follow';
+  state.digTarget = null;
+  state.digTimerS = 0;
+  state.digParticleAccumS = 0;
+  state.fetchTarget = null;
+  state.fetchDelivered = false;
+  state.justDeliveredFetch = false;
+  state.reactionTrot = null;
+  state.idleStandTimerS = 0;
+  state.isNervousAtNight = false;
+}
+
 export function triggerCollectionReaction(state: NovaBrainState, targetX: number, targetY: number): void {
   state.earPerkTimerS = GAME_CONSTANTS.NOVA.EAR_PERK_DURATION_S;
   if (state.justDeliveredFetch) {

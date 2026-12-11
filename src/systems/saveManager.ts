@@ -44,6 +44,8 @@ export interface WorldSaveData {
   upgrades?: PlayerUpgrades;
   bonusRpWreckIds?: string[];
   collectedMinorFindIds?: string[];
+  /** Minor finds lost in an oxygen blackout: off the map, not in the tally. */
+  lostMinorFindIds?: string[];
   collectedMinorFindCategories?: string[];
   minorFindProgress?: number;
   analysedSampleIds?: string[];
@@ -265,6 +267,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     upgrades: normalizePlayerUpgrades(upgradesRaw),
     bonusRpWreckIds: toStringArray(raw.bonusRpWreckIds),
     collectedMinorFindIds: toStringArray(raw.collectedMinorFindIds),
+    lostMinorFindIds: toStringArray(raw.lostMinorFindIds),
     collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
     analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),
