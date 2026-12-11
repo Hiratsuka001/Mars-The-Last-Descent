@@ -31,6 +31,8 @@ export type NovaEventType =
   | 'nova_fetch'
   | 'nova_bond_tier'
   | 'nova_hazard_warn'
+  | 'oxygen_low'
+  | 'oxygen_depleted'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -71,6 +73,7 @@ export interface MarsGameContext {
     stormResist?: number;
     headlamp?: number;
     coldResist?: number;
+    o2Tank?: number;
     drone?: number;
     droneRange?: number;
     droneBattery?: number;
@@ -100,6 +103,8 @@ export interface MarsGameContext {
   roverBatteryPct?: number;
   novaBond?: number;
   novaBehaviour?: string;
+  oxygenPct?: number;
+  relaxedMode?: boolean;
 }
 
 export interface MoonGameContext {
@@ -221,6 +226,10 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} NOVA bond tier unlocked${suffix}`;
     case 'nova_hazard_warn':
       return `- ${timePrefix} NOVA chirped hazard warning${suffix}`;
+    case 'oxygen_low':
+      return `- ${timePrefix} suit oxygen low (${suffix.trim() || 'return to ship or rover'})`;
+    case 'oxygen_depleted':
+      return `- ${timePrefix} suit oxygen depleted (NOVA dragged explorer back to ship)`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -321,7 +330,8 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `dust_storm: ${ctx.stormState || 'clear'}${ctx.stormState === 'active' ? (ctx.isSheltered ? ' (sheltered)' : ' (exposed)') : ''}`,
     `landmarks: ${ctx.discoveredLandmarkIds.length}/${Object.keys(LANDMARK_DEFINITIONS).length} discovered = ${landmarkNames.length > 0 ? landmarkNames.join(', ') : 'none'}; depth_sounder_used: ${ctx.canyonSounded}`,
     `research_points: ${ctx.researchPoints}`,
-    `upgrades: jetpack L${ctx.upgrades.jetpack}, scan L${ctx.upgrades.scan}, minimap L${ctx.upgrades.minimap}, stormResist L${ctx.upgrades.stormResist ?? 0}, headlamp L${ctx.upgrades.headlamp ?? 0}, coldResist L${ctx.upgrades.coldResist ?? 0}, drone L${ctx.upgrades.drone ?? 0}, droneRange L${ctx.upgrades.droneRange ?? 0}, droneBattery L${ctx.upgrades.droneBattery ?? 0}, rockAnalyser L${ctx.upgrades.rockAnalyser ?? 0}`,
+    `upgrades: jetpack L${ctx.upgrades.jetpack}, scan L${ctx.upgrades.scan}, minimap L${ctx.upgrades.minimap}, stormResist L${ctx.upgrades.stormResist ?? 0}, headlamp L${ctx.upgrades.headlamp ?? 0}, coldResist L${ctx.upgrades.coldResist ?? 0}, o2Tank L${ctx.upgrades.o2Tank ?? 0}, drone L${ctx.upgrades.drone ?? 0}, droneRange L${ctx.upgrades.droneRange ?? 0}, droneBattery L${ctx.upgrades.droneBattery ?? 0}, rockAnalyser L${ctx.upgrades.rockAnalyser ?? 0}`,
+    `suit_oxygen: ${ctx.relaxedMode ? 'relaxed mode (unlimited)' : `${ctx.oxygenPct ?? 100}% (O2 tank L${ctx.upgrades.o2Tank ?? 0})`}`,
     `jetpack_energy: ${Math.round(ctx.sprintEnergy)}/${GAME_CONSTANTS.SPRINT.MAX}`,
     `sonar: ${ctx.sonarCooldownS <= 0 ? 'ready' : `cooldown ${ctx.sonarCooldownS.toFixed(1)}s`}`,
     `morale_boost: ${ctx.moraleBoostS > 0 ? `active (${ctx.moraleBoostS.toFixed(1)}s left)` : 'inactive'}`,

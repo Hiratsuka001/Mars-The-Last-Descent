@@ -149,6 +149,7 @@ const OPTIONAL_UPGRADE_KEYS = [
   'stormResist',
   'headlamp',
   'coldResist',
+  'o2Tank',
   'drone',
   'droneRange',
   'droneBattery',
@@ -206,6 +207,8 @@ const MARS_CONTEXT_KEYS = [
   'roverBatteryPct',
   'novaBond',
   'novaBehaviour',
+  'oxygenPct',
+  'relaxedMode',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -282,7 +285,9 @@ export function validateGameContext(
       (raw.isDrivingRover !== undefined && typeof raw.isDrivingRover !== 'boolean') ||
       (raw.roverBatteryPct !== undefined && !isFiniteInRange(raw.roverBatteryPct, 0, 100)) ||
       (raw.novaBond !== undefined && !isFiniteInRange(raw.novaBond, 0, 100)) ||
-      (raw.novaBehaviour !== undefined && (typeof raw.novaBehaviour !== 'string' || !VALID_NOVA_BEHAVIOURS.has(raw.novaBehaviour)))
+      (raw.novaBehaviour !== undefined && (typeof raw.novaBehaviour !== 'string' || !VALID_NOVA_BEHAVIOURS.has(raw.novaBehaviour))) ||
+      (raw.oxygenPct !== undefined && !isFiniteInRange(raw.oxygenPct, 0, 100)) ||
+      (raw.relaxedMode !== undefined && typeof raw.relaxedMode !== 'boolean')
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -306,6 +311,7 @@ export function validateGameContext(
         ...(raw.upgrades.stormResist !== undefined ? { stormResist: Math.floor(raw.upgrades.stormResist as number) } : {}),
         ...(raw.upgrades.headlamp !== undefined ? { headlamp: Math.floor(raw.upgrades.headlamp as number) } : {}),
         ...(raw.upgrades.coldResist !== undefined ? { coldResist: Math.floor(raw.upgrades.coldResist as number) } : {}),
+        ...(raw.upgrades.o2Tank !== undefined ? { o2Tank: Math.floor(raw.upgrades.o2Tank as number) } : {}),
         ...(raw.upgrades.drone !== undefined ? { drone: Math.floor(raw.upgrades.drone as number) } : {}),
         ...(raw.upgrades.droneRange !== undefined ? { droneRange: Math.floor(raw.upgrades.droneRange as number) } : {}),
         ...(raw.upgrades.droneBattery !== undefined ? { droneBattery: Math.floor(raw.upgrades.droneBattery as number) } : {}),
@@ -338,6 +344,9 @@ export function validateGameContext(
       roverBatteryPct: raw.roverBatteryPct !== undefined ? Math.floor(raw.roverBatteryPct) : undefined,
       novaBond: raw.novaBond !== undefined ? Math.min(100, Math.max(0, Math.round(raw.novaBond))) : undefined,
       novaBehaviour: raw.novaBehaviour as MarsGameContext['novaBehaviour'],
+      oxygenPct:
+        raw.oxygenPct !== undefined ? Math.min(100, Math.max(0, Math.round(raw.oxygenPct))) : undefined,
+      relaxedMode: raw.relaxedMode,
     };
     return { ok: true, value: validMars };
   }

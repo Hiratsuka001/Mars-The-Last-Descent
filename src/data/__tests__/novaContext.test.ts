@@ -79,8 +79,20 @@ describe('Phase 1 & Phase 2 NOVA events and mystery signal state formatting', ()
       mysterySiteDiscovered: true,
       novaBond: 82,
       novaBehaviour: 'fetching_out',
+      oxygenPct: 45,
+      relaxedMode: false,
+      upgrades: { jetpack: 0, scan: 0, minimap: 0, o2Tank: 1 },
     });
     expect(decoded).toContain('mystery_signal: decoded (Ares-IV Precursor Beacon found)');
     expect(decoded).toContain('nova_partner: bond 82/100 (fetching_out)');
+    expect(decoded).toContain('suit_oxygen: 45% (O2 tank L1)');
+
+    clearNovaEvents();
+    pushNovaEvent({ atPlaySeconds: 90, type: 'oxygen_low', detail: '28% O2' });
+    pushNovaEvent({ atPlaySeconds: 120, type: 'oxygen_depleted' });
+    const o2Events = formatRecentEventsBlock(2);
+    expect(o2Events).toContain('suit oxygen low (28% O2)');
+    expect(o2Events).toContain('suit oxygen depleted');
+    clearNovaEvents();
   });
 });

@@ -521,9 +521,14 @@ Spend RP at the crashed ship (costs per level, optional):
 - Jetpack: ${GAME_CONSTANTS.UPGRADE_COST.jetpack[0]} / ${GAME_CONSTANTS.UPGRADE_COST.jetpack[1]} RP
 - Scan: ${GAME_CONSTANTS.UPGRADE_COST.scan[0]} / ${GAME_CONSTANTS.UPGRADE_COST.scan[1]} RP
 - Minimap: ${GAME_CONSTANTS.UPGRADE_COST.minimap[0]} / ${GAME_CONSTANTS.UPGRADE_COST.minimap[1]} RP
-- Suit lines (Storm Resist 5/10/18, UV Headlamp 5/10/17, Cold Resist 5/10/17 RP)
+- Suit lines (Storm Resist 5/10/18, UV Headlamp 5/10/17, Cold Resist 5/10/17, O2 Tank 4/9 RP for +35% capacity per level)
 - Scout Drone unlock (6 RP) + Range (5/11/18 RP) + Battery (5/11/18 RP)
 - Rock Analyser unlock (8 RP; enables spending RP in Codex to assay samples & minor finds)
+
+# Suit Oxygen (O2)
+- Tank starts at 100% (~${Math.round(GAME_CONSTANTS.OXYGEN.BASE_MAX / GAME_CONSTANTS.OXYGEN.BASE_DRAIN_PER_S)} s / 4 min normal walking). Sprint drains ${GAME_CONSTANTS.OXYGEN.SPRINT_MULT}x, exposed dust storms drain ${GAME_CONSTANTS.OXYGEN.STORM_MULT}x, night drains ${GAME_CONSTANTS.OXYGEN.NIGHT_MULT}x (stacking).
+- Ship shelter refills quickly (~${GAME_CONSTANTS.OXYGEN.SHIP_REFILL_TIME_S} s); riding the rover pauses drain and slowly refills (${GAME_CONSTANTS.OXYGEN.ROVER_REFILL_PER_S}/s); orbital supply drops add +${GAME_CONSTANTS.OXYGEN.SUPPLY_DROP_REFILL} O2; wreck shelters halt drain without refilling.
+- At 0%, NOVA retrieves the explorer to the ship (minor finds since the last ship visit are lost; samples, parts, quests, and RP stay). Relaxed Exploration in Settings disables O2 drain.
 
 # Mystery Signal & Audio Log Trail (FICTIONAL framing + REAL orbital radio)
 - Real NASA/ESA Mars orbiters relay UHF packets near 401.5 MHz via the Electra radio standard; NOVA tracks a faint fictional homing signal on that band across the Mars chapter.

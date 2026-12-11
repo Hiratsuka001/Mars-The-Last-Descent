@@ -417,6 +417,22 @@ describe('validateGameContext', () => {
         novaBehaviour: 'fetching_out',
       }).ok,
     ).toBe(true);
+    expect(validateGameContext({ ...validMarsContext(), oxygenPct: Number.NaN })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), oxygenPct: -1 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), oxygenPct: 105 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), relaxedMode: 'on' })).toMatchObject({ ok: false });
+    const o2Context = validateGameContext({
+      ...validMarsContext(),
+      oxygenPct: 63.6,
+      relaxedMode: false,
+      upgrades: { jetpack: 1, scan: 0, minimap: 0, o2Tank: 2 },
+    });
+    expect(o2Context.ok).toBe(true);
+    if (o2Context.ok && o2Context.value?.location === 'mars') {
+      expect(o2Context.value.oxygenPct).toBe(64);
+      expect(o2Context.value.relaxedMode).toBe(false);
+      expect(o2Context.value.upgrades.o2Tank).toBe(2);
+    }
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });
