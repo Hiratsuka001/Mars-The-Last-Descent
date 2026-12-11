@@ -158,6 +158,17 @@ const OPTIONAL_UPGRADE_KEYS = [
 const ALL_CONTEXT_UPGRADE_KEYS = ['jetpack', 'scan', 'minimap', ...OPTIONAL_UPGRADE_KEYS] as const;
 const VALID_STORM_STATES = new Set(['clear', 'warning', 'active']);
 const VALID_SIGNAL_DIRS = new Set(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']);
+const VALID_NOVA_BEHAVIOURS = new Set([
+  'follow',
+  'sitting',
+  'trotting_reaction',
+  'digging_trot',
+  'digging_action',
+  'digging_sit',
+  'hazard_alert',
+  'fetching_out',
+  'fetching_back',
+]);
 const MARS_CONTEXT_KEYS = [
   'location',
   'solNumber',
@@ -193,6 +204,8 @@ const MARS_CONTEXT_KEYS = [
   'roverUnlocked',
   'isDrivingRover',
   'roverBatteryPct',
+  'novaBond',
+  'novaBehaviour',
 ] as const;
 
 const MOON_CONTEXT_KEYS = [
@@ -267,7 +280,9 @@ export function validateGameContext(
       (raw.mysterySiteDiscovered !== undefined && typeof raw.mysterySiteDiscovered !== 'boolean') ||
       (raw.roverUnlocked !== undefined && typeof raw.roverUnlocked !== 'boolean') ||
       (raw.isDrivingRover !== undefined && typeof raw.isDrivingRover !== 'boolean') ||
-      (raw.roverBatteryPct !== undefined && !isFiniteInRange(raw.roverBatteryPct, 0, 100))
+      (raw.roverBatteryPct !== undefined && !isFiniteInRange(raw.roverBatteryPct, 0, 100)) ||
+      (raw.novaBond !== undefined && !isFiniteInRange(raw.novaBond, 0, 100)) ||
+      (raw.novaBehaviour !== undefined && (typeof raw.novaBehaviour !== 'string' || !VALID_NOVA_BEHAVIOURS.has(raw.novaBehaviour)))
     ) {
       return { ok: false, status: 400, error: 'Invalid Mars gameContext shape.' };
     }
@@ -321,6 +336,8 @@ export function validateGameContext(
       roverUnlocked: raw.roverUnlocked,
       isDrivingRover: raw.isDrivingRover,
       roverBatteryPct: raw.roverBatteryPct !== undefined ? Math.floor(raw.roverBatteryPct) : undefined,
+      novaBond: raw.novaBond !== undefined ? Math.min(100, Math.max(0, Math.round(raw.novaBond))) : undefined,
+      novaBehaviour: raw.novaBehaviour as MarsGameContext['novaBehaviour'],
     };
     return { ok: true, value: validMars };
   }

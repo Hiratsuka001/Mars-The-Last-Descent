@@ -28,6 +28,9 @@ export type NovaEventType =
   | 'final_site_found'
   | 'rover_boarded'
   | 'rover_depleted'
+  | 'nova_fetch'
+  | 'nova_bond_tier'
+  | 'nova_hazard_warn'
   | 'landmark_discovered'
   | 'depth_sounder'
   | 'sonar_ping'
@@ -95,6 +98,8 @@ export interface MarsGameContext {
   roverUnlocked?: boolean;
   isDrivingRover?: boolean;
   roverBatteryPct?: number;
+  novaBond?: number;
+  novaBehaviour?: string;
 }
 
 export interface MoonGameContext {
@@ -210,6 +215,12 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} boarded Mars LRV rover`;
     case 'rover_depleted':
       return `- ${timePrefix} Mars rover battery depleted (recharges parked in daylight)`;
+    case 'nova_fetch':
+      return `- ${timePrefix} NOVA fetched${suffix}`;
+    case 'nova_bond_tier':
+      return `- ${timePrefix} NOVA bond tier unlocked${suffix}`;
+    case 'nova_hazard_warn':
+      return `- ${timePrefix} NOVA chirped hazard warning${suffix}`;
     case 'landmark_discovered':
       return `- ${timePrefix} discovered landmark${suffix} (+${GAME_CONSTANTS.RP.LANDMARK} RP)`;
     case 'depth_sounder':
@@ -316,6 +327,7 @@ export function formatGameStateBlock(ctx: NovaGameContext): string {
     `morale_boost: ${ctx.moraleBoostS > 0 ? `active (${ctx.moraleBoostS.toFixed(1)}s left)` : 'inactive'}`,
     `ship_repaired: ${ctx.isShipRepaired}`,
     `mars_rover: ${ctx.roverUnlocked ? (ctx.isDrivingRover ? `driving (${ctx.roverBatteryPct ?? 100}% battery)` : `parked (${ctx.roverBatteryPct ?? 100}% battery)`) : 'locked (salvage Apollo LRV wreck)'}`,
+    `nova_partner: bond ${ctx.novaBond ?? 0}/100 (${ctx.novaBehaviour || 'follow'})`,
     `near_object: ${ctx.nearObjectName || 'none'}`,
   ].join('\n');
 }

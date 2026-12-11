@@ -77,7 +77,10 @@ describe('Phase 1 & Phase 2 NOVA events and mystery signal state formatting', ()
       ...baseMars,
       researchPoints: 11,
       mysterySiteDiscovered: true,
+      novaBond: 82,
+      novaBehaviour: 'fetching_out',
     });
     expect(decoded).toContain('mystery_signal: decoded (Ares-IV Precursor Beacon found)');
+    expect(decoded).toContain('nova_partner: bond 82/100 (fetching_out)');
   });
 });

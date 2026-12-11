@@ -406,6 +406,17 @@ describe('validateGameContext', () => {
     ).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), roverBatteryPct: 140 })).toMatchObject({ ok: false });
     expect(validateGameContext({ ...validMarsContext(), roverUnlocked: 'yes' })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), novaBond: -1 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), novaBond: 105 })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), novaBond: Number.NaN })).toMatchObject({ ok: false });
+    expect(validateGameContext({ ...validMarsContext(), novaBehaviour: 'hack_prompt' })).toMatchObject({ ok: false });
+    expect(
+      validateGameContext({
+        ...validMarsContext(),
+        novaBond: 82,
+        novaBehaviour: 'fetching_out',
+      }).ok,
+    ).toBe(true);
     expect(validateGameContext({ ...validMarsContext(), upgrades: { jetpack: 1, scan: 0, minimap: 0, laser: 9 } })).toMatchObject({
       ok: false,
     });
