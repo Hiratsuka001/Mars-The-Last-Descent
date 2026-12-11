@@ -107,6 +107,63 @@ async function runPass(browser, { name, width, height, isMobile }) {
     }
     console.log(`  [PASS] Active NOVA quests HUD visible (${activeQCount} active)`);
 
+    // 1b. Suit Oxygen (O2): walk away from ship -> confirm o2-meter drops -> return -> confirm refills
+    const o2Meter = page.locator('[data-testid="o2-meter"]');
+    await o2Meter.waitFor({ state: 'visible', timeout: 3000 });
+    const startO2 = Number(await o2Meter.getAttribute('data-o2'));
+    if (startO2 !== 100) {
+      throw new Error(`Expected initial o2-meter to start at 100%, got ${startO2}`);
+    }
+    if (isMobile) {
+      const joystick = page.locator('[data-testid="virtual-joystick"]');
+      const joyBox = await joystick.boundingBox();
+      if (!joyBox) throw new Error('Missing mobile virtual-joystick for O2 check');
+      const cx = joyBox.x + joyBox.width / 2;
+      const cy = joyBox.y + joyBox.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx, cy + 44, { steps: 4 });
+      await page.waitForTimeout(3200);
+      await page.mouse.up();
+    } else {
+      await page.keyboard.down('KeyS');
+      await page.waitForTimeout(3200);
+      await page.keyboard.up('KeyS');
+    }
+    await page.waitForTimeout(200);
+    const drainedO2 = Number(await o2Meter.getAttribute('data-o2'));
+    if (!(drainedO2 < 100)) {
+      throw new Error(`Expected o2-meter to decrease after walking away from ship, stayed at ${drainedO2}`);
+    }
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_00b_o2_draining.png`) });
+
+    if (isMobile) {
+      const joystick = page.locator('[data-testid="virtual-joystick"]');
+      const joyBox = await joystick.boundingBox();
+      if (joyBox) {
+        const cx = joyBox.x + joyBox.width / 2;
+        const cy = joyBox.y + joyBox.height / 2;
+        await page.mouse.move(cx, cy);
+        await page.mouse.down();
+        await page.mouse.move(cx, cy - 44, { steps: 4 });
+        await page.waitForFunction(() => window.__getOxygenState?.()?.isSheltered === true, null, { timeout: 5000 });
+        await page.mouse.up();
+      }
+    } else {
+      await page.keyboard.down('KeyW');
+      await page.waitForFunction(() => window.__getOxygenState?.()?.isSheltered === true, null, { timeout: 5000 });
+      await page.keyboard.up('KeyW');
+    }
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="o2-meter"]');
+        return el && Number(el.getAttribute('data-o2')) === 100;
+      },
+      null,
+      { timeout: 4000 },
+    );
+    console.log(`  [PASS] Suit O2 meter drained away from ship (100% -> ${drainedO2}%) & refilled back to 100% at ship`);
+
     const mfRes = await page.evaluate(() => window.__teleportToNearestMinorFind?.());
     if (!mfRes?.success) throw new Error('Failed to find minor find near spawn');
     await page.waitForTimeout(250);
@@ -510,6 +567,38 @@ async function runPass(browser, { name, width, height, isMobile }) {
       }
       console.log(`  [PASS] Mobile virtual joystick capture drag & release stop verified (${Math.round(Math.hypot(pMoved.x - pBefore.x, pMoved.y - pBefore.y))}px)`);
     }
+
+    // 13. Suit O2 soft-fail respawn (keeps parts/samples/RP) & Relaxed Exploration toggle
+    await page.evaluate(() => {
+      window.__teleportPlayer?.(18, 0);
+      window.__setOxygen?.(0.2);
+    });
+    const respawnOverlay = page.locator('[data-testid="oxygen-respawn-overlay"]');
+    await respawnOverlay.waitFor({ state: 'visible', timeout: 5000 });
+    await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_17_o2_respawn_fade.png`) });
+    await respawnOverlay.waitFor({ state: 'detached', timeout: 5000 });
+    const postRespawnO2 = await page.evaluate(() => window.__getOxygenState?.());
+    if (!postRespawnO2 || postRespawnO2.pct !== 100) {
+      throw new Error(`Expected full O2 after soft-fail respawn, got ${JSON.stringify(postRespawnO2)}`);
+    }
+
+    await page.locator('[title="Main Menu"]').click();
+    await page.locator('[data-testid="main-menu"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[aria-label="Open settings"]').click();
+    const relaxedBtn = page.locator('[data-testid="relaxed-mode-toggle"]');
+    await relaxedBtn.waitFor({ state: 'visible', timeout: 3000 });
+    await relaxedBtn.click();
+    if ((await relaxedBtn.textContent())?.trim() !== 'ENABLED') {
+      throw new Error('Expected Relaxed Exploration toggle to switch to ENABLED');
+    }
+    await page.keyboard.press('Escape');
+    await page.locator('[data-testid="continue-mission-btn"]').click();
+    await page.locator('[data-testid="world-canvas"]').waitFor({ state: 'visible', timeout: 8000 });
+    await page.waitForTimeout(300);
+    if ((await o2Meter.count()) !== 0) {
+      throw new Error('Expected o2-meter to be hidden when Relaxed Exploration is ENABLED');
+    }
+    console.log(`  [PASS] Suit O2 soft-fail respawn & Relaxed Exploration toggle verified`);
   } finally {
     await context.close();
   }

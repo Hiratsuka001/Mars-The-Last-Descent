@@ -180,6 +180,19 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   touchStateRef,
 }) => {
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
+  const [isSmUp, setIsSmUp] = React.useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 640px)').matches
+      : true,
+  );
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(min-width: 640px)');
+    const onChange = () => setIsSmUp(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
   const reduceMotion = isReduceMotionEnabled();
   const o2ToneClass = oxygenHud.isCritical
     ? `bg-rose-950/90 border-rose-400/80 text-rose-200 ${reduceMotion ? '' : 'animate-pulse'}`
@@ -245,7 +258,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               <span className="text-slate-500">/{totalSamplesCount}</span>
             </div>
 
-            {oxygenHud.visible && (
+            {oxygenHud.visible && isSmUp && (
               <div
                 data-testid="o2-meter"
                 role="progressbar"
@@ -328,7 +341,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <Gem className="w-3 h-3 text-amber-400" />
             <span>{collectedMinorFindsCount}</span>
           </div>
-          {oxygenHud.visible && (
+          {oxygenHud.visible && !isSmUp && (
             <div
               data-testid="o2-meter"
               role="progressbar"
