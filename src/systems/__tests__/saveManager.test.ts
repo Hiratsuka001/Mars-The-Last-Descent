@@ -95,6 +95,7 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(migrated.worldSave?.supplyDropsClaimed).toBe(0);
     expect(migrated.worldSave?.activeQuests).toEqual([]);
     expect(migrated.worldSave?.completedQuestIds).toEqual([]);
+    expect(migrated.worldSave?.novaBond).toBe(0);
     // Legacy worldSave without moonChapter marks moonChapter completed so existing Mars players aren't sent back
     expect(migrated.moonChapter?.completed).toBe(true);
     expect(hasSavedWorldRun()).toBe(true);
@@ -298,6 +299,31 @@ describe('saveManager migration and corrupt-save handling', () => {
       }),
     );
     expect(invalid?.worldSave?.rover).toBeUndefined();
+  });
+
+  it('persists and clamps novaBond in 0..100 while loading legacy saves with bond 0', () => {
+    const legacy = parseSavedProgressPayload(
+      JSON.stringify({ version: 3, currentChapter: 4, worldSave: { seed: 42 } }),
+    );
+    expect(legacy?.worldSave?.novaBond).toBe(0);
+
+    const clamped = parseSavedProgressPayload(
+      JSON.stringify({
+        version: 3,
+        currentChapter: 4,
+        worldSave: { seed: 42, novaBond: 145 },
+      }),
+    );
+    expect(clamped?.worldSave?.novaBond).toBe(100);
+
+    const valid = parseSavedProgressPayload(
+      JSON.stringify({
+        version: 3,
+        currentChapter: 4,
+        worldSave: { seed: 42, novaBond: 56 },
+      }),
+    );
+    expect(valid?.worldSave?.novaBond).toBe(56);
   });
 
   it('saves and resets all storage keys cleanly', () => {

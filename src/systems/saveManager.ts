@@ -54,6 +54,7 @@ export interface WorldSaveData {
   supplyDropsClaimed?: number;
   activeQuests?: ActiveQuestState[];
   completedQuestIds?: string[];
+  novaBond?: number;
   rover?: SavedRoverState;
 }
 
@@ -273,6 +274,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     supplyDropsClaimed: Math.max(0, Math.floor(toFiniteNumber(raw.supplyDropsClaimed, 0))),
     activeQuests: sanitizeActiveQuests(raw.activeQuests),
     completedQuestIds: toStringArray(raw.completedQuestIds),
+    novaBond: Math.max(0, Math.min(100, toFiniteNumber(raw.novaBond, 0))),
     ...(sanitizeRoverState(raw.rover) ? { rover: sanitizeRoverState(raw.rover) } : {}),
   };
 }

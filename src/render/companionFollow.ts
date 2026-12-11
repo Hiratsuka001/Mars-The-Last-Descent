@@ -18,7 +18,11 @@ export const NOVA_FOLLOW_MIN_SPEED = 22;
 /** Most the cat may exceed the player's speed by (px/s) when catching up. */
 export const NOVA_FOLLOW_MAX_EXTRA = 110;
 
-export function novaFollowSpeed(gapPx: number, playerSpeed: number): number {
-  const desired = playerSpeed + (gapPx - NOVA_FOLLOW_REST_GAP) * NOVA_FOLLOW_GAIN;
+export function novaFollowSpeed(
+  gapPx: number,
+  playerSpeed: number,
+  restGapPx: number = NOVA_FOLLOW_REST_GAP,
+): number {
+  const desired = playerSpeed + (gapPx - restGapPx) * NOVA_FOLLOW_GAIN;
   return Math.max(NOVA_FOLLOW_MIN_SPEED, Math.min(playerSpeed + NOVA_FOLLOW_MAX_EXTRA, desired));
 }

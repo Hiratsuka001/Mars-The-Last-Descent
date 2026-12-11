@@ -936,6 +936,32 @@ class SoundSystem {
     } catch {}
   }
 
+  public playNovaAlertChirp() {
+    if (this.isMuted || this.sfxVolume <= 0) return;
+    try {
+      this.initCtx();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const pulses = [
+        { start: 0, f0: 920, f1: 1480 },
+        { start: 0.13, f0: 1080, f1: 1680 },
+      ];
+      for (const p of pulses) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(p.f0, now + p.start);
+        osc.frequency.exponentialRampToValueAtTime(p.f1, now + p.start + 0.08);
+        gain.gain.setValueAtTime(0.09 * this.sfxVolume, now + p.start);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + p.start + 0.11);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + p.start);
+        osc.stop(now + p.start + 0.12);
+      }
+    } catch {}
+  }
+
   public playCollectSample() {
     if (this.isMuted || this.sfxVolume <= 0) return;
     try {
