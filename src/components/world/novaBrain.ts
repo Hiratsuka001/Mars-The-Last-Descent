@@ -64,6 +64,12 @@ export interface NovaBrainState {
   fetchCooldownS: number;
   fetchTarget: FetchCandidate | null;
   fetchDelivered: boolean;
+  /**
+   * Set on the frame NOVA hands a fetched item over. The collect path then calls
+   * triggerCollectionReaction for the item's original (far) spot; this flag makes
+   * that reaction an ear perk only, so NOVA doesn't run back out.
+   */
+  justDeliveredFetch: boolean;
   earPerkTimerS: number;
   earFlickTimerS: number;
   reactionTrot: { x: number; y: number; timerS: number } | null;
@@ -150,6 +156,7 @@ export function createInitialNovaBrainState(savedBond?: number): NovaBrainState 
     fetchCooldownS: 0,
     fetchTarget: null,
     fetchDelivered: false,
+    justDeliveredFetch: false,
     earPerkTimerS: 0,
     earFlickTimerS: 0,
     reactionTrot: null,
@@ -223,12 +230,24 @@ export function applyQuestBond(state: NovaBrainState): NovaTierUnlock[] {
 
 export function triggerCollectionReaction(state: NovaBrainState, targetX: number, targetY: number): void {
   state.earPerkTimerS = GAME_CONSTANTS.NOVA.EAR_PERK_DURATION_S;
-  if (
-    state.behaviour === 'fetching_out' ||
-    state.behaviour === 'fetching_back' ||
-    state.behaviour === 'digging_action'
-  ) {
+  if (state.justDeliveredFetch) {
+    // NOVA is already beside the player holding this item: perk ears, don't trot back out.
+    state.justDeliveredFetch = false;
     return;
+  }
+  if (state.behaviour === 'fetching_out' || state.behaviour === 'fetching_back') {
+    return;
+  }
+  if (
+    state.behaviour === 'digging_trot' ||
+    state.behaviour === 'digging_action' ||
+    state.behaviour === 'digging_sit'
+  ) {
+    // Collecting anything ends the current dig, and the normal wait before the
+    // next one still applies.
+    state.digTarget = null;
+    state.digTimerS = 0;
+    state.digCooldownS = GAME_CONSTANTS.NOVA.DIG_INTERVAL_S;
   }
   state.behaviour = 'trotting_reaction';
   state.reactionTrot = {
@@ -373,6 +392,9 @@ export function stepNovaBrain(
   let spawnDigParticles: { x: number; y: number } | null = null;
   let collectFetchTarget: FetchCandidate | null = null;
 
+  // The delivery reaction is consumed on the frame it happens; never let it linger.
+  state.justDeliveredFetch = false;
+
   state.petWindowElapsedS += dt;
   if (state.petWindowElapsedS >= 60) {
     state.petWindowElapsedS %= 60;
@@ -462,7 +484,10 @@ export function stepNovaBrain(
         snapshot.isDrivingRover ||
         !state.digTarget ||
         Math.hypot(snapshot.playerX - state.digTarget.x, snapshot.playerY - state.digTarget.y) >
-          GAME_CONSTANTS.NOVA.DIG_CANCEL_PLAYER_DIST_PX)
+          GAME_CONSTANTS.NOVA.DIG_CANCEL_PLAYER_DIST_PX ||
+        // Give up before the follow code's catch-up teleport (120 px) can move NOVA
+        // away from the dig spot while it still thinks it's digging.
+        distToPlayer > GAME_CONSTANTS.NOVA.DIG_CANCEL_NOVA_DIST_PX)
     ) {
       state.digTarget = null;
       state.digTimerS = 0;
@@ -491,6 +516,7 @@ export function stepNovaBrain(
       const dBack = Math.hypot(snapshot.playerX - snapshot.novaX, snapshot.playerY - snapshot.novaY);
       if (dBack <= 18 && !state.fetchDelivered) {
         state.fetchDelivered = true;
+        state.justDeliveredFetch = true;
         collectFetchTarget = { ...state.fetchTarget };
         state.fetchTarget = null;
         state.behaviour = 'follow';
@@ -566,7 +592,11 @@ export function stepNovaBrain(
           trotTo = { x: state.digTarget.x, y: state.digTarget.y, speed: 54, arriveDist: 10 };
         } else if (tier >= 1 && state.digCooldownS <= 0) {
           state.digCooldownS = GAME_CONSTANTS.NOVA.DIG_RETRY_S;
-        } else if (state.idleStandTimerS >= GAME_CONSTANTS.NOVA.IDLE_SIT_DELAY_S) {
+        } else if (
+          state.idleStandTimerS >= GAME_CONSTANTS.NOVA.IDLE_SIT_DELAY_S &&
+          distToPlayer <= GAME_CONSTANTS.NOVA.SIT_MAX_DIST_PX
+        ) {
+          // Only sit once NOVA is actually beside the player, or it would sit wherever it stopped.
           state.behaviour = 'sitting';
         } else {
           state.behaviour = 'follow';

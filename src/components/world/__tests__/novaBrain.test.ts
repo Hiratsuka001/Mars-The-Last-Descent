@@ -10,6 +10,7 @@ import {
   grantBondPoints,
   startNovaFetch,
   stepNovaBrain,
+  triggerCollectionReaction,
   type NovaBrainSnapshot,
 } from '../novaBrain';
 
@@ -259,5 +260,78 @@ describe('novaBrain companion behaviours and bond', () => {
     const moving = stepNovaBrain(state, baseSnapshot({ playerIsMoving: true, reduceMotion: true }), 0.1);
     expect(state.behaviour).toBe('follow');
     expect(moving.intents.earPerk).toBe(false);
+  });
+});
+
+describe('novaBrain regressions', () => {
+  it('does not trot back out to the item spot after delivering a fetch', () => {
+    const state = createInitialNovaBrainState(80);
+    const far = { kind: 'minorFind' as const, id: 'mf_far', x: 400, y: 200, label: 'Field Find' };
+    expect(startNovaFetch(state, far).started).toBe(true);
+    // NOVA reached the item, now running back
+    stepNovaBrain(state, baseSnapshot({ novaX: 400, novaY: 200 }), 0.1);
+    expect(state.behaviour).toBe('fetching_back');
+    // Delivery frame: NOVA beside the player
+    const delivered = stepNovaBrain(state, baseSnapshot({ novaX: 190, novaY: 200 }), 0.1);
+    expect(delivered.intents.collectFetchTarget?.id).toBe('mf_far');
+    // The normal collect path then fires the reaction for the item's original spot
+    triggerCollectionReaction(state, far.x, far.y);
+    expect(state.behaviour).toBe('follow');
+    expect(state.reactionTrot).toBeNull();
+    const next = stepNovaBrain(state, baseSnapshot({ novaX: 190, novaY: 200 }), 0.1);
+    expect(next.intents.trotTo).toBeNull();
+    // A later, ordinary pickup still gets the reaction trot
+    triggerCollectionReaction(state, 230, 200);
+    expect(state.behaviour).toBe('trotting_reaction');
+  });
+
+  it('applies the full dig interval when the player collects during a dig', () => {
+    for (const phase of ['digging_trot', 'digging_action', 'digging_sit'] as const) {
+      const state = createInitialNovaBrainState(25);
+      state.behaviour = phase;
+      state.digTarget = { id: 'mf_1', x: 240, y: 200 };
+      state.digCooldownS = 0;
+      triggerCollectionReaction(state, 240, 200);
+      expect(state.digTarget).toBeNull();
+      expect(state.digCooldownS).toBe(GAME_CONSTANTS.NOVA.DIG_INTERVAL_S);
+      // Another candidate nearby must not start a new dig straight away
+      stepNovaBrain(
+        state,
+        baseSnapshot({ novaX: 238, novaY: 200, digCandidate: { id: 'mf_2', x: 260, y: 200 } }),
+        0.1,
+      );
+      expect(state.behaviour).not.toBe('digging_trot');
+    }
+  });
+
+  it('cancels a dig before NOVA falls far enough behind to be teleported', () => {
+    const state = createInitialNovaBrainState(25);
+    state.behaviour = 'digging_sit';
+    state.digTarget = { id: 'mf_1', x: 0, y: 0 };
+    state.digTimerS = 3;
+    // Player 115 px from NOVA (beyond 110) but still within 10 tiles of the dig spot
+    stepNovaBrain(state, baseSnapshot({ playerX: 115, playerY: 0, novaX: 0, novaY: 0 }), 0.1);
+    expect(state.behaviour).toBe('follow');
+    expect(state.digTarget).toBeNull();
+    expect(GAME_CONSTANTS.NOVA.DIG_CANCEL_NOVA_DIST_PX).toBeLessThan(120);
+  });
+
+  it('only sits once it is beside the idle player', () => {
+    const far = createInitialNovaBrainState(0);
+    for (let i = 0; i < 70; i++) stepNovaBrain(far, baseSnapshot({ novaX: 150, novaY: 200 }), 0.1);
+    expect(far.behaviour).toBe('follow');
+
+    const near = createInitialNovaBrainState(0);
+    for (let i = 0; i < 70; i++) stepNovaBrain(near, baseSnapshot({ novaX: 185, novaY: 200 }), 0.1);
+    expect(near.behaviour).toBe('sitting');
+  });
+
+  it('starts a dig while sitting beside an idle player', () => {
+    const state = createInitialNovaBrainState(25);
+    state.behaviour = 'sitting';
+    state.idleStandTimerS = 10;
+    state.digCooldownS = 0;
+    stepNovaBrain(state, baseSnapshot({ digCandidate: { id: 'mf_1', x: 260, y: 200 } }), 0.1);
+    expect(state.behaviour).toBe('digging_trot');
   });
 });

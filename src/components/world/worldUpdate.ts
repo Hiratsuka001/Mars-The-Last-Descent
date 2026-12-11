@@ -754,7 +754,13 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const headlampLvlForNova = getUpgradeLevel(upgradesRef.current, 'headlamp');
 
   let digCandidate = null;
-  if (novaTier >= 1 && brain.digCooldownS <= 0 && brain.behaviour === 'follow' && !isDroneFlying && !roverState.isDriving) {
+  if (
+    novaTier >= 1 &&
+    brain.digCooldownS <= 0 &&
+    (brain.behaviour === 'follow' || brain.behaviour === 'sitting') &&
+    !isDroneFlying &&
+    !roverState.isDriving
+  ) {
     _scratchDigPool.length = 0;
     for (let cy = currentCy - 1; cy <= currentCy + 1; cy++) {
       for (let cx = currentCx - 1; cx <= currentCx + 1; cx++) {
@@ -962,7 +968,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         } else if (absY > absX * 1.3) {
           nova.facing = tdy >= 0 ? 'down' : 'up';
         }
-        nova.trail = [{ x: nova.x, y: nova.y, facing: nova.facing }];
+        // Empty, not NOVA's own position: when the trot ends, following falls back
+        // to the player instead of a target NOVA is already standing on.
+        nova.trail = [];
       } else {
         nova.isMoving = false;
         nova.walkFrame = 0;
