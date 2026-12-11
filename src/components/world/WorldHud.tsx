@@ -7,6 +7,7 @@ import {
   Flame,
   Gauge,
   Gem,
+  Heart,
   ListChecks,
   Microscope,
   Moon,
@@ -26,6 +27,7 @@ import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
 import { VirtualJoystick } from '../VirtualJoystick';
 import type { DroneHudState } from './drone';
+import type { NovaHudSnapshot } from './novaBrain';
 import type { RoverHudState } from './rover';
 import type { SignalStatusSnapshot } from './signal';
 import type { DustStormHudState, MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
@@ -78,6 +80,9 @@ export interface WorldHudProps {
   onTeleportToEquipment: (tileX: number, tileY: number) => void;
   sprintEnergy: number;
   sonarCooldown: number;
+  novaHud: NovaHudSnapshot;
+  novaBondToast: { tier: 25 | 50 | 80; label: string } | null;
+  onTriggerNovaFetch: () => void;
   droneHud: DroneHudState;
   onTriggerDroneToggle: () => void;
   roverHud: RoverHudState;
@@ -147,6 +152,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   onTeleportToEquipment,
   sprintEnergy,
   sonarCooldown,
+  novaHud,
+  novaBondToast,
+  onTriggerNovaFetch,
   droneHud,
   onTriggerDroneToggle,
   roverHud,
@@ -371,6 +379,24 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               NOVA QUEST COMPLETE · +{questToast.rewardRp} RP
             </div>
             <div className="text-xs sm:text-sm font-bold text-white">{questToast.title}</div>
+          </div>
+        </div>
+      )}
+
+      {/* NOVA Bond Tier Unlock Toast */}
+      {novaBondToast && !questToast && (
+        <div
+          data-testid="nova-bond-toast"
+          className="absolute top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-rose-400 text-slate-100 shadow-[0_0_35px_rgba(244,63,94,0.45)] flex items-center gap-3 pointer-events-none select-none"
+        >
+          <div className="p-2 rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-300 shrink-0">
+            <Heart className="w-4 h-4 text-rose-400 fill-rose-400" />
+          </div>
+          <div>
+            <div className="text-[10px] font-mono text-rose-300 uppercase tracking-widest font-bold">
+              NOVA BOND TIER {novaBondToast.tier} REACHED
+            </div>
+            <div className="text-xs sm:text-sm font-bold text-white">{novaBondToast.label}</div>
           </div>
         </div>
       )}
@@ -932,6 +958,52 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             </button>
           )}
 
+          {/* Desktop NOVA Companion Bond & Partner Ability Card */}
+          <div
+            data-testid="nova-bond-hud"
+            className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/90 backdrop-blur-md border border-rose-500/40 shadow-xl"
+            title="NOVA Bond grows from petting [P], exploring close together, and quests (Unlocks at 25, 50, 80)"
+          >
+            <Heart className="w-4 h-4 text-rose-400 fill-rose-400/75 shrink-0" />
+            <div className="text-left font-mono text-[10px] w-40">
+              <div className="flex items-center justify-between font-bold text-rose-200 uppercase tracking-wider">
+                <span>NOVA BOND</span>
+                <span>{novaHud.bond}/100</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-500 to-pink-300 transition-all duration-150"
+                  style={{ width: `${Math.max(0, Math.min(100, novaHud.bond))}%` }}
+                />
+              </div>
+              <div className="text-[9px] text-slate-400 mt-0.5 truncate">
+                {novaHud.fetchUnlocked
+                  ? novaHud.behaviour === 'fetching_out' || novaHud.behaviour === 'fetching_back'
+                    ? 'NOVA fetching specimen...'
+                    : novaHud.fetchCooldownS > 0
+                      ? `Fetch cooldown ${novaHud.fetchCooldownS}s`
+                      : novaHud.fetchAvailable
+                        ? `[F] Fetch: ${novaHud.fetchTargetLabel}`
+                        : 'Fetch ready (>8 tiles)'
+                  : novaHud.tier >= 2
+                    ? 'Alerts ON · Fetch at 80'
+                    : novaHud.tier >= 1
+                      ? 'Dig ON · Alerts at 50'
+                      : 'Next unlock: Dig at 25'}
+              </div>
+            </div>
+            {novaHud.fetchAvailable && (
+              <button
+                data-testid="fetch-action-prompt"
+                onClick={onTriggerNovaFetch}
+                className="ml-auto px-2 py-1 rounded bg-rose-500 hover:bg-rose-400 text-slate-950 text-[9px] font-mono font-bold cursor-pointer pointer-events-auto shrink-0"
+                title={`Send NOVA to fetch ${novaHud.fetchTargetLabel} [F]`}
+              >
+                [F] FETCH
+              </button>
+            )}
+          </div>
+
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 backdrop-blur-sm border border-slate-800/80 text-[10px] font-mono text-slate-400">
             <span className="text-cyan-400 font-bold">WASD:</span> Move
             <span className="text-slate-600 mx-1">·</span>
@@ -1165,6 +1237,30 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                   ? `EMPTY (${roverHud.batteryPct}%)`
                   : `[R] DRIVE LRV (${roverHud.batteryPct}%)`}
             </span>
+          </button>
+        )}
+
+      {/* Mobile Touch NOVA Fetch Button (Tier 80, only when eligible far sample/find visible) */}
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        novaHud.fetchAvailable && (
+          <button
+            data-testid="touch-fetch-btn"
+            onClick={onTriggerNovaFetch}
+            className={`sm:hidden fixed ${
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+                ? roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover)
+                  ? 'bottom-[260px]'
+                  : 'bottom-[212px]'
+                : roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover)
+                  ? 'bottom-[212px]'
+                  : 'bottom-[164px]'
+            } left-4 phone-landscape:left-1/2 phone-landscape:-translate-x-1/2 phone-landscape:bottom-[58px] z-30 px-3.5 py-2 rounded-2xl bg-rose-500 active:bg-rose-400 border border-rose-200 text-slate-950 font-bold font-mono text-xs shadow-[0_0_20px_rgba(244,63,94,0.55)] flex items-center gap-1.5 cursor-pointer pointer-events-auto`}
+          >
+            <Heart className="w-3.5 h-3.5 fill-slate-950" />
+            <span>[F] SEND NOVA</span>
           </button>
         )}
 

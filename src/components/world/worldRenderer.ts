@@ -703,10 +703,30 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         const spriteKey = nova.isMoving ? `nova_walk_${nova.facing}_${frameIdx}` : `nova_idle_${nova.facing}`;
         debugSpritesRef.current.novaSprite = spriteKey;
 
+        const reduceM = isReduceMotionEnabled();
+        const isSitting = nova.behaviour === 'sitting' || nova.behaviour === 'digging_sit';
+        const digBob =
+          nova.behaviour === 'digging_action' && !reduceM ? Math.round(Math.sin(time * 0.04)) : 0;
         const nx = snapX(nova.x);
-        const ny = snapY(nova.y);
-        drawEllipseShadow(c, nx, ny, 7, 3, 0.32);
+        const ny = snapY(nova.y) + (isSitting ? 1 : 0) + digBob;
+        drawEllipseShadow(c, nx, snapY(nova.y), 7, 3, 0.32);
         atlas.drawSprite(c, spriteKey, nx - 13, ny - 24, 26, 26);
+
+        if ((nova.earPerk || nova.earFlick) && !reduceM) {
+          const offset = nova.earFlick ? Math.round(Math.sin(time * 0.05)) : 0;
+          c.fillStyle = nova.earFlick ? '#f59e0b' : '#38bdf8';
+          c.fillRect(nx - 5 + offset, ny - 23, 2, 2);
+          c.fillRect(nx + 3 - offset, ny - 23, 2, 2);
+        }
+
+        if (nova.carryingItem) {
+          const carryOffX = nova.facing === 'left' ? -7 : nova.facing === 'right' ? 5 : -1;
+          const carryOffY = nova.facing === 'up' ? -15 : -8;
+          c.fillStyle = '#38bdf8';
+          c.fillRect(nx + carryOffX - 1, ny + carryOffY - 1, 4, 4);
+          c.fillStyle = '#fbbf24';
+          c.fillRect(nx + carryOffX, ny + carryOffY, 2, 2);
+        }
       },
     });
 

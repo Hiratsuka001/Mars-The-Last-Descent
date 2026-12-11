@@ -1,6 +1,7 @@
 import type { EquipmentDefinition } from '../../data/equipment';
 import { getHeadlampProfile } from '../../data/upgrades';
 import type { CardinalDirection } from '../../systems/useDirectionalInput';
+import type { NovaBehaviourMode } from './novaBrain';
 
 export interface WorldSceneConfig {
   seed: number | string;
@@ -169,6 +170,10 @@ export interface WorldNovaState {
   isMoving: boolean;
   walkFrame: number;
   trail: Array<{ x: number; y: number; facing: CardinalDirection }>;
+  behaviour?: NovaBehaviourMode;
+  earPerk?: boolean;
+  earFlick?: boolean;
+  carryingItem?: boolean;
 }
 
 export interface WorldShipPosition {

@@ -76,6 +76,7 @@ export interface WorldModalsProps {
   discoveredLandmarkIds: string[];
   recoveredLogIds: string[];
   researchPoints: number;
+  novaBond?: number;
   onAnalyseSample?: (sampleId: string) => void;
   onAnalyseMinorCategory?: (category: import('../../data/minorFinds').MinorFindCategory) => void;
   isShipTerminalOpen: boolean;
@@ -136,6 +137,7 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
   discoveredLandmarkIds,
   recoveredLogIds,
   researchPoints,
+  novaBond,
   onAnalyseSample,
   onAnalyseMinorCategory,
   isShipTerminalOpen,
@@ -305,6 +307,7 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
           discoveredLandmarkIds={discoveredLandmarkIds}
           recoveredLogIds={recoveredLogIds}
           researchPoints={researchPoints}
+          novaBond={novaBond}
           moonRelicIds={getSavedProgress().moonChapter?.relicIds || []}
           onClose={onCloseCodex}
           onAnalyseSample={onAnalyseSample}

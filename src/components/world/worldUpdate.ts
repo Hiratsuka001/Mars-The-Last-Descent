@@ -33,6 +33,16 @@ import {
   type RoverHudState,
 } from './rover';
 import {
+  findEligibleDigTarget,
+  findEligibleFetchTarget,
+  getNovaTier,
+  stepNovaBrain,
+  type FetchCandidate,
+  type NovaBrainState,
+  type NovaHudSnapshot,
+  type NovaTierUnlock,
+} from './novaBrain';
+import {
   isIlluminatedByBeam,
   type ActiveSupplyDrop,
   type DustStormHudState,
@@ -46,6 +56,18 @@ import {
   type WorldPlayerState,
   type WorldShipPosition,
 } from './worldTypes';
+
+const _scratchDigPool: MinorFindItem[] = [];
+const _scratchFetchPool: Array<{
+  kind: 'sample' | 'minorFind';
+  id: string;
+  x: number;
+  y: number;
+  label: string;
+  collected?: boolean;
+  nightOnly?: boolean;
+  isVisible?: boolean;
+}> = [];
 
 export interface WorldUpdateParams {
   dt: number;
@@ -72,6 +94,11 @@ export interface WorldUpdateParams {
   lastRoverHudRef: React.MutableRefObject<string>;
   setRoverHud: (v: RoverHudState) => void;
   roverSnowHintShownRef: React.MutableRefObject<boolean>;
+  novaBrainRef: React.MutableRefObject<NovaBrainState>;
+  novaFetchCandidateRef: React.MutableRefObject<FetchCandidate | null>;
+  lastNovaHudRef: React.MutableRefObject<string>;
+  setNovaHud: (v: NovaHudSnapshot) => void;
+  onNovaTierUnlock: (unlocks: NovaTierUnlock[]) => void;
   sprintEnergyRef: React.MutableRefObject<number>;
   isSprintingRef: React.MutableRefObject<boolean>;
   boostSoundCooldownRef: React.MutableRefObject<number>;
@@ -206,6 +233,11 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     lastRoverHudRef,
     setRoverHud,
     roverSnowHintShownRef,
+    novaBrainRef,
+    novaFetchCandidateRef,
+    lastNovaHudRef,
+    setNovaHud,
+    onNovaTierUnlock,
     sprintEnergyRef,
     isSprintingRef,
     boostSoundCooldownRef,
@@ -711,11 +743,193 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   world.cleanupDistantChunks(currentCx, currentCy, 4);
 
   // ==========================================
-  // 2. NOVA COMPANION FOLLOWING LOGIC
+  // 2. NOVA COMPANION AI BRAIN & FOLLOWING LOGIC
   // ==========================================
-  const distToPlayer = Math.hypot(player.x - nova.x, player.y - nova.y);
+  const isNightForNova =
+    solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
+    solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+  const reduceMotionForNova = isReduceMotionEnabled();
+  const brain = novaBrainRef.current;
+  const novaTier = getNovaTier(brain.bond);
+  const headlampLvlForNova = getUpgradeLevel(upgradesRef.current, 'headlamp');
 
-  if (player.isMoving) {
+  let digCandidate = null;
+  if (novaTier >= 1 && brain.digCooldownS <= 0 && brain.behaviour === 'follow' && !isDroneFlying && !roverState.isDriving) {
+    _scratchDigPool.length = 0;
+    for (let cy = currentCy - 1; cy <= currentCy + 1; cy++) {
+      for (let cx = currentCx - 1; cx <= currentCx + 1; cx++) {
+        const chunkList = world.getChunk(cx, cy).minorFinds;
+        for (let k = 0; k < chunkList.length; k++) {
+          _scratchDigPool.push(chunkList[k]);
+        }
+      }
+    }
+    digCandidate = findEligibleDigTarget(
+      player.x,
+      player.y,
+      _scratchDigPool,
+      collectedMinorFindIdsRef.current,
+      isNightForNova,
+      (fx, fy) => isIlluminatedByBeam(fx, fy, player, nova, headlampLvlForNova),
+    );
+  }
+
+  let fetchCandidate: FetchCandidate | null = null;
+  if (
+    novaTier >= 3 &&
+    brain.fetchCooldownS <= 0 &&
+    brain.behaviour !== 'fetching_out' &&
+    brain.behaviour !== 'fetching_back' &&
+    !isDroneFlying &&
+    !roverState.isDriving
+  ) {
+    _scratchFetchPool.length = 0;
+    const samples = samplesListRef.current;
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      if (collectedSamplesRef.current.includes(s.id)) continue;
+      if (Math.hypot(s.worldX - player.x, s.worldY - player.y) <= GAME_CONSTANTS.NOVA.FETCH_MAX_DIST_PX) {
+        _scratchFetchPool.push({
+          kind: 'sample',
+          id: s.id,
+          x: s.worldX,
+          y: s.worldY,
+          label: s.def.name,
+          isVisible: true,
+        });
+      }
+    }
+    for (let cy = currentCy - 1; cy <= currentCy + 1; cy++) {
+      for (let cx = currentCx - 1; cx <= currentCx + 1; cx++) {
+        const mfList = world.getChunk(cx, cy).minorFinds;
+        for (let i = 0; i < mfList.length; i++) {
+          const mf = mfList[i];
+          if (collectedMinorFindIdsRef.current.has(mf.id)) continue;
+          if (Math.hypot(mf.worldX - player.x, mf.worldY - player.y) <= GAME_CONSTANTS.NOVA.FETCH_MAX_DIST_PX) {
+            _scratchFetchPool.push({
+              kind: 'minorFind',
+              id: mf.id,
+              x: mf.worldX,
+              y: mf.worldY,
+              label: 'Field Find',
+              nightOnly: mf.nightOnly,
+              isVisible: !mf.nightOnly || isNightForNova,
+            });
+          }
+        }
+      }
+    }
+    fetchCandidate = findEligibleFetchTarget(player.x, player.y, _scratchFetchPool, isNightForNova);
+  }
+  novaFetchCandidateRef.current = fetchCandidate;
+
+  const dustDevilLm = landmarksListRef.current.find((lm) => lm.id === 'dust_devil');
+  const { intents: novaIntents } = stepNovaBrain(
+    brain,
+    {
+      playerX: player.x,
+      playerY: player.y,
+      playerIsMoving: isMoving,
+      novaX: nova.x,
+      novaY: nova.y,
+      shipX: ship.x,
+      shipY: ship.y,
+      isNight: isNightForNova,
+      isPaused,
+      isLaunching,
+      showEnding,
+      isDroneFlying,
+      isDrivingRover: roverState.isDriving,
+      reduceMotion: reduceMotionForNova,
+      stormPhase: stormPhaseRef.current,
+      stormTimerS: stormTimerRef.current,
+      dustDevilPos: dustDevilLm ? { x: dustDevilLm.worldX, y: dustDevilLm.worldY } : null,
+      digCandidate,
+      fetchCandidate,
+    },
+    dt,
+  );
+
+  nova.behaviour = brain.behaviour;
+  nova.earPerk = novaIntents.earPerk;
+  nova.earFlick = novaIntents.earFlick;
+  nova.carryingItem = novaIntents.carryingItem;
+
+  if (novaIntents.tierUnlocks.length > 0) {
+    onNovaTierUnlock(novaIntents.tierUnlocks);
+  }
+  if (novaIntents.playHazardChirp) {
+    sound.playNovaAlertChirp();
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'nova_hazard_warn',
+      detail: stormPhaseRef.current === 'warning' ? 'dust storm inbound' : 'dust devil nearby',
+    });
+  }
+  if (novaIntents.bubble && !novaDialogueRef.current) {
+    setNovaBubble({ text: novaIntents.bubble.text, mood: novaIntents.bubble.mood });
+    novaBubbleTimerRef.current = novaIntents.bubble.durationS;
+    generalBubbleCooldownRef.current = 10.0;
+  }
+  if (novaIntents.faceTarget) {
+    const fdx = novaIntents.faceTarget.x - nova.x;
+    const fdy = novaIntents.faceTarget.y - nova.y;
+    if (Math.abs(fdx) > Math.abs(fdy)) {
+      nova.facing = fdx >= 0 ? 'right' : 'left';
+    } else {
+      nova.facing = fdy >= 0 ? 'down' : 'up';
+    }
+  }
+  if (novaIntents.spawnDigParticles) {
+    const dxBase = novaIntents.spawnDigParticles.x;
+    const dyBase = novaIntents.spawnDigParticles.y;
+    for (let i = 0; i < 4; i++) {
+      particlesRef.current.push({
+        x: dxBase + (Math.random() - 0.5) * 10,
+        y: dyBase + (Math.random() - 0.5) * 4,
+        vx: (Math.random() - 0.5) * 28,
+        vy: -16 - Math.random() * 18,
+        alpha: 0.78,
+        size: 2.0,
+        color: 'rgba(180, 83, 9, 0.85)',
+        life: 0,
+        maxLife: 0.38,
+        shape: 'circle',
+      });
+    }
+  }
+  if (novaIntents.collectFetchTarget) {
+    const targetInfo = novaIntents.collectFetchTarget;
+    if (targetInfo.kind === 'sample') {
+      const sample = samplesListRef.current.find((s) => s.id === targetInfo.id);
+      if (sample && !collectedSamplesRef.current.includes(sample.id)) {
+        triggerSampleCollect(sample);
+        pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'nova_fetch', detail: sample.def.name });
+      }
+    } else {
+      const tx = Math.floor(targetInfo.x / 16);
+      const ty = Math.floor(targetInfo.y / 16);
+      const cx = Math.floor(tx / 32);
+      const cy = Math.floor(ty / 32);
+      const mf = world.getChunk(cx, cy).minorFinds.find((m) => m.id === targetInfo.id);
+      if (mf && !collectedMinorFindIdsRef.current.has(mf.id)) {
+        triggerMinorFindCollect(mf);
+        pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'nova_fetch', detail: targetInfo.label });
+      }
+    }
+  }
+
+  const nextNovaHud = novaIntents.hudSnapshot;
+  const novaHudKey = `${nextNovaHud.bond}|${nextNovaHud.tier}|${nextNovaHud.behaviour}|${nextNovaHud.fetchUnlocked}|${nextNovaHud.fetchAvailable}|${nextNovaHud.fetchCooldownS}|${nextNovaHud.fetchTargetLabel}|${nextNovaHud.isNervousAtNight}`;
+  if (novaHudKey !== lastNovaHudRef.current) {
+    lastNovaHudRef.current = novaHudKey;
+    setNovaHud(nextNovaHud);
+  }
+
+  const distToPlayer = Math.hypot(player.x - nova.x, player.y - nova.y);
+  const isFetchingNow = brain.behaviour === 'fetching_out' || brain.behaviour === 'fetching_back';
+
+  if (player.isMoving && !isFetchingNow) {
     const lastPoint = nova.trail[nova.trail.length - 1];
     if (!lastPoint || Math.hypot(player.x - lastPoint.x, player.y - lastPoint.y) >= 6) {
       nova.trail.push({ x: player.x, y: player.y, facing: player.facing });
@@ -725,16 +939,45 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     }
   }
 
-  const FOLLOW_START_DIST = 28;
-  const FOLLOW_STOP_DIST = 18;
+  const tightFollow = novaIntents.followRestGapPx < 20;
+  const FOLLOW_START_DIST = tightFollow ? 18 : 28;
+  const FOLLOW_STOP_DIST = tightFollow ? 12 : 18;
 
   if (!isPaused && !roverState.isDriving) {
-    if (distToPlayer > 120) {
+    if (novaIntents.trotTo) {
+      const trot = novaIntents.trotTo;
+      const tdx = trot.x - nova.x;
+      const tdy = trot.y - nova.y;
+      const tDist = Math.hypot(tdx, tdy);
+      if (tDist > trot.arriveDist * 0.4) {
+        nova.isMoving = true;
+        const step = Math.min(tDist, trot.speed * dt);
+        nova.x += (tdx / tDist) * step;
+        nova.y += (tdy / tDist) * step;
+        nova.walkFrame += (step / 78) * 6.5;
+        const absX = Math.abs(tdx);
+        const absY = Math.abs(tdy);
+        if (absX > absY * 1.3) {
+          nova.facing = tdx >= 0 ? 'right' : 'left';
+        } else if (absY > absX * 1.3) {
+          nova.facing = tdy >= 0 ? 'down' : 'up';
+        }
+        nova.trail = [{ x: nova.x, y: nova.y, facing: nova.facing }];
+      } else {
+        nova.isMoving = false;
+        nova.walkFrame = 0;
+      }
+    } else if (!isFetchingNow && distToPlayer > 120) {
       nova.x = player.x - 20;
       nova.y = player.y;
       nova.trail = [{ x: nova.x, y: nova.y, facing: player.facing }];
       nova.isMoving = false;
-    } else if (nova.isMoving ? distToPlayer > FOLLOW_STOP_DIST : distToPlayer > FOLLOW_START_DIST) {
+    } else if (
+      brain.behaviour !== 'sitting' &&
+      brain.behaviour !== 'digging_sit' &&
+      brain.behaviour !== 'digging_action' &&
+      (nova.isMoving ? distToPlayer > FOLLOW_STOP_DIST : distToPlayer > FOLLOW_START_DIST)
+    ) {
       nova.isMoving = true;
 
       while (nova.trail.length > 1 && Math.hypot(nova.trail[0].x - nova.x, nova.trail[0].y - nova.y) < 6) {
@@ -748,7 +991,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
 
       if (tDist > 0.5) {
         const playerSpeed = isMoving && !isPaused ? baseSpeed : 0;
-        const followSpeed = novaFollowSpeed(distToPlayer, playerSpeed);
+        const followSpeed = novaFollowSpeed(distToPlayer, playerSpeed, novaIntents.followRestGapPx);
         const step = Math.min(tDist, followSpeed * dt);
         nova.x += (tdx / tDist) * step;
         nova.y += (tdy / tDist) * step;
@@ -806,7 +1049,11 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         nova.trail = nova.trail.slice(-2);
       }
 
-      if (novaTrotTargetRef.current && novaTrotTargetRef.current.timer > 0) {
+      if (
+        brain.behaviour === 'follow' &&
+        novaTrotTargetRef.current &&
+        novaTrotTargetRef.current.timer > 0
+      ) {
         const trot = novaTrotTargetRef.current;
         trot.timer -= dt;
         const tdx = trot.x - nova.x;

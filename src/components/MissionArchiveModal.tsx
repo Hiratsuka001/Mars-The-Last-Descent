@@ -146,6 +146,7 @@ interface MissionArchiveModalProps {
   discoveredLandmarkIds?: string[];
   recoveredLogIds?: string[];
   researchPoints?: number;
+  novaBond?: number;
   moonRelicIds?: string[];
   onClose: () => void;
   onAnalyseSample?: (sampleId: string) => void;
@@ -167,6 +168,7 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
   discoveredLandmarkIds = [],
   recoveredLogIds = [],
   researchPoints = 0,
+  novaBond,
   moonRelicIds: propMoonRelicIds,
   onClose,
   onAnalyseSample,
@@ -250,7 +252,17 @@ export const MissionArchiveModal: React.FC<MissionArchiveModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+            {typeof novaBond === 'number' && (
+              <div
+                data-testid="codex-nova-bond"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs font-mono text-rose-200 font-bold"
+                title="NOVA Bond unlocks Sniff & Dig (25), Hazard Alerts (50), and Fetch (80)"
+              >
+                <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400/70" />
+                <span>NOVA {Math.round(novaBond)}/100</span>
+              </div>
+            )}
             <div
               data-testid="landmarks-codex-counter"
               className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-950/60 border border-indigo-500/40 text-xs font-mono text-indigo-300 font-bold"

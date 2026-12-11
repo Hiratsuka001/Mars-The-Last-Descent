@@ -66,6 +66,19 @@ import {
   type MarsRoverState,
   type RoverHudState,
 } from './world/rover';
+import {
+  applyPetBond,
+  applyQuestBond,
+  buildNovaHudSnapshot,
+  createInitialNovaBrainState,
+  setNovaBond,
+  startNovaFetch,
+  triggerCollectionReaction,
+  type FetchCandidate,
+  type NovaBrainState,
+  type NovaHudSnapshot,
+  type NovaTierUnlock,
+} from './world/novaBrain';
 import { WorldHud } from './world/WorldHud';
 import { WorldModals } from './world/WorldModals';
 import { GAME_CONSTANTS } from '../data/gameFacts';
@@ -280,6 +293,16 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [roverHud, setRoverHud] = useState<RoverHudState>(() =>
     buildRoverHudState(roverRef.current, 0, 0, false),
   );
+
+  // NOVA Partner AI Brain & Bond Level
+  const novaBrainRef = useRef<NovaBrainState>(createInitialNovaBrainState(0));
+  const novaFetchCandidateRef = useRef<FetchCandidate | null>(null);
+  const lastNovaHudRef = useRef<string>('');
+  const [novaHud, setNovaHud] = useState<NovaHudSnapshot>(() =>
+    buildNovaHudSnapshot(novaBrainRef.current, null),
+  );
+  const [novaBondToast, setNovaBondToast] = useState<{ tier: 25 | 50 | 80; label: string } | null>(null);
+  const novaBondToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // NOVA Sonar Ping & Compass Navigation State
   const [sonarCooldown, setSonarCooldown] = useState<number>(0);
@@ -681,6 +704,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         roverRef.current = { ...createInitialRoverState(), unlocked: true, x: spot.x, y: spot.y };
       }
       setRoverHud(buildRoverHudState(roverRef.current, playerRef.current.x, playerRef.current.y, false));
+      novaBrainRef.current = createInitialNovaBrainState(worldSave.novaBond);
+      lastNovaHudRef.current = '';
+      setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
     } else {
       let initialRp = 0;
       if (saved.moonChapter?.completed && !saved.moonChapter?.rpApplied) {
@@ -700,6 +726,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }
       setResearchPoints(initialRp);
       researchPointsRef.current = initialRp;
+      novaBrainRef.current = createInitialNovaBrainState(0);
+      lastNovaHudRef.current = '';
+      setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
 
       if (saved.moonChapter?.completed) {
         setNovaDialogue({
@@ -985,6 +1014,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
           )
         : signalHud;
       return { strengthPct: sig.strengthPct, locked: sig.locked, discovered: sig.discovered };
+    };
+    window.__getNovaBondState = () => buildNovaHudSnapshot(novaBrainRef.current, novaFetchCandidateRef.current);
+    window.__setNovaBond = (bond: number) => {
+      setNovaBond(novaBrainRef.current, bond);
+      lastNovaHudRef.current = '';
+      setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, novaFetchCandidateRef.current));
     };
     window.__getCollectedPartIds = () => collectedPartIdsRef.current;
     window.__getRecoveredLogIds = () => recoveredLogIdsRef.current;
@@ -1440,6 +1475,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getDroneState;
       delete window.__teleportToMysterySite;
       delete window.__getSignalState;
+      delete window.__getNovaBondState;
+      delete window.__setNovaBond;
       delete window.__getCollectedPartIds;
       delete window.__getRecoveredLogIds;
       delete window.__getBonusRpWreckIds;
@@ -1541,6 +1578,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         supplyDropsClaimed: supplyDropsClaimedRef.current,
         activeQuests: activeQuestsRef.current,
         completedQuestIds: completedQuestIdsRef.current,
+        novaBond: Math.round(novaBrainRef.current.bond * 10) / 10,
         soundedLandmarkIds: soundedLandmarksRef.current,
         recoveredLogIds: recoveredLogIdsRef.current,
         solTime: solTimeRef.current,
@@ -1686,6 +1724,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
           isDriving: Boolean(saved.rover.isDriving) && saved.rover.battery >= MARS_ROVER_CONSTANTS.MIN_BATTERY_TO_BOARD,
         };
       }
+      novaBrainRef.current = createInitialNovaBrainState(saved.novaBond);
+      lastNovaHudRef.current = '';
+      setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
       cameraRef.current.x = playerRef.current.x;
       cameraRef.current.y = playerRef.current.y;
 
@@ -1758,6 +1799,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     roverRef.current = createInitialRoverState();
     lastRoverHudRef.current = '';
     setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
+    novaBrainRef.current = createInitialNovaBrainState(0);
+    lastNovaHudRef.current = '';
+    setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
     setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: false });
     setRecoveredLogIds([]);
     recoveredLogIdsRef.current = [];
@@ -1781,6 +1825,27 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     clearNovaEvents();
     setSaveToast('Save Reset');
     setTimeout(() => setSaveToast(null), 2000);
+  }, []);
+
+  const handleNovaTierUnlock = useCallback((unlocks: NovaTierUnlock[]) => {
+    if (unlocks.length === 0) return;
+    const latest = unlocks[unlocks.length - 1];
+    sound.playSuccess();
+    for (const u of unlocks) {
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'nova_bond_tier',
+        detail: `Tier ${u.tier} (${u.label})`,
+      });
+    }
+    if (novaBondToastTimeoutRef.current) {
+      clearTimeout(novaBondToastTimeoutRef.current);
+    }
+    setNovaBondToast({ tier: latest.tier, label: latest.label });
+    novaBondToastTimeoutRef.current = setTimeout(() => setNovaBondToast(null), 4000);
+    setNovaBubble({ text: latest.bubbleText, mood: 'celebrate' });
+    novaBubbleTimerRef.current = 5.0;
+    generalBubbleCooldownRef.current = 12.0;
   }, []);
 
   // Process NOVA Side-Quest progress & auto-completion
@@ -1837,6 +1902,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       });
       novaBubbleTimerRef.current = 4.5;
       generalBubbleCooldownRef.current = 12.0;
+
+      const questUnlocks = applyQuestBond(novaBrainRef.current);
+      if (questUnlocks.length > 0) {
+        handleNovaTierUnlock(questUnlocks);
+      }
+      lastNovaHudRef.current = '';
+      setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, novaFetchCandidateRef.current));
     }
 
     if (didChange) {
@@ -2032,11 +2104,34 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       });
     }
 
-    setNovaBubble({
-      text: 'Purrrrr... *meow*! Morale Overdrive engaged (+15% Speed)!',
-      mood: 'happy',
-    });
-    novaBubbleTimerRef.current = 4.0;
+    const petRes = applyPetBond(novaBrainRef.current);
+    lastNovaHudRef.current = '';
+    setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, novaFetchCandidateRef.current));
+
+    if (petRes.tierUnlocks.length > 0) {
+      handleNovaTierUnlock(petRes.tierUnlocks);
+    } else {
+      setNovaBubble({
+        text: petRes.bubbleText,
+        mood: 'happy',
+      });
+      novaBubbleTimerRef.current = 4.0;
+    }
+  }, [handleNovaTierUnlock]);
+
+  // Send NOVA to Fetch a visible distant sample or minor find (Tier 80)
+  const triggerNovaFetch = useCallback(() => {
+    const candidate = novaFetchCandidateRef.current;
+    const res = startNovaFetch(novaBrainRef.current, candidate);
+    if (!res.started) return;
+    sound.playNovaChirp();
+    lastNovaHudRef.current = '';
+    setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
+    if (res.bubbleText) {
+      setNovaBubble({ text: res.bubbleText, mood: 'happy' });
+      novaBubbleTimerRef.current = 3.5;
+      generalBubbleCooldownRef.current = 8.0;
+    }
   }, []);
 
   // Collect Martian Field Science Sample
@@ -2080,7 +2175,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setSampleToast(null);
     }, 4500);
 
-    // Nova Reaction Bubble (C.2 - max 12 words)
+    // Nova Reaction Bubble (C.2 - max 12 words) & ear-perk reaction trot
+    triggerCollectionReaction(novaBrainRef.current, sample.worldX, sample.worldY);
     setNovaBubble({
       text: `${sample.def.name} secured! +${earnedPoints} RP recorded.`,
       mood: 'happy',
@@ -2165,6 +2261,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       novaBubbleTimerRef.current = 3.5;
       generalBubbleCooldownRef.current = 12.0;
     }
+    triggerCollectionReaction(novaBrainRef.current, mf.worldX, mf.worldY);
   }, [triggerAutoSave]);
 
   // Discover Story Spot micro-scene on approach
@@ -2407,6 +2504,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     roverRef.current = createInitialRoverState();
     lastRoverHudRef.current = '';
     setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
+    novaBrainRef.current = createInitialNovaBrainState(0);
+    lastNovaHudRef.current = '';
+    setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
     lastStormHudSecRef.current = GAME_CONSTANTS.DUST_STORM.ACTIVE_DURATION_S;
     setStormHud({
       phase: 'active',
@@ -2436,6 +2536,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     roverRef.current = createInitialRoverState();
     lastRoverHudRef.current = '';
     setRoverHud(buildRoverHudState(roverRef.current, 0, 0, false));
+    novaBrainRef.current = createInitialNovaBrainState(0);
+    lastNovaHudRef.current = '';
+    setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
     setStormHud({ phase: 'clear', timeLeftS: 0, isSheltered: isShelteredRef.current });
     setNovaBubble({
       text: 'Dust front clearing—visibility and radar telemetry nominal.',
@@ -2698,6 +2801,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setShowCodex,
     setShowCredits,
     triggerPetNova,
+    triggerNovaFetch,
     triggerSonarScan,
     triggerDroneToggle,
     triggerRoverToggle,
@@ -2987,6 +3091,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       roverUnlocked: roverRef.current.unlocked,
       isDrivingRover: roverRef.current.isDriving,
       roverBatteryPct: Math.round(roverRef.current.battery),
+      novaBond: Math.round(novaBrainRef.current.bond),
+      novaBehaviour: novaBrainRef.current.behaviour,
     };
   }, []);
 
@@ -3055,6 +3161,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         lastRoverHudRef,
         setRoverHud,
         roverSnowHintShownRef,
+        novaBrainRef,
+        novaFetchCandidateRef,
+        lastNovaHudRef,
+        setNovaHud,
+        onNovaTierUnlock: handleNovaTierUnlock,
         sprintEnergyRef,
         isSprintingRef,
         boostSoundCooldownRef,
@@ -3284,6 +3395,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         onTeleportToEquipment={teleportToEquipment}
         sprintEnergy={sprintEnergy}
         sonarCooldown={sonarCooldown}
+        novaHud={novaHud}
+        novaBondToast={novaBondToast}
+        onTriggerNovaFetch={triggerNovaFetch}
         droneHud={droneHud}
         onTriggerDroneToggle={triggerDroneToggle}
         roverHud={roverHud}
@@ -3354,6 +3468,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         discoveredLandmarkIds={discoveredLandmarkIds}
         recoveredLogIds={recoveredLogIds}
         researchPoints={researchPoints}
+        novaBond={novaHud.bond}
         onAnalyseSample={handleAnalyseSample}
         onAnalyseMinorCategory={handleAnalyseMinorCategory}
         isShipTerminalOpen={isShipTerminalOpen}
