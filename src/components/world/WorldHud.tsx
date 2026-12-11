@@ -180,18 +180,28 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   touchStateRef,
 }) => {
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
-  const [isSmUp, setIsSmUp] = React.useState<boolean>(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 640px)').matches
-      : true,
-  );
+  const [isSmUp, setIsSmUp] = React.useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    const wide = window.matchMedia('(min-width: 640px)').matches;
+    const shortTouch =
+      window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(max-height: 511px)').matches;
+    return wide && !shortTouch;
+  });
   React.useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mql = window.matchMedia('(min-width: 640px)');
-    const onChange = () => setIsSmUp(mql.matches);
+    const mqlWide = window.matchMedia('(min-width: 640px)');
+    const mqlCoarse = window.matchMedia('(pointer: coarse)');
+    const mqlShort = window.matchMedia('(max-height: 511px)');
+    const onChange = () => setIsSmUp(mqlWide.matches && !(mqlCoarse.matches && mqlShort.matches));
     onChange();
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
+    mqlWide.addEventListener('change', onChange);
+    mqlCoarse.addEventListener('change', onChange);
+    mqlShort.addEventListener('change', onChange);
+    return () => {
+      mqlWide.removeEventListener('change', onChange);
+      mqlCoarse.removeEventListener('change', onChange);
+      mqlShort.removeEventListener('change', onChange);
+    };
   }, []);
   const reduceMotion = isReduceMotionEnabled();
   const o2ToneClass = oxygenHud.isCritical
