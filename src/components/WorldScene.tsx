@@ -79,13 +79,20 @@ import {
   type NovaHudSnapshot,
   type NovaTierUnlock,
 } from './world/novaBrain';
+import {
+  createInitialOxygenState,
+  refillOxygen,
+  syncOxygenCapacity,
+  type OxygenHudState,
+  type OxygenState,
+} from './world/oxygen';
 import { WorldHud } from './world/WorldHud';
 import { WorldModals } from './world/WorldModals';
 import { GAME_CONSTANTS } from '../data/gameFacts';
 import { pushNovaEvent, clearNovaEvents, MarsGameContext } from '../data/novaContext';
 import { fetchMarsLiveTelemetry, getMarsTelemetrySync, MARS_SCIENTIFIC_CONSTANTS } from '../services/nasaService';
 import { FogOfWarSystem, MinimapRenderer, MINIMAP_VIEW_RADIUS, REVEAL_RADIUS_TILES } from '../render/minimap';
-import { saveWorldProgress, getSavedProgress, saveProgress, resetProgress, formatPlayTime, PlayerUpgrades, GameProgress, isReduceMotionEnabled, setReduceMotionEnabled } from '../systems/saveManager';
+import { saveWorldProgress, getSavedProgress, saveProgress, resetProgress, formatPlayTime, PlayerUpgrades, GameProgress, isReduceMotionEnabled, setReduceMotionEnabled, isRelaxedModeEnabled } from '../systems/saveManager';
 import {
   canPurchaseUpgrade,
   getNextUpgradeCost,
@@ -183,6 +190,24 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [collectedMinorFindCategories, setCollectedMinorFindCategories] = useState<string[]>([]);
   const collectedMinorFindCategoriesRef = useRef<string[]>([]);
   const minorFindProgressRef = useRef<number>(0);
+  const shipSafeMinorFindIdsRef = useRef<string[]>([]);
+
+  // Suit Oxygen (O2) & Relaxed Exploration Mode
+  const relaxedModeRef = useRef<boolean>(isRelaxedModeEnabled());
+  const oxygenRef = useRef<OxygenState>(createInitialOxygenState(0));
+  const lastOxygenHudKeyRef = useRef<string>('');
+  const [oxygenHud, setOxygenHud] = useState<OxygenHudState>(() => ({
+    visible: !isRelaxedModeEnabled(),
+    current: GAME_CONSTANTS.OXYGEN.BASE_MAX,
+    maxCapacity: GAME_CONSTANTS.OXYGEN.BASE_MAX,
+    pct: 100,
+    isLow: false,
+    isCritical: false,
+    isRefilling: false,
+    isSheltered: true,
+    isRespawning: false,
+    respawnAlpha: 0,
+  }));
 
   // Rock Analyser (Codex specimen & minor-find category deep science assays)
   const [analysedSampleIds, setAnalysedSampleIds] = useState<string[]>([]);
@@ -589,6 +614,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      shipSafeMinorFindIdsRef.current = [...loadedMinorIds];
       const loadedMinorCats = Array.isArray(worldSave.collectedMinorFindCategories) ? worldSave.collectedMinorFindCategories : [];
       setCollectedMinorFindCategories(loadedMinorCats);
       collectedMinorFindCategoriesRef.current = loadedMinorCats;
@@ -649,6 +675,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedUpgrades = normalizePlayerUpgrades(worldSave.upgrades);
       setUpgrades(loadedUpgrades);
       upgradesRef.current = loadedUpgrades;
+      oxygenRef.current = createInitialOxygenState(loadedUpgrades.o2Tank, worldSave.oxygenLevel);
+      lastOxygenHudKeyRef.current = '';
       if (typeof worldSave.solTime === 'number') {
         solTimeRef.current = worldSave.solTime;
       }
@@ -729,6 +757,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       novaBrainRef.current = createInitialNovaBrainState(0);
       lastNovaHudRef.current = '';
       setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
+      shipSafeMinorFindIdsRef.current = [];
+      oxygenRef.current = createInitialOxygenState(0);
+      lastOxygenHudKeyRef.current = '';
 
       if (saved.moonChapter?.completed) {
         setNovaDialogue({
@@ -1020,6 +1051,40 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setNovaBond(novaBrainRef.current, bond);
       lastNovaHudRef.current = '';
       setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, novaFetchCandidateRef.current));
+    };
+    window.__getOxygenState = () => {
+      const ox = oxygenRef.current;
+      const maxCap = ox.maxCapacity > 0 ? ox.maxCapacity : GAME_CONSTANTS.OXYGEN.BASE_MAX;
+      const ratio = Math.max(0, Math.min(1, ox.current / maxCap));
+      const pct = ox.isRespawning ? 0 : Math.round(ratio * 100);
+      return {
+        visible: !relaxedModeRef.current,
+        current: Math.round(ox.current * 10) / 10,
+        maxCapacity: ox.maxCapacity,
+        pct,
+        isLow: !ox.isRespawning && ratio <= GAME_CONSTANTS.OXYGEN.WARN_THRESHOLD_RATIO,
+        isCritical: !ox.isRespawning && ratio <= GAME_CONSTANTS.OXYGEN.CRITICAL_THRESHOLD_RATIO,
+        isRefilling: false,
+        isSheltered: isShelteredRef.current,
+        isRespawning: ox.isRespawning,
+        respawnAlpha: ox.isRespawning ? 1 : 0,
+      };
+    };
+    window.__setOxygen = (level = 'full') => {
+      const ox = oxygenRef.current;
+      if (level === 'full') {
+        ox.current = ox.maxCapacity;
+        ox.warnedLow = false;
+        ox.isRespawning = false;
+        ox.respawnTimerS = 0;
+        ox.alarmCooldownS = 0;
+      } else if (typeof level === 'number' && Number.isFinite(level)) {
+        const clamped = Math.max(0, Math.min(ox.maxCapacity, level));
+        ox.current = clamped;
+        ox.isRespawning = false;
+        ox.respawnTimerS = 0;
+      }
+      lastOxygenHudKeyRef.current = '';
     };
     window.__getCollectedPartIds = () => collectedPartIdsRef.current;
     window.__getRecoveredLogIds = () => recoveredLogIdsRef.current;
@@ -1477,6 +1542,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getSignalState;
       delete window.__getNovaBondState;
       delete window.__setNovaBond;
+      delete window.__getOxygenState;
+      delete window.__setOxygen;
       delete window.__getCollectedPartIds;
       delete window.__getRecoveredLogIds;
       delete window.__getBonusRpWreckIds;
@@ -1582,6 +1649,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         soundedLandmarkIds: soundedLandmarksRef.current,
         recoveredLogIds: recoveredLogIdsRef.current,
         solTime: solTimeRef.current,
+        oxygenLevel:
+          oxygenRef.current.isRespawning || oxygenRef.current.current <= 0
+            ? oxygenRef.current.maxCapacity
+            : Math.round(oxygenRef.current.current * 10) / 10,
         researchPoints: researchPointsRef.current,
         upgrades: upgradesRef.current,
         bonusRpWreckIds: bonusRpWreckIdsRef.current,
@@ -1658,6 +1729,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       collectedMinorFindIdsRef.current = new Set(loadedMinorIds);
+      shipSafeMinorFindIdsRef.current = [...loadedMinorIds];
       const loadedMinorCats = Array.isArray(saved.collectedMinorFindCategories) ? saved.collectedMinorFindCategories : [];
       setCollectedMinorFindCategories(loadedMinorCats);
       collectedMinorFindCategoriesRef.current = loadedMinorCats;
@@ -1698,6 +1770,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedUpgrades = normalizePlayerUpgrades(saved.upgrades);
       setUpgrades(loadedUpgrades);
       upgradesRef.current = loadedUpgrades;
+      oxygenRef.current = createInitialOxygenState(loadedUpgrades.o2Tank, saved.oxygenLevel);
+      lastOxygenHudKeyRef.current = '';
       if (typeof saved.solTime === 'number') {
         solTimeRef.current = saved.solTime;
       }
@@ -1747,6 +1821,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setCollectedMinorFindIds([]);
     collectedMinorFindArrayRef.current = [];
     collectedMinorFindIdsRef.current = new Set();
+    shipSafeMinorFindIdsRef.current = [];
+    oxygenRef.current = createInitialOxygenState(0);
+    lastOxygenHudKeyRef.current = '';
     setCollectedMinorFindCategories([]);
     collectedMinorFindCategoriesRef.current = [];
     setAnalysedSampleIds([]);
@@ -2430,6 +2507,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setSprintEnergy(GAME_CONSTANTS.SPRINT.MAX);
     sonarCooldownRef.current = 0;
     setSonarCooldown(0);
+    refillOxygen(oxygenRef.current, GAME_CONSTANTS.OXYGEN.SUPPLY_DROP_REFILL);
+    lastOxygenHudKeyRef.current = '';
 
     if (!isReduceMotionEnabled()) {
       for (let i = 0; i < 10; i++) {
@@ -2464,7 +2543,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     setTimeout(() => setPartToast(null), 3000);
 
     setNovaBubble({
-      text: `Supply drop secured! +${rpGain} RP and ${GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S}s Thruster/Sonar Overcharge!`,
+      text: relaxedModeRef.current
+        ? `Supply drop secured! +${rpGain} RP and ${GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S}s Thruster/Sonar Overcharge!`
+        : `Supply drop secured! +${rpGain} RP, +${GAME_CONSTANTS.OXYGEN.SUPPLY_DROP_REFILL} O₂ & ${GAME_CONSTANTS.SUPPLY_DROP.BOOST_DURATION_S}s Overcharge!`,
       mood: 'celebrate',
     });
     novaBubbleTimerRef.current = 4.5;
@@ -2622,6 +2703,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     researchPointsRef.current = nextPoints;
     setUpgrades(nextUpgrades);
     upgradesRef.current = nextUpgrades;
+    if (key === 'o2Tank') {
+      syncOxygenCapacity(oxygenRef.current, nextLvl, true);
+      lastOxygenHudKeyRef.current = '';
+    }
 
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
@@ -3050,6 +3135,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         stormResist: up.stormResist,
         headlamp: up.headlamp,
         coldResist: up.coldResist,
+        o2Tank: up.o2Tank,
         drone: up.drone,
         droneRange: up.droneRange,
         droneBattery: up.droneBattery,
@@ -3093,7 +3179,90 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       roverBatteryPct: Math.round(roverRef.current.battery),
       novaBond: Math.round(novaBrainRef.current.bond),
       novaBehaviour: novaBrainRef.current.behaviour,
+      oxygenPct:
+        oxygenRef.current.maxCapacity > 0
+          ? Math.round((oxygenRef.current.current / oxygenRef.current.maxCapacity) * 100)
+          : 100,
+      relaxedMode: relaxedModeRef.current,
     };
+  }, []);
+
+  const handleShipVisit = useCallback(() => {
+    if (shipSafeMinorFindIdsRef.current.length !== collectedMinorFindArrayRef.current.length) {
+      shipSafeMinorFindIdsRef.current = [...collectedMinorFindArrayRef.current];
+    }
+  }, []);
+
+  const handleOxygenDepleted = useCallback(() => {
+    const safeMinor = [...shipSafeMinorFindIdsRef.current];
+    setCollectedMinorFindIds(safeMinor);
+    collectedMinorFindArrayRef.current = safeMinor;
+    collectedMinorFindIdsRef.current = new Set(safeMinor);
+
+    const ship = shipPosRef.current;
+    const spawnX = ship.x - 16;
+    const spawnY = ship.y;
+
+    droneRef.current = createInitialDroneState(spawnX, spawnY);
+    lastDroneHudRef.current = '';
+    setDroneHud(buildDroneHudState(droneRef.current, upgradesRef.current, spawnX, spawnY));
+
+    if (roverRef.current.isDriving) {
+      roverRef.current.isDriving = false;
+      roverRef.current.speed = 0;
+    }
+    lastRoverHudRef.current = '';
+    setRoverHud(buildRoverHudState(roverRef.current, spawnX, spawnY, false));
+
+    setActiveMiniGame(null);
+    setIsShipTerminalOpen(false);
+    setShowCodex(false);
+    setIsMapOpen(false);
+    setIsNovaChatOpen(false);
+    setShowMysterySiteModal(false);
+    setShowTileDebug(false);
+
+    playerRef.current.x = spawnX;
+    playerRef.current.y = spawnY;
+    playerRef.current.isMoving = false;
+    playerRef.current.facing = 'down';
+    novaRef.current.x = ship.x - 32;
+    novaRef.current.y = spawnY;
+    novaRef.current.isMoving = false;
+    novaRef.current.trail = [{ x: ship.x - 32, y: spawnY, facing: 'down' }];
+    cameraRef.current.x = spawnX;
+    cameraRef.current.y = spawnY;
+    fogRef.current.revealArea(ship.tileX, ship.tileY, REVEAL_RADIUS_TILES);
+
+    sound.playNovaChirp();
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'oxygen_depleted',
+    });
+    setNovaBubble({
+      text: 'NOVA drags you back to the ship! Minor finds since your last ship visit were lost — samples, parts, quests and RP are safe.',
+      mood: 'warning',
+    });
+    novaBubbleTimerRef.current = 6.0;
+    generalBubbleCooldownRef.current = 12.0;
+    lastOxygenHudKeyRef.current = '';
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+
+  useEffect(() => {
+    const onSettingsChanged = () => {
+      const relaxed = isRelaxedModeEnabled();
+      relaxedModeRef.current = relaxed;
+      if (relaxed) {
+        oxygenRef.current.current = oxygenRef.current.maxCapacity;
+        oxygenRef.current.isRespawning = false;
+        oxygenRef.current.respawnTimerS = 0;
+        oxygenRef.current.warnedLow = false;
+      }
+      lastOxygenHudKeyRef.current = '';
+    };
+    window.addEventListener('mars-settings-changed', onSettingsChanged);
+    return () => window.removeEventListener('mars-settings-changed', onSettingsChanged);
   }, []);
 
   // Main 60 FPS Game Loop
@@ -3189,6 +3358,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isShelteredRef,
         lastStormHudSecRef,
         stormQuestTriggeredRef,
+        oxygenRef,
+        relaxedModeRef,
+        lastOxygenHudKeyRef,
+        setOxygenHud,
+        onOxygenDepleted: handleOxygenDepleted,
+        onShipVisit: handleShipVisit,
         wasNightRef,
         footprintsRef,
         particlesRef,
@@ -3398,6 +3573,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         novaHud={novaHud}
         novaBondToast={novaBondToast}
         onTriggerNovaFetch={triggerNovaFetch}
+        oxygenHud={oxygenHud}
         droneHud={droneHud}
         onTriggerDroneToggle={triggerDroneToggle}
         roverHud={roverHud}

@@ -43,6 +43,12 @@ import {
   type NovaTierUnlock,
 } from './novaBrain';
 import {
+  buildOxygenHudState,
+  stepOxygen,
+  type OxygenHudState,
+  type OxygenState,
+} from './oxygen';
+import {
   isIlluminatedByBeam,
   type ActiveSupplyDrop,
   type DustStormHudState,
@@ -122,6 +128,12 @@ export interface WorldUpdateParams {
   isShelteredRef: React.MutableRefObject<boolean>;
   lastStormHudSecRef: React.MutableRefObject<number>;
   stormQuestTriggeredRef: React.MutableRefObject<boolean>;
+  oxygenRef: React.MutableRefObject<OxygenState>;
+  relaxedModeRef: React.MutableRefObject<boolean>;
+  lastOxygenHudKeyRef: React.MutableRefObject<string>;
+  setOxygenHud: (v: OxygenHudState) => void;
+  onOxygenDepleted: () => void;
+  onShipVisit: () => void;
   wasNightRef: React.MutableRefObject<boolean>;
   footprintsRef: React.MutableRefObject<FootprintDecal[]>;
   particlesRef: React.MutableRefObject<WorldParticle[]>;
@@ -261,6 +273,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isShelteredRef,
     lastStormHudSecRef,
     stormQuestTriggeredRef,
+    oxygenRef,
+    relaxedModeRef,
+    lastOxygenHudKeyRef,
+    setOxygenHud,
+    onOxygenDepleted,
+    onShipVisit,
     wasNightRef,
     footprintsRef,
     particlesRef,
@@ -435,18 +453,24 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       : GAME_CONSTANTS.BIOME_SPEED[biomeType as keyof typeof GAME_CONSTANTS.BIOME_SPEED] ?? 1.0;
 
   // Dust storm lifecycle & shelter detection
-  let isSheltered = Math.hypot(player.x - ship.x, player.y - ship.y) <= GAME_CONSTANTS.DUST_STORM.SHIP_SHELTER_PX;
-  if (!isSheltered) {
+  const inShipShelter = Math.hypot(player.x - ship.x, player.y - ship.y) <= GAME_CONSTANTS.DUST_STORM.SHIP_SHELTER_PX;
+  let inWreckShelter = false;
+  if (!inShipShelter) {
     for (let i = 0; i < equipmentList.length; i++) {
       const eq = equipmentList[i];
       if (Math.hypot(player.x - eq.worldX, player.y - eq.worldY) <= GAME_CONSTANTS.DUST_STORM.WRECK_SHELTER_PX) {
-        isSheltered = true;
+        inWreckShelter = true;
         break;
       }
     }
   }
+  const isSheltered = inShipShelter || inWreckShelter;
   const prevSheltered = isShelteredRef.current;
   isShelteredRef.current = isSheltered;
+
+  if (inShipShelter && !oxygenRef.current.isRespawning && !isPaused && !isLaunching && !showEnding) {
+    onShipVisit();
+  }
 
   if (!isPaused && !isLaunching && !showEnding) {
     stormTimerRef.current = Math.max(0, stormTimerRef.current - dt);
@@ -604,9 +628,54 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     setRoverHud(nextRoverHud);
   }
 
+  // Suit Oxygen (O2) drain, shelters, rover/ship refills, alerts & soft-fail respawn
+  const oxState = oxygenRef.current;
+  const o2TankLvl = getUpgradeLevel(upgradesRef.current, 'o2Tank');
+  const oxStep = stepOxygen(oxState, {
+    dt,
+    isPaused,
+    isLaunching,
+    showEnding,
+    relaxedMode: relaxedModeRef.current,
+    o2TankLevel: o2TankLvl,
+    inShipShelter,
+    inWreckShelter,
+    isDrivingRover: Boolean(roverState.unlocked && roverState.isDriving),
+    isSprinting,
+    inActiveStormExposed: stormPhaseRef.current === 'active' && !isSheltered,
+    isNight: isNightNowForSprint,
+  });
+  if (oxStep.justTriggeredLowWarning) {
+    setNovaBubble({
+      text: 'Suit oxygen at 30%! Head back to the ship, a wreck shelter, or your rover soon.',
+      mood: 'warning',
+    });
+    novaBubbleTimerRef.current = 5.0;
+    generalBubbleCooldownRef.current = 12.0;
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'oxygen_low',
+      detail: `${oxStep.pct}% O2`,
+    });
+    sound.playLowOxygenChime();
+  }
+  if (oxStep.shouldPlayCriticalBeep) {
+    sound.playLowOxygenChime();
+  }
+  if (oxStep.justRespawned) {
+    onOxygenDepleted();
+  }
+  const nextOxygenHud = buildOxygenHudState(oxState, oxStep, relaxedModeRef.current, isSheltered);
+  const alphaStep = oxState.isRespawning ? Math.round(nextOxygenHud.respawnAlpha * 20) : 0;
+  const oxygenHudKey = `${nextOxygenHud.visible}|${nextOxygenHud.pct}|${nextOxygenHud.maxCapacity}|${nextOxygenHud.isLow}|${nextOxygenHud.isCritical}|${nextOxygenHud.isRefilling}|${nextOxygenHud.isSheltered}|${nextOxygenHud.isRespawning}|${alphaStep}`;
+  if (oxygenHudKey !== lastOxygenHudKeyRef.current) {
+    lastOxygenHudKeyRef.current = oxygenHudKey;
+    setOxygenHud(nextOxygenHud);
+  }
+
   const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult * stormSlowMult;
 
-  if (isMoving && !isPaused) {
+  if (isMoving && !isPaused && !oxState.isRespawning) {
     const scaled = scaleAnalogMovement(inputX, inputY);
     const vx = scaled.x * baseSpeed * dt;
     const vy = scaled.y * baseSpeed * dt;

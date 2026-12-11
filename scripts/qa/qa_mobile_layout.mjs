@@ -95,7 +95,7 @@ const SCENES = [
   {
     name: 'mars',
     save: MARS_SAVE,
-    mustBeOnScreen: ['virtual-joystick', 'touch-boost-btn', 'touch-sonar-btn', 'minimap-hud', 'codex-btn', 'parts-hud', 'nova-chat-trigger'],
+    mustBeOnScreen: ['virtual-joystick', 'touch-boost-btn', 'touch-sonar-btn', 'minimap-hud', 'codex-btn', 'parts-hud', 'o2-meter', 'nova-chat-trigger'],
     mustNotOverlap: [
       ['minimap-hud', 'touch-boost-btn'],
       ['minimap-hud', 'touch-sonar-btn'],
@@ -106,6 +106,9 @@ const SCENES = [
       ['nova-chat-trigger', 'touch-boost-btn'],
       ['quests-hud', 'virtual-joystick'],
       ['parts-hud', 'codex-btn'],
+      ['o2-meter', 'codex-btn'],
+      ['o2-meter', 'quests-hud'],
+      ['o2-meter', 'parts-hud'],
     ],
   },
   {

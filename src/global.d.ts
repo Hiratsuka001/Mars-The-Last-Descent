@@ -7,6 +7,7 @@ import type {
   WorldPlayerState,
 } from './components/world/worldTypes';
 import type { NovaHudSnapshot } from './components/world/novaBrain';
+import type { OxygenHudState } from './components/world/oxygen';
 
 export interface ChasmCollisionCheckResult {
   side: string;
@@ -71,6 +72,8 @@ declare global {
     __getSignalState?: () => { strengthPct: number; locked: boolean; discovered: boolean };
     __getNovaBondState?: () => NovaHudSnapshot;
     __setNovaBond?: (bond: number) => void;
+    __getOxygenState?: () => OxygenHudState;
+    __setOxygen?: (level?: number | 'full') => void;
     __teleportToRover?: () => { success: boolean; x?: number; y?: number; battery?: number };
     __getRoverState?: () => { unlocked: boolean; isDriving: boolean; x: number; y: number; battery: number; speed: number };
     __getCollectedPartIds?: () => string[];

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { sound } from '../systems/audio';
-import { resetProgress, isReduceMotionEnabled, setReduceMotionEnabled } from '../systems/saveManager';
+import { resetProgress, isReduceMotionEnabled, setReduceMotionEnabled, isRelaxedModeEnabled, setRelaxedModeEnabled } from '../systems/saveManager';
 import { useModalA11y } from '../systems/useModalA11y';
-import { X, Volume2, VolumeX, RotateCcw, Keyboard, Sliders, Eye } from 'lucide-react';
+import { X, Volume2, VolumeX, RotateCcw, Keyboard, Sliders, Eye, Wind } from 'lucide-react';
 
 interface SettingsModalProps {
   onClose: () => void;
@@ -14,6 +14,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
   const [musicVol, setMusicVol] = useState(sound.getMusicVolume());
   const [sfxVol, setSfxVol] = useState(sound.getSfxVolume());
   const [reduceMotion, setReduceMotion] = useState(isReduceMotionEnabled());
+  const [relaxedMode, setRelaxedMode] = useState(isRelaxedModeEnabled());
   const [confirmReset, setConfirmReset] = useState(false);
   const { dialogRef, titleId } = useModalA11y({ onClose });
 
@@ -38,6 +39,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
     const nextVal = !reduceMotion;
     setReduceMotion(nextVal);
     setReduceMotionEnabled(nextVal);
+    sound.playClick();
+  };
+
+  const handleToggleRelaxedMode = () => {
+    const nextVal = !relaxedMode;
+    setRelaxedMode(nextVal);
+    setRelaxedModeEnabled(nextVal);
     sound.playClick();
   };
 
@@ -190,6 +198,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onResetSa
               }`}
             >
               {reduceMotion ? 'ENABLED' : 'DISABLED'}
+            </button>
+          </div>
+
+          {/* Relaxed Exploration (no oxygen drain) */}
+          <div className="p-4 rounded-xl bg-slate-900/40 border border-slate-800 flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Wind className="w-4 h-4 text-emerald-400" />
+                <span className="text-sm font-semibold text-white">Relaxed Exploration (No Oxygen)</span>
+              </div>
+              <div className="text-slate-400 mt-0.5">
+                Hide suit O₂ meter and disable oxygen drain on Mars
+              </div>
+            </div>
+            <button
+              data-testid="relaxed-mode-toggle"
+              aria-pressed={relaxedMode}
+              onClick={handleToggleRelaxedMode}
+              className={`px-3 py-1.5 rounded-lg border font-mono font-bold text-xs transition-colors cursor-pointer shrink-0 ${
+                relaxedMode
+                  ? 'bg-emerald-950 border-emerald-500/60 text-emerald-300'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {relaxedMode ? 'ENABLED' : 'DISABLED'}
             </button>
           </div>
 

@@ -21,6 +21,7 @@ import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { QUEST_DEFINITIONS, type ActiveQuestState } from '../../data/quests';
 import { sound } from '../../systems/audio';
 import { isDebugMode } from '../../systems/debug';
+import { isReduceMotionEnabled } from '../../systems/saveManager';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
 import type { MinorFindItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
@@ -28,6 +29,7 @@ import { PartsHUD } from '../PartsHUD';
 import { VirtualJoystick } from '../VirtualJoystick';
 import type { DroneHudState } from './drone';
 import type { NovaHudSnapshot } from './novaBrain';
+import type { OxygenHudState } from './oxygen';
 import type { RoverHudState } from './rover';
 import type { SignalStatusSnapshot } from './signal';
 import type { DustStormHudState, MinorFindToastData, QuestToastData, SolTimeDisplay, StorySpotToastData, SupplyDropHudState, WorldDebugInfo, WorldNovaDialogue } from './worldTypes';
@@ -83,6 +85,7 @@ export interface WorldHudProps {
   novaHud: NovaHudSnapshot;
   novaBondToast: { tier: 25 | 50 | 80; label: string } | null;
   onTriggerNovaFetch: () => void;
+  oxygenHud: OxygenHudState;
   droneHud: DroneHudState;
   onTriggerDroneToggle: () => void;
   roverHud: RoverHudState;
@@ -155,6 +158,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   novaHud,
   novaBondToast,
   onTriggerNovaFetch,
+  oxygenHud,
   droneHud,
   onTriggerDroneToggle,
   roverHud,
@@ -176,6 +180,21 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   touchStateRef,
 }) => {
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
+  const reduceMotion = isReduceMotionEnabled();
+  const o2ToneClass = oxygenHud.isCritical
+    ? `bg-rose-950/90 border-rose-400/80 text-rose-200 ${reduceMotion ? '' : 'animate-pulse'}`
+    : oxygenHud.isLow
+      ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+      : oxygenHud.isRefilling
+        ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+        : 'bg-slate-900/80 border-cyan-500/40 text-cyan-200';
+  const o2BarClass = oxygenHud.isCritical
+    ? 'bg-rose-400'
+    : oxygenHud.isLow
+      ? 'bg-amber-400'
+      : oxygenHud.isRefilling
+        ? 'bg-emerald-400'
+        : 'bg-cyan-400';
 
   return (
     <>
@@ -225,6 +244,30 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               <span className="text-white font-bold">{collectedSampleIds.length}</span>
               <span className="text-slate-500">/{totalSamplesCount}</span>
             </div>
+
+            {oxygenHud.visible && (
+              <div
+                data-testid="o2-meter"
+                role="progressbar"
+                aria-label="Suit oxygen"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={oxygenHud.pct}
+                data-o2={String(oxygenHud.pct)}
+                data-o2-current={String(oxygenHud.current)}
+                title={`Suit Oxygen: ${oxygenHud.current}/${oxygenHud.maxCapacity} (${oxygenHud.pct}%)${oxygenHud.isRefilling ? ' · Refilling' : oxygenHud.isSheltered ? ' · Sheltered' : ''}`}
+                className={`hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] sm:text-xs font-mono whitespace-nowrap shrink-0 ${o2ToneClass}`}
+              >
+                <Wind className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-bold">O₂ {oxygenHud.pct}%</span>
+                <span className="hidden lg:block w-10 h-1.5 rounded-full bg-slate-950/90 overflow-hidden">
+                  <span
+                    className={`block h-full transition-all duration-150 ${o2BarClass}`}
+                    style={{ width: `${Math.max(0, Math.min(100, oxygenHud.pct))}%` }}
+                  />
+                </span>
+              </div>
+            )}
 
             <div
               data-testid="minor-finds-counter"
@@ -285,6 +328,22 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <Gem className="w-3 h-3 text-amber-400" />
             <span>{collectedMinorFindsCount}</span>
           </div>
+          {oxygenHud.visible && (
+            <div
+              data-testid="o2-meter"
+              role="progressbar"
+              aria-label="Suit oxygen"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={oxygenHud.pct}
+              data-o2={String(oxygenHud.pct)}
+              data-o2-current={String(oxygenHud.current)}
+              className={`flex items-center gap-1 px-2 py-1 rounded-xl border text-[10px] font-mono shrink-0 ${o2ToneClass}`}
+            >
+              <Wind className="w-3 h-3 shrink-0" />
+              <span className="font-bold">O₂ {oxygenHud.pct}%</span>
+            </div>
+          )}
           {solTimeDisplay.isNight && (
             <div className="px-1.5 py-1 rounded-xl bg-indigo-950/90 border border-indigo-400/50 text-[9px] font-mono text-indigo-200 font-bold shrink-0">
               NIGHT ×2
@@ -1316,6 +1375,22 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             </span>
           </button>
         )}
+
+      {/* Soft-fail Suit Oxygen Depletion Fade Overlay */}
+      {oxygenHud.isRespawning && (
+        <div
+          data-testid="oxygen-respawn-overlay"
+          className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center px-6 text-center pointer-events-auto"
+          style={{ opacity: oxygenHud.respawnAlpha }}
+        >
+          <div className="text-rose-400 font-mono font-bold text-xs sm:text-sm uppercase tracking-widest mb-2">
+            SUIT O₂ DEPLETED
+          </div>
+          <div className="text-slate-100 font-mono text-sm sm:text-base">
+            NOVA drags you back to the ship...
+          </div>
+        </div>
+      )}
     </>
   );
 };

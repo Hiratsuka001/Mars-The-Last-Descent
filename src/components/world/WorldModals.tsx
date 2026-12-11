@@ -36,7 +36,7 @@ import type { WorldActiveMiniGame, WorldDebugInfo, WorldNovaDialogue } from './w
 
 const TERMINAL_SECTIONS: Array<{ title: string; categories: UpgradeCategory[]; colsClass: string }> = [
   { title: 'Core Subsystems', categories: ['core'], colsClass: 'grid-cols-1 sm:grid-cols-3' },
-  { title: 'Suit & Night Optics', categories: ['suit'], colsClass: 'grid-cols-1 sm:grid-cols-3' },
+  { title: 'Suit & Night Optics', categories: ['suit'], colsClass: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4' },
   { title: 'Scout Drone & Codex Lab', categories: ['drone', 'science'], colsClass: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4' },
 ];
 
