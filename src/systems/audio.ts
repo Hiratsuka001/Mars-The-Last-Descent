@@ -1073,6 +1073,30 @@ class SoundSystem {
     } catch {}
   }
 
+  public playLowOxygenChime() {
+    if (this.isMuted || this.sfxVolume <= 0) return;
+    try {
+      this.initCtx();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const notes = [587.33, 440];
+      notes.forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'sine';
+        const t0 = now + idx * 0.13;
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.055 * this.sfxVolume, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+        osc.connect(gain);
+        gain.connect(this.ctx!.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.18);
+      });
+    } catch {}
+  }
+
   public playDiscovery() {
     if (this.isMuted || this.sfxVolume <= 0) return;
     try {

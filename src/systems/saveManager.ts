@@ -56,6 +56,7 @@ export interface WorldSaveData {
   completedQuestIds?: string[];
   novaBond?: number;
   rover?: SavedRoverState;
+  oxygenLevel?: number;
 }
 
 export interface MoonChapterData {
@@ -276,6 +277,9 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     completedQuestIds: toStringArray(raw.completedQuestIds),
     novaBond: Math.max(0, Math.min(100, toFiniteNumber(raw.novaBond, 0))),
     ...(sanitizeRoverState(raw.rover) ? { rover: sanitizeRoverState(raw.rover) } : {}),
+    ...(typeof raw.oxygenLevel === 'number' && Number.isFinite(raw.oxygenLevel) && raw.oxygenLevel > 0
+      ? { oxygenLevel: Math.round(Math.min(200, raw.oxygenLevel) * 10) / 10 }
+      : {}),
   };
 }
 
@@ -469,6 +473,30 @@ export const setReduceMotionEnabled = (enabled: boolean): void => {
     localStorage.setItem(REDUCE_MOTION_STORAGE_KEY, String(enabled));
   } catch (err) {
     console.warn('[SaveManager] Failed to save reduce-motion setting:', err);
+  }
+};
+
+/**
+ * Relaxed Exploration Mode: disables suit oxygen drain and hides O₂ meter.
+ */
+const RELAXED_MODE_STORAGE_KEY = 'mars_relaxed_mode';
+
+export const isRelaxedModeEnabled = (): boolean => {
+  try {
+    return localStorage.getItem(RELAXED_MODE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+
+export const setRelaxedModeEnabled = (enabled: boolean): void => {
+  try {
+    localStorage.setItem(RELAXED_MODE_STORAGE_KEY, String(enabled));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('mars-settings-changed'));
+    }
+  } catch (err) {
+    console.warn('[SaveManager] Failed to save relaxed-mode setting:', err);
   }
 };
 

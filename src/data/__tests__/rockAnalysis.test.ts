@@ -17,8 +17,8 @@ describe('rock analysis data & unlock rules', () => {
     expect(ALL_SAMPLE_ANALYSIS_IDS).toHaveLength(6);
     expect(ALL_MINOR_ANALYSIS_CATEGORIES).toHaveLength(8);
     expect(getTotalRockAnalysisCost()).toBe(60);
-    // Combined total sink across Ship Terminal (215) + Codex Rock Analyser (60) = 275 RP (~3x thorough earn)
-    expect(getTotalTerminalUpgradeCost() + getTotalRockAnalysisCost()).toBe(275);
+    // Combined total sink across Ship Terminal (228) + Codex Rock Analyser (60) = 288 RP (~3x thorough earn)
+    expect(getTotalTerminalUpgradeCost() + getTotalRockAnalysisCost()).toBe(288);
   });
 
   it('requires rockAnalyser upgrade, collected item, sufficient RP, and avoids re-analysing', () => {

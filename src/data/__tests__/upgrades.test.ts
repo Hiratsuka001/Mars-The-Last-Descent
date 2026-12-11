@@ -17,7 +17,8 @@ describe('upgrades data & pure logic', () => {
     expect(UPGRADE_SPECS_BY_KEY.jetpack.costs).toEqual(GAME_CONSTANTS.UPGRADE_COST.jetpack);
     expect(UPGRADE_SPECS_BY_KEY.scan.costs).toEqual(GAME_CONSTANTS.UPGRADE_COST.scan);
     expect(UPGRADE_SPECS_BY_KEY.minimap.costs).toEqual(GAME_CONSTANTS.UPGRADE_COST.minimap);
-    expect(getTotalTerminalUpgradeCost()).toBe(215);
+    expect(UPGRADE_SPECS_BY_KEY.o2Tank.costs).toEqual(GAME_CONSTANTS.UPGRADE_COST.o2Tank);
+    expect(getTotalTerminalUpgradeCost()).toBe(228);
   });
 
   it('normalizes legacy and out-of-range upgrade levels safely', () => {
@@ -36,6 +37,7 @@ describe('upgrades data & pure logic', () => {
       stormResist: 3,
       headlamp: 0,
       coldResist: 0,
+      o2Tank: 0,
       drone: 1,
       droneRange: 0,
       droneBattery: 0,
@@ -60,6 +62,6 @@ describe('upgrades data & pure logic', () => {
     expect(getHeadlampProfile(3).minDot).toBeLessThan(getHeadlampProfile(0).minDot);
     expect(getColdResistanceProfile(0).snowSpeedMult).toBe(GAME_CONSTANTS.BIOME_SPEED.snow);
     expect(getColdResistanceProfile(3).nightSprintDrainMult).toBeLessThan(1.0);
-    expect(UPGRADE_SPECS.length).toBe(10);
+    expect(UPGRADE_SPECS.length).toBe(11);
   });
 });

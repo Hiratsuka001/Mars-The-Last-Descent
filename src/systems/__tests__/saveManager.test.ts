@@ -78,6 +78,7 @@ describe('saveManager migration and corrupt-save handling', () => {
       stormResist: 0,
       headlamp: 0,
       coldResist: 0,
+      o2Tank: 0,
       drone: 0,
       droneRange: 0,
       droneBattery: 0,
@@ -238,6 +239,7 @@ describe('saveManager migration and corrupt-save handling', () => {
       stormResist: 3,
       headlamp: 2,
       coldResist: 0,
+      o2Tank: 0,
       drone: 1,
       droneRange: 3,
       droneBattery: 1,
@@ -324,6 +326,23 @@ describe('saveManager migration and corrupt-save handling', () => {
       }),
     );
     expect(valid?.worldSave?.novaBond).toBe(56);
+  });
+
+  it('persists positive oxygenLevel and omits 0 / missing values so old saves load full', () => {
+    const legacy = parseSavedProgressPayload(
+      JSON.stringify({ version: 3, currentChapter: 4, worldSave: { seed: 42 } }),
+    );
+    expect(legacy?.worldSave?.oxygenLevel).toBeUndefined();
+
+    const zeroO2 = parseSavedProgressPayload(
+      JSON.stringify({ version: 3, currentChapter: 4, worldSave: { seed: 42, oxygenLevel: 0 } }),
+    );
+    expect(zeroO2?.worldSave?.oxygenLevel).toBeUndefined();
+
+    const positiveO2 = parseSavedProgressPayload(
+      JSON.stringify({ version: 3, currentChapter: 4, worldSave: { seed: 42, oxygenLevel: 64.38 } }),
+    );
+    expect(positiveO2?.worldSave?.oxygenLevel).toBe(64.4);
   });
 
   it('saves and resets all storage keys cleanly', () => {

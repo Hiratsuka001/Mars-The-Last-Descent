@@ -7,6 +7,7 @@ export type UpgradeKey =
   | 'stormResist'
   | 'headlamp'
   | 'coldResist'
+  | 'o2Tank'
   | 'drone'
   | 'droneRange'
   | 'droneBattery'
@@ -21,6 +22,7 @@ export type PlayerUpgradesState = {
   stormResist?: number;
   headlamp?: number;
   coldResist?: number;
+  o2Tank?: number;
   drone?: number;
   droneRange?: number;
   droneBattery?: number;
@@ -46,6 +48,7 @@ export const ALL_UPGRADE_KEYS: readonly UpgradeKey[] = [
   'stormResist',
   'headlamp',
   'coldResist',
+  'o2Tank',
   'drone',
   'droneRange',
   'droneBattery',
@@ -138,6 +141,20 @@ export const UPGRADE_SPECS: readonly UpgradeSpec[] = [
       'Snow 94% · Night Drain -15% (Lv.1)',
       'Snow 100% · Night Drain -25% (Lv.2)',
       'Snow 105% · Night Drain -35% (Lv.3 Max)',
+    ],
+  },
+  {
+    key: 'o2Tank',
+    category: 'suit',
+    title: 'O₂ Tank Composite Reservoir',
+    shortLabel: 'O₂ Tank',
+    description: 'High-pressure carbon-wrapped suit tanks extend exploration time away from the ship.',
+    maxLevel: 2,
+    costs: GAME_CONSTANTS.UPGRADE_COST.o2Tank,
+    effects: [
+      'Capacity: 100 O₂ (Standard)',
+      'Capacity: 135 O₂ (+35% Lv.1)',
+      'Capacity: 170 O₂ (+70% Lv.2 Max)',
     ],
   },
   {
@@ -258,6 +275,7 @@ export function normalizePlayerUpgrades(raw: unknown): Required<PlayerUpgradesSt
     stormResist: parseUpgradeValue(obj.stormResist, UPGRADE_SPECS_BY_KEY.stormResist.maxLevel),
     headlamp: parseUpgradeValue(obj.headlamp, UPGRADE_SPECS_BY_KEY.headlamp.maxLevel),
     coldResist: parseUpgradeValue(obj.coldResist, UPGRADE_SPECS_BY_KEY.coldResist.maxLevel),
+    o2Tank: parseUpgradeValue(obj.o2Tank, UPGRADE_SPECS_BY_KEY.o2Tank.maxLevel),
     drone: parseUpgradeValue(obj.drone, UPGRADE_SPECS_BY_KEY.drone.maxLevel),
     droneRange: parseUpgradeValue(obj.droneRange, UPGRADE_SPECS_BY_KEY.droneRange.maxLevel),
     droneBattery: parseUpgradeValue(obj.droneBattery, UPGRADE_SPECS_BY_KEY.droneBattery.maxLevel),
