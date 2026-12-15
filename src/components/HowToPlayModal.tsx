@@ -132,7 +132,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
                 <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-mono">NEW</span>
               </div>
               <div className="text-slate-400 text-[11px] font-sans">
-                Press <span className="text-cyan-300 font-mono font-bold">[B]</span> twice far from the ship to set up a habitat pod for an RP deposit. Beside it you refill O₂, shelter from storms and keep your finds safe. Pack it up with <span className="text-cyan-300 font-mono font-bold">[B]</span> to get the RP back.
+                Press <span className="text-cyan-300 font-mono font-bold">[B]</span> twice far from the ship to set up a habitat pod for RP. Beside it you refill O₂, shelter from storms and keep your finds safe. Pack it up with <span className="text-cyan-300 font-mono font-bold">[B]</span> to move it (about half the RP comes back).
               </div>
             </div>
           </div>

@@ -2823,6 +2823,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       outposts: outpostsRef.current,
       researchPoints: researchPointsRef.current,
       busy:
+        isLaunching ||
+        showEnding ||
         droneRef.current.phase === 'flying' ||
         (roverRef.current.unlocked && roverRef.current.isDriving) ||
         oxygenRef.current.isRespawning,
@@ -2852,7 +2854,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setNovaBubble({
         text:
           action.kind === 'deploy'
-            ? `Set up a field outpost here for a ${action.cost} RP deposit (refunded if you pack it up)? Press [B] or OUTPOST again to confirm.`
+            ? `Set up a field outpost here for ${action.cost} RP (packing it up later returns about half)? Press [B] or OUTPOST again to confirm.`
             : `Pack up this outpost and get ${action.refund} RP back? Press [B] or PACK UP again to confirm.`,
         mood: 'curious',
       });
@@ -2873,7 +2875,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         detail: `(${outpostsRef.current.length} of ${GAME_CONSTANTS.OUTPOST.MAX}, -${action.cost} RP)`,
       });
       setNovaBubble({
-        text: 'Outpost is up! Stand beside it to refill O₂, wait out dust storms and bank your finds.',
+        text: relaxedModeRef.current
+          ? 'Outpost is up! Stand beside it to wait out dust storms and bank your finds.'
+          : 'Outpost is up! Stand beside it to refill O₂, wait out dust storms and bank your finds.',
         mood: 'happy',
       });
     } else {
@@ -2888,14 +2892,14 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         detail: `(+${action.refund} RP back)`,
       });
       setNovaBubble({
-        text: `Outpost packed away. ${action.refund} RP deposit returned; set it up somewhere new with [B].`,
+        text: `Outpost packed away and ${action.refund} RP recovered; set it up somewhere new with [B].`,
         mood: 'happy',
       });
     }
     novaBubbleTimerRef.current = 4.0;
     generalBubbleCooldownRef.current = 10.0;
     triggerAutoSave(true);
-  }, [triggerAutoSave]);
+  }, [triggerAutoSave, isLaunching, showEnding]);
   useEffect(() => {
     triggerOutpostActionRef.current = triggerOutpostAction;
   }, [triggerOutpostAction]);

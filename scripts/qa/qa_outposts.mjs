@@ -76,6 +76,34 @@ async function pressOutpost(page, isMobile) {
   await page.waitForTimeout(250);
 }
 
+/** The mobile OUTPOST button must sit fully on screen and clear of every other HUD control. */
+async function checkOutpostButtonLayout(page, label) {
+  const res = await page.evaluate(() => {
+    const btn = document.querySelector('[data-testid="touch-outpost-btn"]');
+    if (!btn) return { missing: true };
+    const r = btn.getBoundingClientRect();
+    const hits = [];
+    for (const el of document.querySelectorAll('[data-testid]')) {
+      if (el === btn || el.contains(btn) || btn.contains(el)) continue;
+      const id = el.getAttribute('data-testid') || '';
+      if (/nova-bubble|world-canvas|label/.test(id)) continue;
+      const o = el.getBoundingClientRect();
+      if (o.width === 0 || o.height === 0) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
+      if (r.left < o.right - 2 && o.left < r.right - 2 && r.top < o.bottom - 2 && o.top < r.bottom - 2) hits.push(id);
+    }
+    return { rect: { l: r.left, t: r.top, r: r.right, b: r.bottom }, vw: innerWidth, vh: innerHeight, hits };
+  });
+  if (res.missing) throw new Error(`${label}: outpost button missing`);
+  const { rect, vw, vh, hits } = res;
+  if (rect.l < 0 || rect.t < 0 || rect.r > vw + 0.5 || rect.b > vh + 0.5) {
+    throw new Error(`${label}: outpost button off screen ${JSON.stringify(rect)} in ${vw}x${vh}`);
+  }
+  if (hits.length) throw new Error(`${label}: outpost button overlaps ${hits.join(', ')}`);
+  console.log(`  [PASS] ${label}: outpost button on screen and clear of other controls`);
+}
+
 /** Walks a ring around the start until the HUD offers a deploy. */
 async function findDeploySpot(page, start, radiusTiles, startAngle) {
   for (let i = 0; i < 24; i++) {
@@ -116,20 +144,28 @@ async function runPass(browser, { name, width, height, isMobile }) {
     }
     console.log('  [PASS] Deploy refused next to the ship');
 
-    // Too little RP: no deploy offer at all, [B] explains
+    // Find a valid spot, then drop the RP: the offer disappears and [B] explains the deposit
+    await page.evaluate(() => window.__setResearchPoints?.(20));
+    const spot = await findDeploySpot(page, start, 28, 0);
     await page.evaluate(() => window.__setResearchPoints?.(1));
-    await page.evaluate(([x, y]) => window.__teleportPlayer?.(x, y), [Math.round(start.x / 16) + 30, Math.round(start.y / 16)]);
     await page.waitForTimeout(250);
+    if (isMobile && (await page.locator('[data-testid="touch-outpost-btn"]').isVisible())) {
+      throw new Error('Mobile outpost button shown without enough RP');
+    }
     await page.keyboard.press('KeyB');
     await page.waitForTimeout(250);
     const lowBubble = await bubble(page);
-    if (!/deposit|ground here|Another outpost/.test(lowBubble)) throw new Error(`Expected a refusal, got "${lowBubble}"`);
+    if (!lowBubble.includes('RP deposit')) throw new Error(`Expected the deposit refusal, got "${lowBubble}"`);
     if ((await outposts(page)).length !== 0 || (await rp(page)) !== 1) throw new Error('Low-RP deploy changed state');
     console.log('  [PASS] Deploy refused without enough RP');
 
     // Deploy: first press arms, second confirms
     await page.evaluate(() => window.__setResearchPoints?.(20));
-    const spot = await findDeploySpot(page, start, 28, 0);
+    await page.waitForTimeout(250);
+    if (isMobile) {
+      await checkOutpostButtonLayout(page, `${name} deploy offer`);
+      await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_0_offer.png`) });
+    }
     await pressOutpost(page, isMobile);
     if ((await outposts(page)).length !== 0) throw new Error('First press deployed without confirmation');
     if (!(await bubble(page)).includes('again to confirm')) throw new Error('No confirm prompt');
@@ -183,10 +219,20 @@ async function runPass(browser, { name, width, height, isMobile }) {
     await pressOutpost(page, isMobile);
     await pressOutpost(page, isMobile);
     const after = await outposts(page);
-    if (after.length !== 1 || after[0].id === first.id || (await rp(page)) !== 17) {
+    if (after.length !== 1 || after[0].id === first.id || (await rp(page)) !== 14) {
       throw new Error(`Pack-up failed: ${JSON.stringify(after)} rp=${await rp(page)}`);
     }
-    console.log('  [PASS] Packing up removes the outpost and refunds 5 RP');
+    console.log('  [PASS] Packing up removes the outpost and refunds 2 of the 5 RP');
+
+    // Arming then stepping away must not leave a stale "confirm" on the HUD
+    await page.evaluate(([x, y]) => window.__teleportPlayer?.(x, y), [first.tileX, first.tileY]);
+    await page.waitForTimeout(250);
+    await pressOutpost(page, isMobile);
+    await page.evaluate(([x, y]) => window.__teleportPlayer?.(x, y), [first.tileX + 1, first.tileY]);
+    await page.waitForTimeout(300);
+    const hud = await page.locator('[data-testid="outpost-hint-btn"]').getAttribute('class');
+    if (hud.includes('text-amber-300')) throw new Error('HUD still armed after the action changed');
+    console.log('  [PASS] Confirm is dropped when the action changes');
 
     if (errors.length) throw new Error(`Page errors: ${errors.join(' | ')}`);
   } finally {
@@ -201,6 +247,9 @@ async function run() {
   try {
     await runPass(browser, { name: 'desktop', width: 1366, height: 768, isMobile: false });
     await runPass(browser, { name: 'mobile', width: 390, height: 844, isMobile: true });
+    for (const [w, h] of [[360, 640], [844, 390], [740, 340]]) {
+      await runPass(browser, { name: `mobile_${w}x${h}`, width: w, height: h, isMobile: true });
+    }
     console.log('\nALL OUTPOST QA CHECKS PASSED!');
     console.log(`Screenshots saved to: ${OUTPUT_DIR}`);
   } finally {

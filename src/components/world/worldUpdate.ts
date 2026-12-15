@@ -51,6 +51,7 @@ import {
 import {
   findOutpostNear,
   isNearOutpostTile,
+  outpostActionKey,
   resolveOutpostAction,
   type Outpost,
   type OutpostConfirmState,
@@ -575,7 +576,11 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       Math.hypot(tx - outpostShipTileX, ty - outpostShipTileY) <= PLAY_RADIUS_TILES,
   });
   const outpostPending = outpostConfirmRef.current;
-  const outpostArmed = outpostPending !== null && playTimeRef.current <= outpostPending.expiresAtS;
+  // Armed only while the pending confirm is for this exact action (stepping away re-arms on the next press)
+  const outpostArmed =
+    outpostPending !== null &&
+    playTimeRef.current <= outpostPending.expiresAtS &&
+    outpostPending.key === outpostActionKey(outpostAction);
   if (outpostPending && !outpostArmed) outpostConfirmRef.current = null;
   const outpostHud: OutpostHudState =
     outpostAction.kind === 'deploy'

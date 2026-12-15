@@ -51,12 +51,19 @@ describe('outpost placement', () => {
     expect(resolve({ outposts: many })).toMatchObject({ kind: 'refused', reason: 'cap_reached' });
   });
 
-  it('packs up an outpost you stand beside and refunds the latest deposit', () => {
+  it('packs up an outpost you stand beside and refunds part of the latest deposit', () => {
     const op = makeOutpost(Math.floor(far / 16), 0);
     const a = resolve({ playerX: op.worldX + 10, playerY: op.worldY, outposts: [op], researchPoints: 0 });
-    expect(a).toEqual({ kind: 'pack_up', outpost: op, refund: cfg.COSTS[0] });
-    expect(getPackUpRefund(2)).toBe(cfg.COSTS[1]);
+    expect(a).toEqual({ kind: 'pack_up', outpost: op, refund: Math.floor(cfg.COSTS[0] * cfg.REFUND_RATIO) });
+    expect(getPackUpRefund(2)).toBe(Math.floor(cfg.COSTS[1] * cfg.REFUND_RATIO));
     expect(getPackUpRefund(0)).toBe(0);
+  });
+
+  it('never makes a deploy and pack-up cycle free', () => {
+    for (let n = 0; n < cfg.MAX; n++) {
+      const cost = getNextOutpostCost(n)!;
+      expect(getPackUpRefund(n + 1)).toBeLessThan(cost);
+    }
   });
 
   it('explains every refusal', () => {

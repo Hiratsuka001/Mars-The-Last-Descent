@@ -62,8 +62,10 @@ export const GAME_CONSTANTS = {
     RESPAWN_FADE_DURATION_S: 1.5,
   },
   OUTPOST: {
-    /** RP deposit for the 1st, 2nd and 3rd outpost; packing one up refunds it. */
+    /** RP deposit for the 1st, 2nd and 3rd outpost. */
     COSTS: [3, 5, 8] as const,
+    /** Share of the deposit returned on pack-up (rounded down), so moving one always costs something. */
+    REFUND_RATIO: 0.5,
     MAX: 3,
     MIN_SHIP_DIST_TILES: 20,
     MIN_OUTPOST_DIST_TILES: 18,

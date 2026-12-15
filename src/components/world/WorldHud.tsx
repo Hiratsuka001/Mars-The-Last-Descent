@@ -1444,12 +1444,12 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             onClick={onTriggerOutpostAction}
             style={
               {
-                // Sits above the other context buttons; in phone landscape the fetch button moves to the centre
+                // Portrait: above the other context buttons. Landscape: the bottom-centre slot, above the fetch button if shown
                 '--outpost-bottom': `${164 + 48 * (outpostStackBelow + (novaHud.fetchAvailable ? 1 : 0))}px`,
-                '--outpost-bottom-landscape': `${164 + 48 * outpostStackBelow}px`,
+                '--outpost-bottom-landscape': `${58 + (novaHud.fetchAvailable ? 48 : 0)}px`,
               } as React.CSSProperties
             }
-            className={`sm:hidden fixed bottom-[var(--outpost-bottom)] phone-landscape:bottom-[var(--outpost-bottom-landscape)] left-4 z-30 px-3.5 py-2 rounded-2xl border font-bold font-mono text-xs shadow-lg flex items-center gap-1.5 cursor-pointer pointer-events-auto ${
+            className={`sm:hidden fixed bottom-[var(--outpost-bottom)] phone-landscape:bottom-[var(--outpost-bottom-landscape)] left-4 phone-landscape:left-1/2 phone-landscape:-translate-x-1/2 z-30 px-3.5 py-2 rounded-2xl border font-bold font-mono text-xs shadow-lg flex items-center gap-1.5 cursor-pointer pointer-events-auto ${
               outpostHud.armed
                 ? 'bg-amber-400 active:bg-amber-300 border-amber-200 text-slate-950 animate-pulse'
                 : 'bg-slate-900/95 active:bg-slate-800 border-emerald-400/80 text-emerald-200'

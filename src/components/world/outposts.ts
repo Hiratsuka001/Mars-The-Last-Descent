@@ -2,7 +2,7 @@
  * Field outposts: small habitat pods the explorer sets up with an RP deposit.
  * Standing beside one refills suit O2 (slower than the ship), shelters from
  * dust storms, and banks collected finds like a ship visit. Packing one up
- * returns its deposit, so outposts can be moved.
+ * returns only part of its deposit, so moving outposts always costs RP.
  *
  * Pure rules with no React or DOM.
  */
@@ -46,11 +46,14 @@ export function getNextOutpostCost(deployedCount: number): number | null {
   return costs[Math.max(0, deployedCount)];
 }
 
-/** Packing up returns the deposit of the most recent slot, so moving one is free. */
+/**
+ * Packing up returns part of the most recent slot's deposit (that slot is what
+ * the next deploy costs again), so every relocation costs RP.
+ */
 export function getPackUpRefund(deployedCount: number): number {
   const costs = GAME_CONSTANTS.OUTPOST.COSTS;
   if (deployedCount <= 0) return 0;
-  return costs[Math.min(costs.length, deployedCount) - 1];
+  return Math.floor(costs[Math.min(costs.length, deployedCount) - 1] * GAME_CONSTANTS.OUTPOST.REFUND_RATIO);
 }
 
 /** The nearest outpost within `radiusPx` of (x, y). */
@@ -124,7 +127,7 @@ export function describeOutpostRefusal(reason: OutpostRefusal, cost: number | nu
     case 'cap_reached':
       return `We only have ${cfg.MAX} outpost kits. Pack one up ([B] beside it) to move it here.`;
     case 'not_enough_rp':
-      return `An outpost needs a ${cost} RP deposit (we have ${rp}). You get it back if you pack it up.`;
+      return `An outpost needs a ${cost} RP deposit (we have ${rp}). Packing it up later returns about half.`;
     case 'too_close_ship':
       return `Too close to the ship to be useful. Set outposts up at least ${cfg.MIN_SHIP_DIST_TILES} m out.`;
     case 'too_close_outpost':
@@ -161,7 +164,7 @@ export interface OutpostConfirmState {
   expiresAtS: number;
 }
 
-function actionKey(action: OutpostAction): string | null {
+export function outpostActionKey(action: OutpostAction): string | null {
   if (action.kind === 'deploy') return `deploy_${action.tileX}_${action.tileY}`;
   if (action.kind === 'pack_up') return `pack_${action.outpost.id}`;
   return null;
@@ -176,7 +179,7 @@ export function confirmOutpostAction(
   action: OutpostAction,
   nowS: number,
 ): { execute: boolean; pending: OutpostConfirmState | null } {
-  const key = actionKey(action);
+  const key = outpostActionKey(action);
   if (key === null) return { execute: false, pending: null };
   if (pending && pending.key === key && nowS <= pending.expiresAtS) {
     return { execute: true, pending: null };
