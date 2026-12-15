@@ -39,6 +39,8 @@ export interface WaypointsMinimapContext {
   photographedIds: ReadonlySet<string>;
   /** Start/finish gates of the rover courses (shown once explored). */
   trialStarts?: readonly { tileX: number; tileY: number }[];
+  /** Lava tube entrances (shown once explored). */
+  lavaTubes?: readonly { tileX: number; tileY: number }[];
   /** During a run: the gate to drive through next (always shown, pinned to the edge). */
   nextTrialGate?: { tileX: number; tileY: number } | null;
 }
@@ -1359,6 +1361,23 @@ export class MinimapRenderer {
       targetCtx.fillStyle = '#0f172a';
       targetCtx.fillRect(mx, my - q, q, q);
       targetCtx.fillRect(mx - q, my, q, q);
+    }
+    // Lava tube entrances: dark holes with a sky-blue ring once explored
+    for (const t of lm.lavaTubes ?? []) {
+      if (!fog.isExplored(t.tileX, t.tileY)) continue;
+      const dx = t.tileX - playerTileX;
+      const dy = t.tileY - playerTileY;
+      if (Math.abs(dx) > viewRadius || Math.abs(dy) > viewRadius) continue;
+      const mx = center + dx * scale;
+      const my = center + dy * scale;
+      const r = isOverlay ? 4 : 3;
+      targetCtx.fillStyle = '#0b0706';
+      targetCtx.beginPath();
+      targetCtx.arc(mx, my, r, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.strokeStyle = '#7dd3fc';
+      targetCtx.lineWidth = 1.25;
+      targetCtx.stroke();
     }
     // The next gate of a run in progress: a green ring, pinned to the edge
     if (lm.nextTrialGate) {

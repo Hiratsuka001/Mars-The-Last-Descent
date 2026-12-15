@@ -140,6 +140,19 @@ export const GAME_CONSTANTS = {
     OFFERS: 3,
     MAX_ACTIVE: 2,
   },
+  LAVA_TUBE: {
+    /** Cave entrances, one per entry at roughly this distance from the ship (tiles). */
+    DISTANCES_TILES: [34, 56, 80] as const,
+    SEARCH_RADIUS_TILES: 10,
+    MIN_SPACING_TILES: 18,
+    /** Keep finds, samples and other sites this far from an entrance (tiles). */
+    CLEARANCE_TILES: 3,
+    ENTER_RADIUS_PX: 22,
+    /** Inside: reach for the exit ladder, ice and the rare find (px). */
+    INTERACT_RADIUS_PX: 18,
+    ICE_RP: 1,
+    RARE_RP: 3,
+  },
   METEOR_SHOWER: {
     /** Seconds of unblocked play before the first shower may start (then it waits for night). */
     FIRST_DELAY_S: 300,

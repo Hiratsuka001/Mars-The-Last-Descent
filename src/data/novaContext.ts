@@ -28,6 +28,8 @@ export type NovaEventType =
   | 'vista_photographed'
   | 'trial_finished'
   | 'bounty_completed'
+  | 'lava_tube_entered'
+  | 'lava_tube_find'
   | 'story_spot_found'
   | 'supply_drop_reached'
   | 'quest_completed'
@@ -218,6 +220,10 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} repaired a weather station${suffix}`;
     case 'cairn_built':
       return `- ${timePrefix} stacked a waypoint cairn${suffix}`;
+    case 'lava_tube_entered':
+      return `- ${timePrefix} climbed down into a lava tube${suffix}`;
+    case 'lava_tube_find':
+      return `- ${timePrefix} collected something inside a lava tube${suffix}`;
     case 'trial_finished':
       return `- ${timePrefix} finished a rover time trial${suffix}`;
     case 'bounty_completed':

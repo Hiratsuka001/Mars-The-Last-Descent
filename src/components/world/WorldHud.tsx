@@ -26,6 +26,7 @@ import type { CardinalDirection, TouchDirectionalState } from '../../systems/use
 import type { MinorFindItem, O2CacheItem } from '../../world/chunk';
 import type { CairnHudState, OutpostHudState, TrialHudState, VistaHudState, WeatherHudState } from './worldUpdate';
 import type { BountyDef } from './bounties';
+import type { TubeHudState } from './lavaTubes';
 import { formatTrialTime } from './timeTrials';
 import { GAME_CONSTANTS } from '../../data/gameFacts';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
@@ -117,6 +118,7 @@ export interface WorldHudProps {
   photoFlashKey: number;
   trialHud: TrialHudState;
   activeBounties: { def: BountyDef; progress: number }[];
+  tubeHud: TubeHudState;
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
   onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
@@ -201,6 +203,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   photoFlashKey,
   trialHud,
   activeBounties,
+  tubeHud,
   canProbeCanyon,
   onTouchInteract,
   onTouchStick,
@@ -208,7 +211,33 @@ export const WorldHud: React.FC<WorldHudProps> = ({
 }) => {
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
   // Something [E] would act on right now (drives the interact prompt and the button stack)
-  const hasInteract = Boolean(nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station || vistaHud.vista);
+  // Lava tubes: inside, only the tube's own target counts (surface states are frozen at the entrance)
+  const insideTube = tubeHud.mode === 'inside';
+  const tubeTubeName = tubeHud.tubeName.toUpperCase();
+  // Inside, the tube's target leads both prompt chains; at a rim the entrance comes last, matching the [E] order
+  const tubePrompt = insideTube
+    ? tubeHud.target === 'exit'
+      ? 'CLIMB THE LADDER TO THE SURFACE'
+      : tubeHud.target === 'ice'
+        ? `CHIP AN ICE SAMPLE (+${GAME_CONSTANTS.LAVA_TUBE.ICE_RP} RP)`
+        : tubeHud.target === 'rare'
+          ? `COLLECT THE RARE FIND (+${GAME_CONSTANTS.LAVA_TUBE.RARE_RP} RP)`
+          : null
+    : null;
+  const tubeTouchPrompt = insideTube
+    ? tubeHud.target === 'exit'
+      ? '[E] CLIMB OUT'
+      : tubeHud.target === 'ice'
+        ? '[E] ICE SAMPLE'
+        : tubeHud.target === 'rare'
+          ? '[E] COLLECT'
+          : null
+    : null;
+  const tubeEntrancePrompt = tubeHud.mode === 'entrance' ? `CLIMB DOWN INTO ${tubeTubeName}` : 'INTERACT';
+  const tubeEntranceTouchPrompt = tubeHud.mode === 'entrance' ? '[E] CLIMB DOWN' : '[E] INTERACT';
+  const hasInteract = insideTube
+    ? tubeHud.target !== null
+    : Boolean(nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station || vistaHud.vista || tubeHud.mode === 'entrance');
   // Landscape phones: the rover button joins the bottom-centre row (the left column has no room above [E])
   const showRoverInRow = roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover);
   // Context buttons already stacked above the joystick, below the outpost/cairn row
@@ -603,6 +632,17 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                   {stormHud.timeLeftS}s
                 </span>
               )}
+            </div>
+          )}
+          {insideTube && (
+            <div
+              data-testid="tube-hud"
+              className="pointer-events-none max-w-[150px] sm:max-w-none phone-landscape:max-w-none px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border font-mono text-[10px] sm:text-[11px] leading-tight shadow-lg flex items-center gap-1.5 sm:gap-2 sm:whitespace-nowrap bg-slate-950/90 border-sky-400/60 text-sky-200"
+            >
+              <span aria-hidden="true">🕳️</span>
+              <span className="font-bold text-white">
+                <span className="hidden sm:inline">{tubeTubeName} · </span>ICE {tubeHud.ice}/{tubeHud.iceTotal} · RARE {tubeHud.rare ? '✓' : '—'}
+              </span>
             </div>
           )}
           {trialHud.mode !== 'hidden' && (
@@ -1002,7 +1042,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       {/* Desktop Ability Deck (Bottom Left) */}
       {!isLaunching && !showEnding && (
         <div className="hidden sm:flex absolute bottom-4 left-4 z-20 flex-col items-start gap-2 pointer-events-none">
-          <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 shadow-xl pointer-events-auto">
+          <div data-testid="jetpack-panel" className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 shadow-xl pointer-events-auto">
             <Flame className={`w-4 h-4 ${sprintEnergy > 20 ? 'text-amber-400 animate-pulse' : 'text-slate-500'}`} />
             <div className="flex flex-col gap-1 w-32">
               <div className="flex items-center justify-between text-[10px] font-mono">
@@ -1024,6 +1064,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </div>
 
           <button
+            data-testid="sonar-panel"
             onClick={onTriggerSonarScan}
             disabled={sonarCooldown > 0}
             className={`flex items-center gap-2.5 p-2 rounded-xl backdrop-blur-md border shadow-xl pointer-events-auto transition-all cursor-pointer ${
@@ -1180,6 +1221,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             <span className="text-cyan-400 font-bold">WASD:</span> Move
             <span className="text-slate-600 mx-1">·</span>
             <span className="text-cyan-400 font-bold">[E]:</span> Interact
+            {/* Underground: no petting (NOVA is up top) and no map, outposts or cairns */}
+            {!insideTube && (
+              <>
             <span className="text-slate-600 mx-1">·</span>
             <button
               onClick={onTriggerPetNova}
@@ -1188,6 +1232,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             >
               [P] Pet NOVA
             </button>
+              </>
+            )}
             <span className="text-slate-600 mx-1">·</span>
             <button
               onClick={() => {
@@ -1200,6 +1246,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             >
               [N] Chat NOVA
             </button>
+            {!insideTube && (
+              <>
             <span className="text-slate-600 mx-1">·</span>
             <span className="text-cyan-400 font-bold">[M]:</span> Map
             <span className="text-slate-600 mx-1">·</span>
@@ -1230,6 +1278,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                 ? `[C] Knock down cairn (${cairnHud.count}/${GAME_CONSTANTS.CAIRN.MAX})`
                 : `[C] Cairn (${cairnHud.count}/${GAME_CONSTANTS.CAIRN.MAX})`}
             </button>
+              </>
+            )}
             {isDebugMode && (
               <>
                 <span className="text-slate-600 mx-1">·</span>
@@ -1310,7 +1360,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           >
             <span className="p-1 px-2 rounded-lg bg-cyan-400 text-slate-950 font-bold font-mono">[E]</span>
             <span className="text-white font-bold">
-              {nearbyEquipment
+              {tubePrompt
+                ? tubePrompt
+                : nearbyEquipment
                 ? `SALVAGE ${nearbyEquipment.def.name.toUpperCase()}`
                 : isShipRepaired
                   ? 'COMMENCE ORBITAL RETURN LAUNCH'
@@ -1338,7 +1390,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                                   ? weatherHud.repairing
                                     ? `LOCK NEEDLE IN THE GREEN (${weatherHud.hits}/${GAME_CONSTANTS.WEATHER_STATION.HITS_REQUIRED})`
                                     : `REPAIR WEATHER STATION (+${GAME_CONSTANTS.WEATHER_STATION.REPAIR_RP} RP)`
-                                  : 'INTERACT'}
+                                  : tubeEntrancePrompt}
             </span>
           </div>
         )}
@@ -1506,7 +1558,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             }`}
           >
             <span>
-              {nearbyEquipment
+              {tubeTouchPrompt
+                ? tubeTouchPrompt
+                : nearbyEquipment
                 ? '[E] SALVAGE'
                 : isShipRepaired
                   ? '[E] LAUNCH'
@@ -1534,7 +1588,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                                   ? weatherHud.repairing
                                     ? `TAP: LOCK (${weatherHud.hits}/${GAME_CONSTANTS.WEATHER_STATION.HITS_REQUIRED})`
                                     : '[E] REPAIR MAST'
-                                  : '[E] INTERACT'}
+                                  : tubeEntranceTouchPrompt}
             </span>
           </button>
         )}

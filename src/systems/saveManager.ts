@@ -15,6 +15,7 @@ import { normalizePlayerUpgrades, type PlayerUpgradesState } from '../data/upgra
 import { sanitizeOutpostTiles } from '../components/world/outposts';
 import { sanitizeCairnTiles } from '../components/world/landmarks';
 import { sanitizeTrialBestTimes } from '../components/world/timeTrials';
+import { sanitizeTubeLootIds } from '../components/world/lavaTubes';
 import { sanitizeBountyState, type BountyState } from '../components/world/bounties';
 
 export type PlayerUpgrades = PlayerUpgradesState;
@@ -65,6 +66,8 @@ export interface WorldSaveData {
   photographedVistaIds?: string[];
   /** Best rover time-trial times by course id (courses are derived from the seed). */
   trialBestTimes?: Record<string, number>;
+  /** Ice samples and rare finds already collected inside lava tubes. */
+  lavaTubeLoot?: string[];
   /** Ship Terminal bounty board state. */
   bounties?: BountyState;
   collectedMinorFindCategories?: string[];
@@ -307,6 +310,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     cairns: sanitizeCairnTiles(raw.cairns),
     photographedVistaIds: toPrefixedIds(raw.photographedVistaIds, 'vista_', 64),
     trialBestTimes: sanitizeTrialBestTimes(raw.trialBestTimes),
+    lavaTubeLoot: sanitizeTubeLootIds(raw.lavaTubeLoot),
     bounties: sanitizeBountyState(raw.bounties),
     collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),

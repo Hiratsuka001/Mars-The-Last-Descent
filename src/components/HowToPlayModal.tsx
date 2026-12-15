@@ -123,6 +123,21 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
           </div>
 
           <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div className="w-9 h-9 rounded-lg bg-sky-950/80 border border-sky-400/40 flex items-center justify-center text-sky-200 font-bold shrink-0">
+              🕳️
+            </div>
+            <div>
+              <div className="font-bold text-white text-[13px] flex items-center gap-2">
+                LAVA TUBES
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-mono">NEW</span>
+              </div>
+              <div className="text-slate-400 text-[11px] font-sans">
+                Press <span className="text-sky-300 font-bold">[E]</span> at a dark pit to climb down. Chip ice samples and find the rare mineral by headlamp, then climb the ladder back out. <span className="text-sky-300 font-bold">O₂ keeps draining</span> underground.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
             <div className="w-9 h-9 rounded-lg bg-orange-950/80 border border-orange-400/40 flex items-center justify-center text-orange-200 font-bold shrink-0">
               🏁
             </div>

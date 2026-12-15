@@ -23,6 +23,7 @@ import type { Outpost } from './outposts';
 import type { WeatherRepairState, WeatherStation } from './weatherStations';
 import type { Cairn, Vista } from './landmarks';
 import type { TrialRuntime, TrialTrack } from './timeTrials';
+import type { LavaTube } from './lavaTubes';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import {
@@ -80,6 +81,7 @@ export interface WorldRenderParams {
   photographedVistaIdsRef: React.MutableRefObject<Set<string>>;
   trialTracksRef: React.MutableRefObject<TrialTrack[]>;
   trialRuntimeRef: React.MutableRefObject<TrialRuntime>;
+  lavaTubesRef: React.MutableRefObject<LavaTube[]>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -153,6 +155,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     photographedVistaIdsRef,
     trialTracksRef,
     trialRuntimeRef,
+    lavaTubesRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -637,6 +640,42 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         },
       });
     }
+  }
+
+  // Lava tube entrances: a collapsed-roof pit with a rocky rim and the top of a ladder
+  const lavaTubes = lavaTubesRef.current;
+  for (const tube of lavaTubes) {
+    if (tube.worldX < minWorldX - 24 || tube.worldX > maxWorldX + 24 || tube.worldY < minWorldY - 24 || tube.worldY > maxWorldY + 24) continue;
+    renderList.push({
+      type: 'fieldSite',
+      // Flat on the ground: drawn under everything standing on it
+      sortY: tube.worldY - 12,
+      render: (c) => {
+        const x = Math.round(tube.worldX);
+        const y = Math.round(tube.worldY);
+        c.fillStyle = '#5b3a2a';
+        c.beginPath();
+        c.ellipse(x, y, 13, 8, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#2a1a14';
+        c.beginPath();
+        c.ellipse(x, y + 0.5, 10, 6, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#090605';
+        c.beginPath();
+        c.ellipse(x, y + 1.5, 8, 4.5, 0, 0, Math.PI * 2);
+        c.fill();
+        // Rim boulders
+        c.fillStyle = '#7c4a32';
+        for (const [dx, dy] of [[-11, -2], [10, -3], [-6, -7], [5, -7], [11, 3], [-10, 4]] as const) c.fillRect(x + dx, y + dy, 3, 2);
+        // Ladder rails poking out of the hole
+        c.fillStyle = '#9ca3af';
+        c.fillRect(x - 3, y - 5, 1, 7);
+        c.fillRect(x + 2, y - 5, 1, 7);
+        c.fillRect(x - 3, y - 3, 6, 1);
+        c.fillRect(x - 3, y, 6, 1);
+      },
+    });
   }
 
   // Field outposts: small habitat dome with a beacon mast (light drawn after the darkness mask)
@@ -2068,6 +2107,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           vistas,
           photographedIds: photographedVistas,
           trialStarts: trialTracks.map((t) => t.gates[0]),
+          lavaTubes,
           nextTrialGate: trialRun ? trialTracks.find((t) => t.id === trialRun.trackId)?.gates[trialRun.nextGate] ?? null : null,
         },
       );
@@ -2110,6 +2150,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           vistas,
           photographedIds: photographedVistas,
           trialStarts: trialTracks.map((t) => t.gates[0]),
+          lavaTubes,
           nextTrialGate: trialRun ? trialTracks.find((t) => t.id === trialRun.trackId)?.gates[trialRun.nextGate] ?? null : null,
         },
       );

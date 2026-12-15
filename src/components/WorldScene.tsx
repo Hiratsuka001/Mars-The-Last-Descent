@@ -47,6 +47,20 @@ import { getForecastHorizonS, type WeatherRepairState, type WeatherStation } fro
 import { WEATHER_FACTS } from '../data/weatherFacts';
 import { VISTA_FACTS } from '../data/vistaFacts';
 import {
+  createTubeRuntime,
+  getReachableTubeTiles,
+  getTubeLayout,
+  HIDDEN_TUBE_HUD,
+  TUBE_TILE,
+  type LavaTube,
+  type TubeHudState,
+  type TubeRuntime,
+  type TubeTarget,
+} from './world/lavaTubes';
+import { updateTubeFrame } from './world/lavaTubeUpdate';
+import { renderTubeFrame } from './world/lavaTubeRenderer';
+import { LAVA_TUBE_FACTS, LAVA_TUBE_RARE_FINDS } from '../data/lavaTubeFacts';
+import {
   createTrialRuntime,
   formatTrialTime,
   resolveTrialReward,
@@ -300,6 +314,16 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     parS: 0,
     bestS: null,
   });
+  // Lava tubes: entrances come from the seed; only what was collected inside is saved
+  const lavaTubesRef = useRef<LavaTube[]>([]);
+  const lavaTubesKeyRef = useRef<string>('');
+  const tubeLootedIdsRef = useRef<Set<string>>(new Set());
+  const lastTubeHudKeyRef = useRef<string>('');
+  /** Set while exploring a tube; the surface player stays parked at the entrance meanwhile. */
+  const tubeRuntimeRef = useRef<TubeRuntime | null>(null);
+  const insideTubeRef = useRef<boolean>(false);
+  const tubeFactIndexRef = useRef<number>(0);
+  const [tubeHud, setTubeHud] = useState<TubeHudState>(HIDDEN_TUBE_HUD);
   const bountyRef = useRef<BountyState>(createBountyState());
   const bountyViewDirtyRef = useRef<boolean>(true);
   const bountyEventRef = useRef<(kind: BountyKind) => void>(() => {});
@@ -503,6 +527,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   // Reusable Lighting & Darkness Canvas
   const lightCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tubeLightCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Footprints & Particle Engine
   const footprintsRef = useRef<FootprintDecal[]>([]);
@@ -752,6 +777,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cairnsRef.current = (worldSave.cairns ?? []).map((c) => makeCairn(c.tileX, c.tileY));
       photographedVistaIdsRef.current = new Set(worldSave.photographedVistaIds ?? []);
       trialBestTimesRef.current = { ...(worldSave.trialBestTimes ?? {}) };
+      tubeLootedIdsRef.current = new Set(worldSave.lavaTubeLoot ?? []);
+      tubeRuntimeRef.current = null;
+      insideTubeRef.current = false;
+      lavaTubesKeyRef.current = '';
+      lastTubeHudKeyRef.current = '';
       trialRuntimeRef.current = createTrialRuntime();
       trialTracksKeyRef.current = '';
       lastTrialHudKeyRef.current = '';
@@ -930,6 +960,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cairnsRef.current = [];
       photographedVistaIdsRef.current = new Set();
       trialBestTimesRef.current = {};
+      tubeLootedIdsRef.current = new Set();
+      tubeRuntimeRef.current = null;
+      insideTubeRef.current = false;
+      lavaTubesKeyRef.current = '';
+      lastTubeHudKeyRef.current = '';
       trialRuntimeRef.current = createTrialRuntime();
       trialTracksKeyRef.current = '';
       lastTrialHudKeyRef.current = '';
@@ -1365,6 +1400,50 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         cameraRef.current.y = y;
       }
       return true;
+    };
+    window.__getLavaTubes = () => {
+      const rt = tubeRuntimeRef.current;
+      return {
+        tubes: lavaTubesRef.current.map((t) => ({ ...t })),
+        inside: rt ? { tubeId: rt.tubeId, x: rt.x, y: rt.y } : null,
+        looted: [...tubeLootedIdsRef.current],
+      };
+    };
+    window.__teleportToLavaTube = (index = 0) => {
+      const t = lavaTubesRef.current[index];
+      if (!t) return { success: false };
+      playerRef.current.x = t.worldX;
+      playerRef.current.y = t.worldY + 12;
+      playerRef.current.facing = 'up';
+      novaRef.current.x = playerRef.current.x + 16;
+      novaRef.current.y = playerRef.current.y;
+      cameraRef.current.x = playerRef.current.x;
+      cameraRef.current.y = playerRef.current.y;
+      return { success: true, id: t.id };
+    };
+    /** Inside a tube: stand beside an ice deposit, the rare find or the ladder. */
+    window.__tubeReach = (kind: 'ice' | 'rare' | 'exit', index = 0) => {
+      const rt = tubeRuntimeRef.current;
+      const tube = rt ? lavaTubesRef.current.find((t) => t.id === rt.tubeId) : undefined;
+      if (!rt || !tube) return false;
+      const layout = getTubeLayout(tube.layoutIndex);
+      const t = kind === 'ice' ? layout.ice[index] : kind === 'rare' ? layout.rare : layout.entrance;
+      if (!t) return false;
+      if (kind === 'exit') {
+        rt.x = t.tx * TUBE_TILE + 8;
+        rt.y = t.ty * TUBE_TILE + 8 + 14;
+        return true;
+      }
+      const reach = getReachableTubeTiles(layout);
+      for (const [dx, dy, facing] of [[0, 1, 'up'], [-1, 0, 'right'], [1, 0, 'left'], [0, -1, 'down']] as const) {
+        if (reach.has(`${t.tx + dx},${t.ty + dy}`)) {
+          rt.x = (t.tx + dx) * TUBE_TILE + 8;
+          rt.y = (t.ty + dy) * TUBE_TILE + 8;
+          rt.facing = facing;
+          return true;
+        }
+      }
+      return false;
     };
     window.__getBounties = () => ({
       active: bountyRef.current.active.map((a) => ({ ...a })),
@@ -1953,6 +2032,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getTrials;
       delete window.__driveRoverTo;
       delete window.__getBounties;
+      delete window.__getLavaTubes;
+      delete window.__teleportToLavaTube;
+      delete window.__tubeReach;
       delete window.__triggerOutpostAction;
       delete window.__getMeteorState;
       delete window.__teleportToMeteorFragment;
@@ -2057,6 +2139,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         cairns: cairnsRef.current.map((c) => ({ tileX: c.tileX, tileY: c.tileY })),
         photographedVistaIds: [...photographedVistaIdsRef.current],
         trialBestTimes: { ...trialBestTimesRef.current },
+        lavaTubeLoot: [...tubeLootedIdsRef.current],
         bounties: {
           active: bountyRef.current.active.map((a) => ({ ...a })),
           boardSol: bountyRef.current.boardSol,
@@ -2166,6 +2249,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cairnsRef.current = (saved.cairns ?? []).map((c) => makeCairn(c.tileX, c.tileY));
       photographedVistaIdsRef.current = new Set(saved.photographedVistaIds ?? []);
       trialBestTimesRef.current = { ...(saved.trialBestTimes ?? {}) };
+      tubeLootedIdsRef.current = new Set(saved.lavaTubeLoot ?? []);
+      tubeRuntimeRef.current = null;
+      insideTubeRef.current = false;
+      lavaTubesKeyRef.current = '';
+      lastTubeHudKeyRef.current = '';
       trialRuntimeRef.current = createTrialRuntime();
       trialTracksKeyRef.current = '';
       lastTrialHudKeyRef.current = '';
@@ -2293,6 +2381,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     cairnsRef.current = [];
     photographedVistaIdsRef.current = new Set();
     trialBestTimesRef.current = {};
+    tubeLootedIdsRef.current = new Set();
+    tubeRuntimeRef.current = null;
+    insideTubeRef.current = false;
+    lavaTubesKeyRef.current = '';
+    lastTubeHudKeyRef.current = '';
     trialRuntimeRef.current = createTrialRuntime();
     trialTracksKeyRef.current = '';
     lastTrialHudKeyRef.current = '';
@@ -3116,6 +3209,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       outposts: outpostsRef.current,
       cairns: cairnsRef.current,
       trialTracks: trialTracksRef.current,
+      lavaTubes: lavaTubesRef.current,
     }),
     [],
   );
@@ -3157,6 +3251,80 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       triggerAutoSave(true);
     },
     [triggerAutoSave],
+  );
+
+  /** Climb down into a lava tube. The surface player stays parked at the entrance. */
+  const handleEnterLavaTube = useCallback(
+    (tube: LavaTube) => {
+      if (isLaunching || showEnding || roverRef.current.isDriving) return;
+      tubeRuntimeRef.current = createTubeRuntime(tube);
+      insideTubeRef.current = true;
+      lastTubeHudKeyRef.current = '';
+      heldKeysRef.current.clear();
+      sound.playClick();
+      const fact = LAVA_TUBE_FACTS[tubeFactIndexRef.current % LAVA_TUBE_FACTS.length];
+      tubeFactIndexRef.current += 1;
+      setNovaBubble({
+        text: `I'll stay up top and talk you through on the radio. ${fact} Your oxygen keeps draining down there, so watch the gauge.`,
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 7.0;
+      generalBubbleCooldownRef.current = 10.0;
+      pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'lava_tube_entered', detail: `(${tube.name})` });
+    },
+    [isLaunching, showEnding, heldKeysRef],
+  );
+
+  /** Inside a tube: climb out, chip an ice sample or collect the rare find. */
+  const handleTubeInteract = useCallback(
+    (target: TubeTarget) => {
+      const rt = tubeRuntimeRef.current;
+      const tube = rt ? lavaTubesRef.current.find((t) => t.id === rt.tubeId) : undefined;
+      if (!rt || !tube) return;
+      const cfg = GAME_CONSTANTS.LAVA_TUBE;
+      if (target.kind === 'exit') {
+        tubeRuntimeRef.current = null;
+        insideTubeRef.current = false;
+        lastTubeHudKeyRef.current = '';
+        heldKeysRef.current.clear();
+        const player = playerRef.current;
+        player.x = tube.worldX;
+        player.y = tube.worldY + 14;
+        player.facing = 'down';
+        cameraRef.current.x = player.x;
+        cameraRef.current.y = player.y;
+        sound.playClick();
+        triggerAutoSave(true);
+        return;
+      }
+      if (tubeLootedIdsRef.current.has(target.id)) return;
+      tubeLootedIdsRef.current = new Set([...tubeLootedIdsRef.current, target.id]);
+      const rp = target.kind === 'ice' ? cfg.ICE_RP : cfg.RARE_RP;
+      const next = researchPointsRef.current + rp;
+      researchPointsRef.current = next;
+      setResearchPoints(next);
+      if (target.kind === 'ice') {
+        sound.playGeologicalHammer();
+        setNovaBubble({
+          text: `Ice sample bagged (+${rp} RP). Ice that survives in caves could one day be water for crews.`,
+          mood: 'happy',
+        });
+        novaBubbleTimerRef.current = 4.0;
+      } else {
+        sound.playSuccess();
+        const rare = LAVA_TUBE_RARE_FINDS[tube.rareIndex % LAVA_TUBE_RARE_FINDS.length];
+        setNovaBubble({ text: `${rare.name}! (+${rp} RP) ${rare.fact}`, mood: 'celebrate' });
+        novaBubbleTimerRef.current = 7.0;
+      }
+      generalBubbleCooldownRef.current = 8.0;
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'lava_tube_find',
+        detail: `(${target.kind === 'ice' ? 'ice sample' : LAVA_TUBE_RARE_FINDS[tube.rareIndex % LAVA_TUBE_RARE_FINDS.length].name} in ${tube.name}, +${rp} RP)`,
+      });
+      triggerAutoSave(true);
+    },
+    [triggerAutoSave, heldKeysRef],
   );
 
   /** Time-trial start, gates, finish (best time, once-per-course RP) and cancels. */
@@ -4041,6 +4209,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     triggerOutpostAction,
     triggerCairnAction,
     triggerRoverToggle,
+    insideTubeRef,
   });
   // Launch interaction sequence with equipment
   const triggerEquipmentInteract = useCallback((eq: PlacedEquipment) => {
@@ -4345,6 +4514,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   }, []);
 
   const handleOxygenDepleted = useCallback(() => {
+    // Blacking out in a lava tube: the rescue brings us back to the ship like anywhere else
+    tubeRuntimeRef.current = null;
+    insideTubeRef.current = false;
+    lastTubeHudKeyRef.current = '';
     const loss = computeOxygenBlackoutLoss(
       collectedMinorFindArrayRef.current,
       shipSafeMinorFindIdsRef.current,
@@ -4469,6 +4642,64 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         canvas.height = canvas.clientHeight;
       }
       ctx.imageSmoothingEnabled = false;
+
+      // Inside a lava tube the surface is frozen; only the interior, clocks and suit O2 run
+      const tubeRt = tubeRuntimeRef.current;
+      if (tubeRt && (isLaunching || showEnding)) {
+        tubeRuntimeRef.current = null;
+        insideTubeRef.current = false;
+      } else if (tubeRt) {
+        const tube = lavaTubesRef.current.find((t) => t.id === tubeRt.tubeId);
+        if (tube) {
+          updateTubeFrame({
+            dt,
+            tube,
+            runtime: tubeRt,
+            lootedIds: tubeLootedIdsRef.current,
+            isPaused: isPausedRef.current,
+            isLaunching,
+            showEnding,
+            heldKeysRef,
+            touchStateRef,
+            oxygenRef,
+            upgradesRef,
+            relaxedModeRef,
+            setNovaBubble,
+            novaBubbleTimerRef,
+            generalBubbleCooldownRef,
+            novaDialogueRef,
+            playTimeRef,
+            onOxygenDepleted: handleOxygenDepleted,
+            lastOxygenHudKeyRef,
+            setOxygenHud,
+            solTimeRef,
+            setSolTimeDisplay,
+            wasNightRef,
+            lastTubeHudKeyRef,
+            setTubeHud,
+            onTubeInteract: handleTubeInteract,
+          });
+          // The update may have climbed us out or blacked us out: draw the surface next frame
+          if (tubeRuntimeRef.current) {
+            renderTubeFrame({
+              ctx,
+              canvas,
+              time,
+              cameraScale: CAMERA_SCALE,
+              tube,
+              runtime: tubeRt,
+              looted: tubeLootedIdsRef.current,
+              headlampLevel: getUpgradeLevel(upgradesRef.current, 'headlamp'),
+              lightCanvasRef: tubeLightCanvasRef,
+              novaBubbleElementRef,
+            });
+          }
+          animId = requestAnimationFrame(render);
+          return;
+        }
+        tubeRuntimeRef.current = null;
+        insideTubeRef.current = false;
+      }
 
       const update = updateWorldFrame({
         dt,
@@ -4624,6 +4855,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         lastTrialHudKeyRef,
         setTrialHud,
         onTrialEvent: handleTrialEvent,
+        lavaTubesRef,
+        lavaTubesKeyRef,
+        tubeLootedIdsRef,
+        lastTubeHudKeyRef,
+        setTubeHud,
+        onEnterLavaTube: handleEnterLavaTube,
         worldSeed: config.seed,
         meteorRef,
         triggerStorySpotDiscover,
@@ -4664,6 +4901,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         photographedVistaIdsRef,
         trialTracksRef,
         trialRuntimeRef,
+        lavaTubesRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -4706,11 +4944,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, handleMeteorStep, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
+  }, [config.seed, showDebug, isLaunching, showEnding, handleEnterLavaTube, handleTubeInteract, handleOxygenDepleted, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, handleMeteorStep, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
 
   const handleTouchInteract = useCallback(() => {
-    // Weather repair runs inside the world loop (start and needle locks), so hand the tap over
-    if (weatherRepairRef.current || ((weatherHud.station || vistaHud.vista) && !nearbyEquipment && !isNearShip && !isNearSupplyDrop && !isNearMysterySite && !nearbySample && !canProbeCanyon && !nearbyMinorFind && !nearbyO2Cache)) {
+    // Weather repair, vistas and lava tubes run inside the world loop, so hand the tap over
+    if (tubeRuntimeRef.current || weatherRepairRef.current || ((weatherHud.station || vistaHud.vista || tubeHud.mode === 'entrance') && !nearbyEquipment && !isNearShip && !isNearSupplyDrop && !isNearMysterySite && !nearbySample && !canProbeCanyon && !nearbyMinorFind && !nearbyO2Cache)) {
       const touch = touchStateRef.current;
       touch.interact = true;
       return;
@@ -4732,10 +4970,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     } else if (nearbyO2Cache) {
       triggerO2CacheOpen(nearbyO2Cache);
     }
-  }, [weatherHud.station, vistaHud.vista, touchStateRef, nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
+  }, [weatherHud.station, vistaHud.vista, tubeHud.mode, touchStateRef, nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
 
   return (
-    <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
+    <div data-testid="world-scene" data-inside-tube={tubeHud.mode === 'inside' ? 'true' : undefined} className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
       <canvas
         ref={canvasRef}
         data-testid="world-canvas"
@@ -4816,6 +5054,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         photoFlashKey={photoFlashKey}
         trialHud={trialHud}
         activeBounties={bountyBoard.active}
+        tubeHud={tubeHud}
         onTriggerCairnAction={triggerCairnAction}
         weatherHud={weatherHud}
         stormForecastS={stormForecastS}

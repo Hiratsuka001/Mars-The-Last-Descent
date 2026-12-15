@@ -63,6 +63,8 @@ export interface UseWorldInputParams {
   triggerOutpostAction: () => void;
   triggerCairnAction: () => void;
   triggerRoverToggle: () => void;
+  /** True while exploring a lava tube: surface-only keys (map, rover, drone, sonar, building) do nothing. */
+  insideTubeRef: React.MutableRefObject<boolean>;
 }
 
 /**
@@ -97,6 +99,7 @@ export function useWorldInput(params: UseWorldInputParams): void {
     triggerOutpostAction,
     triggerCairnAction,
     triggerRoverToggle,
+    insideTubeRef,
   } = params;
 
   useEffect(() => {
@@ -146,6 +149,11 @@ export function useWorldInput(params: UseWorldInputParams): void {
         if (isDebugMode) {
           setShowTileDebug((prev) => !prev);
         }
+        return;
+      }
+
+      if (insideTubeRef.current && ['KeyM', 'KeyP', 'KeyF', 'KeyQ', 'KeyX', 'KeyB', 'KeyC', 'KeyR'].includes(e.code)) {
+        e.preventDefault();
         return;
       }
 

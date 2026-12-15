@@ -99,3 +99,35 @@
     animation-name: none;
   }
 }
+
+/* Inside a lava tube: surface-only controls and readouts are hidden */
+[data-inside-tube='true']
+  :is(
+    [data-testid='minimap-hud'],
+    [data-testid='quests-hud'],
+    [data-testid='drone-hud'],
+    [data-testid='signal-hud'],
+    [data-testid='storm-hud'],
+    [data-testid='trial-hud'],
+    [data-testid='storm-forecast-hud'],
+    [data-testid='supply-drop-hud'],
+    [data-testid='mobile-rover-hud'],
+    [data-testid='desktop-drone-btn'],
+    [data-testid='rover-hud'],
+    [data-testid='fetch-action-prompt'],
+    [data-testid='outpost-hint-btn'],
+    [data-testid='cairn-hint-btn'],
+    [data-testid='rover-action-prompt'],
+    [data-testid='touch-drone-btn'],
+    [data-testid='touch-boost-btn'],
+    [data-testid='touch-sonar-btn'],
+    [data-testid='touch-rover-btn'],
+    [data-testid='touch-fetch-btn'],
+    [data-testid='touch-tools-row'],
+    [data-testid='touch-rover-btn-landscape'],
+    [data-testid='night-bonus-badge'],
+    [data-testid='jetpack-panel'],
+    [data-testid='sonar-panel']
+  ) {
+  display: none !important;
+}

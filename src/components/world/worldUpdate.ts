@@ -71,6 +71,16 @@ import {
   type TrialTrack,
 } from './timeTrials';
 import {
+  buildTubeHud,
+  findLavaTubeNear,
+  isNearLavaTubeTile,
+  placeLavaTubes,
+  tubeHudKey,
+  type LavaTube,
+  type TubeHudState,
+} from './lavaTubes';
+import { LAVA_TUBE_RARE_FINDS } from '../../data/lavaTubeFacts';
+import {
   findVistaNear,
   isNearCairnTile,
   isNearVistaTile,
@@ -161,6 +171,7 @@ export interface FieldBuildContext {
   outposts: readonly Outpost[];
   cairns: readonly Cairn[];
   trialTracks: readonly TrialTrack[];
+  lavaTubes: readonly LavaTube[];
 }
 
 function isOpenFieldTile(c: FieldBuildContext, tx: number, ty: number): boolean {
@@ -170,7 +181,8 @@ function isOpenFieldTile(c: FieldBuildContext, tx: number, ty: number): boolean 
     Math.hypot(tx - c.shipTileX, ty - c.shipTileY) <= PLAY_RADIUS_TILES &&
     !isNearStationTile(tx, ty, c.stations, GAME_CONSTANTS.WEATHER_STATION.CLEARANCE_TILES) &&
     !isNearVistaTile(tx, ty, c.vistas, GAME_CONSTANTS.VISTA.CLEARANCE_TILES) &&
-    !isNearTrialGateTile(tx, ty, c.trialTracks, GAME_CONSTANTS.TIME_TRIAL.CLEARANCE_TILES)
+    !isNearTrialGateTile(tx, ty, c.trialTracks, GAME_CONSTANTS.TIME_TRIAL.CLEARANCE_TILES) &&
+    !isNearLavaTubeTile(tx, ty, c.lavaTubes, GAME_CONSTANTS.LAVA_TUBE.CLEARANCE_TILES)
   );
 }
 
@@ -349,6 +361,12 @@ export interface WorldUpdateParams {
   lastTrialHudKeyRef: React.MutableRefObject<string>;
   setTrialHud: (v: TrialHudState) => void;
   onTrialEvent: (ev: NonNullable<TrialStepEvent>) => void;
+  lavaTubesRef: React.MutableRefObject<LavaTube[]>;
+  lavaTubesKeyRef: React.MutableRefObject<string>;
+  tubeLootedIdsRef: React.MutableRefObject<Set<string>>;
+  lastTubeHudKeyRef: React.MutableRefObject<string>;
+  setTubeHud: (v: TubeHudState) => void;
+  onEnterLavaTube: (tube: LavaTube) => void;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -414,6 +432,119 @@ export interface WorldUpdateResult {
   droneRevealRadiusTiles: number;
 }
 
+type SuitOxygenParams = Pick<
+  WorldUpdateParams,
+  | 'oxygenRef'
+  | 'upgradesRef'
+  | 'relaxedModeRef'
+  | 'isPaused'
+  | 'isLaunching'
+  | 'showEnding'
+  | 'setNovaBubble'
+  | 'novaBubbleTimerRef'
+  | 'generalBubbleCooldownRef'
+  | 'playTimeRef'
+  | 'onOxygenDepleted'
+  | 'lastOxygenHudKeyRef'
+  | 'setOxygenHud'
+>;
+
+/** Suit O2 drain/refill, the 30% warning, critical beeps, soft-fail respawn and the O2 HUD (surface and lava tubes). */
+export function stepSuitOxygen(
+  p: SuitOxygenParams,
+  s: {
+    dt: number;
+    inShipShelter: boolean;
+    inWreckShelter: boolean;
+    inOutpostShelter: boolean;
+    isDrivingRover: boolean;
+    isSprinting: boolean;
+    inActiveStormExposed: boolean;
+    isNight: boolean;
+    isSheltered: boolean;
+    lowWarningText: string;
+  },
+): void {
+  const oxState = p.oxygenRef.current;
+  const oxStep = stepOxygen(oxState, {
+    dt: s.dt,
+    isPaused: p.isPaused,
+    isLaunching: p.isLaunching,
+    showEnding: p.showEnding,
+    relaxedMode: p.relaxedModeRef.current,
+    o2TankLevel: getUpgradeLevel(p.upgradesRef.current, 'o2Tank'),
+    inShipShelter: s.inShipShelter,
+    inWreckShelter: s.inWreckShelter,
+    inOutpostShelter: s.inOutpostShelter,
+    isDrivingRover: s.isDrivingRover,
+    isSprinting: s.isSprinting,
+    inActiveStormExposed: s.inActiveStormExposed,
+    isNight: s.isNight,
+  });
+  if (oxStep.justTriggeredLowWarning) {
+    p.setNovaBubble({ text: s.lowWarningText, mood: 'warning' });
+    p.novaBubbleTimerRef.current = 5.0;
+    p.generalBubbleCooldownRef.current = 12.0;
+    pushNovaEvent({
+      atPlaySeconds: p.playTimeRef.current,
+      type: 'oxygen_low',
+      detail: `${oxStep.pct}% O2`,
+    });
+    sound.playLowOxygenChime();
+  }
+  if (oxStep.shouldPlayCriticalBeep) {
+    sound.playLowOxygenChime();
+  }
+  if (oxStep.justRespawned) {
+    p.onOxygenDepleted();
+  }
+  const nextOxygenHud = buildOxygenHudState(oxState, oxStep, p.relaxedModeRef.current, s.isSheltered);
+  const alphaStep = oxState.isRespawning ? Math.round(nextOxygenHud.respawnAlpha * 20) : 0;
+  const oxygenHudKey = `${nextOxygenHud.visible}|${nextOxygenHud.pct}|${nextOxygenHud.maxCapacity}|${nextOxygenHud.isLow}|${nextOxygenHud.isCritical}|${nextOxygenHud.isRefilling}|${nextOxygenHud.isSheltered}|${nextOxygenHud.isRespawning}|${alphaStep}`;
+  if (oxygenHudKey !== p.lastOxygenHudKeyRef.current) {
+    p.lastOxygenHudKeyRef.current = oxygenHudKey;
+    p.setOxygenHud(nextOxygenHud);
+  }
+}
+
+/** Advances the sol clock and the HUD time; announces nightfall only on the surface. */
+export function advanceSolClock(
+  p: Pick<
+    WorldUpdateParams,
+    | 'isPaused'
+    | 'solTimeRef'
+    | 'playTimeRef'
+    | 'setSolTimeDisplay'
+    | 'wasNightRef'
+    | 'novaDialogueRef'
+    | 'setNovaBubble'
+    | 'novaBubbleTimerRef'
+    | 'generalBubbleCooldownRef'
+  >,
+  dt: number,
+  announceNightfall: boolean,
+): void {
+  if (p.isPaused) return;
+  p.solTimeRef.current = (p.solTimeRef.current + dt / GAME_CONSTANTS.SOL.REAL_SECONDS) % 1.0;
+  const solHour = p.solTimeRef.current * 24;
+  const hours = Math.floor(solHour);
+  const mins = Math.floor((solHour % 1) * 60);
+  const timeStr = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+  const isNight =
+    p.solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER || p.solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+  const currentSolNumber = 1 + Math.floor(p.playTimeRef.current / GAME_CONSTANTS.SOL.REAL_SECONDS);
+  p.setSolTimeDisplay({ sol: currentSolNumber, timeStr, isNight });
+  if (announceNightfall && isNight && !p.wasNightRef.current && !p.novaDialogueRef.current) {
+    p.setNovaBubble({
+      text: 'Nightfall! Sweep your headlamp—frost & mineral glints shimmer in the beam (×2 finds!).',
+      mood: 'curious',
+    });
+    p.novaBubbleTimerRef.current = 5.0;
+    p.generalBubbleCooldownRef.current = 14.0;
+  }
+  p.wasNightRef.current = isNight;
+}
+
 export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const {
     dt,
@@ -469,12 +600,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     lastStormHudSecRef,
     stormQuestTriggeredRef,
     oxygenRef,
-    relaxedModeRef,
-    lastOxygenHudKeyRef,
-    setOxygenHud,
-    onOxygenDepleted,
     onShipVisit,
-    wasNightRef,
     footprintsRef,
     particlesRef,
     novaTrotTargetRef,
@@ -532,6 +658,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     lastTrialHudKeyRef,
     setTrialHud,
     onTrialEvent,
+    lavaTubesRef,
+    lavaTubesKeyRef,
+    tubeLootedIdsRef,
+    lastTubeHudKeyRef,
+    setTubeHud,
+    onEnterLavaTube,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -556,7 +688,6 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     setNearbyMinorFind,
     setNearbyO2Cache,
     setCanProbeCanyon,
-    setSolTimeDisplay,
     setSonarCooldown,
     triggerCameraShake,
     triggerAutoSave,
@@ -720,6 +851,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     outposts,
     cairns: cairnsRef.current,
     trialTracks: trialTracksRef.current,
+    lavaTubes: lavaTubesRef.current,
   };
   const outpostAction = resolveOutpostAction({
     playerX: player.x,
@@ -929,14 +1061,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
 
   // Suit Oxygen (O2) drain, shelters, rover/ship refills, alerts & soft-fail respawn
   const oxState = oxygenRef.current;
-  const o2TankLvl = getUpgradeLevel(upgradesRef.current, 'o2Tank');
-  const oxStep = stepOxygen(oxState, {
+  stepSuitOxygen(params, {
     dt,
-    isPaused,
-    isLaunching,
-    showEnding,
-    relaxedMode: relaxedModeRef.current,
-    o2TankLevel: o2TankLvl,
     inShipShelter,
     inWreckShelter,
     inOutpostShelter,
@@ -944,37 +1070,12 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isSprinting,
     inActiveStormExposed: stormPhaseRef.current === 'active' && !isSheltered,
     isNight: isNightNowForSprint,
+    isSheltered,
+    lowWarningText:
+      outposts.length > 0
+        ? 'Suit oxygen at 30%! Head back to the ship, one of our outposts, or your rover soon.'
+        : 'Suit oxygen at 30%! Head back to the ship, a wreck shelter, or your rover soon.',
   });
-  if (oxStep.justTriggeredLowWarning) {
-    setNovaBubble({
-      text:
-        outposts.length > 0
-          ? 'Suit oxygen at 30%! Head back to the ship, one of our outposts, or your rover soon.'
-          : 'Suit oxygen at 30%! Head back to the ship, a wreck shelter, or your rover soon.',
-      mood: 'warning',
-    });
-    novaBubbleTimerRef.current = 5.0;
-    generalBubbleCooldownRef.current = 12.0;
-    pushNovaEvent({
-      atPlaySeconds: playTimeRef.current,
-      type: 'oxygen_low',
-      detail: `${oxStep.pct}% O2`,
-    });
-    sound.playLowOxygenChime();
-  }
-  if (oxStep.shouldPlayCriticalBeep) {
-    sound.playLowOxygenChime();
-  }
-  if (oxStep.justRespawned) {
-    onOxygenDepleted();
-  }
-  const nextOxygenHud = buildOxygenHudState(oxState, oxStep, relaxedModeRef.current, isSheltered);
-  const alphaStep = oxState.isRespawning ? Math.round(nextOxygenHud.respawnAlpha * 20) : 0;
-  const oxygenHudKey = `${nextOxygenHud.visible}|${nextOxygenHud.pct}|${nextOxygenHud.maxCapacity}|${nextOxygenHud.isLow}|${nextOxygenHud.isCritical}|${nextOxygenHud.isRefilling}|${nextOxygenHud.isSheltered}|${nextOxygenHud.isRespawning}|${alphaStep}`;
-  if (oxygenHudKey !== lastOxygenHudKeyRef.current) {
-    lastOxygenHudKeyRef.current = oxygenHudKey;
-    setOxygenHud(nextOxygenHud);
-  }
 
   const baseSpeed = GAME_CONSTANTS.WALK_SPEED * biomeMult * sprintMult * moraleMult * supplyMult * stormSlowMult;
 
@@ -1748,6 +1849,40 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     });
   }
   const trialTracks = trialTracksRef.current;
+
+  // Lava tube entrances: placed last so earlier sites (and saved trial course ids) never move
+  const tubeCfg = GAME_CONSTANTS.LAVA_TUBE;
+  if (lavaTubesKeyRef.current !== wxKey && (ship.x !== 0 || ship.y !== 0)) {
+    lavaTubesKeyRef.current = wxKey;
+    lavaTubesRef.current = placeLavaTubes({
+      seed: String(worldSeed),
+      shipTileX: wxShipTileX,
+      shipTileY: wxShipTileY,
+      rareCount: LAVA_TUBE_RARE_FINDS.length,
+      isTileOk: (tx, ty) =>
+        collision.isTileWalkable(tx, ty) &&
+        !world.isExcludedForMinorFind(tx, ty) &&
+        Math.hypot(tx - wxShipTileX, ty - wxShipTileY) <= PLAY_RADIUS_TILES &&
+        Math.hypot(tx - wxShipTileX, ty - wxShipTileY) >= 12 &&
+        !hasMinorFindNear(world, tx, ty, tubeCfg.CLEARANCE_TILES) &&
+        !isNearStationTile(tx, ty, wxStations, wxCfg.CLEARANCE_TILES + 1) &&
+        !isNearVistaTile(tx, ty, vistas, vistaCfg.CLEARANCE_TILES + 1) &&
+        !isNearTrialGateTile(tx, ty, trialTracks, trialCfg.CLEARANCE_TILES + 2) &&
+        !samplesList.some((s) => Math.hypot(s.worldX / 16 - (tx + 0.5), s.worldY / 16 - (ty + 0.5)) < tubeCfg.CLEARANCE_TILES + 1),
+    });
+  }
+  const lavaTubes = lavaTubesRef.current;
+  const nearestTube =
+    isDroneFlying || isDrivingRover || oxygenRef.current.isRespawning
+      ? null
+      : findLavaTubeNear(player.x, player.y, lavaTubes, tubeCfg.ENTER_RADIUS_PX);
+  const tubeHud = buildTubeHud(nearestTube ? 'entrance' : 'hidden', nearestTube, tubeLootedIdsRef.current, null);
+  const tubeKey = tubeHudKey(tubeHud);
+  if (tubeKey !== lastTubeHudKeyRef.current) {
+    lastTubeHudKeyRef.current = tubeKey;
+    setTubeHud(tubeHud);
+  }
+
   const trialRt = trialRuntimeRef.current;
   const trialEvent = stepTrial(trialRt, {
     tracks: trialTracks,
@@ -1887,7 +2022,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       !isNearOutpostTile(tx, ty, outpostsRef.current, METEOR_FIND_CLEARANCE_TILES) &&
       !isNearVistaTile(tx, ty, vistas, METEOR_FIND_CLEARANCE_TILES) &&
       !isNearCairnTile(tx, ty, cairnsRef.current, 2) &&
-      !isNearTrialGateTile(tx, ty, trialTracks, METEOR_FIND_CLEARANCE_TILES),
+      !isNearTrialGateTile(tx, ty, trialTracks, METEOR_FIND_CLEARANCE_TILES) &&
+      !isNearLavaTubeTile(tx, ty, lavaTubes, METEOR_FIND_CLEARANCE_TILES),
     visualRandom: Math.random,
     reduceMotion: isReduceMotionEnabled(),
   });
@@ -2106,6 +2242,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       } else if (nearestStation) {
         weatherRepairRef.current = createWeatherRepair(nearestStation.id, Math.random);
         onWeatherRepairEvent('start', nearestStation);
+      } else if (nearestTube) {
+        onEnterLavaTube(nearestTube);
       }
     }
   }
@@ -2137,6 +2275,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       } else if (nearestStation) {
         weatherRepairRef.current = createWeatherRepair(nearestStation.id, Math.random);
         onWeatherRepairEvent('start', nearestStation);
+      } else if (nearestTube) {
+        onEnterLavaTube(nearestTube);
       } else {
         triggerSonarScan();
       }
@@ -2144,27 +2284,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
 
   // Sol Day/Night progression
-  if (!isPaused) {
-    solTimeRef.current = (solTimeRef.current + dt / GAME_CONSTANTS.SOL.REAL_SECONDS) % 1.0;
-    const solHour = solTimeRef.current * 24;
-    const hours = Math.floor(solHour);
-    const mins = Math.floor((solHour % 1) * 60);
-    const timeStr = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-    const isNight =
-      solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
-      solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
-    const currentSolNumber = 1 + Math.floor(playTimeRef.current / GAME_CONSTANTS.SOL.REAL_SECONDS);
-    setSolTimeDisplay({ sol: currentSolNumber, timeStr, isNight });
-    if (isNight && !wasNightRef.current && !novaDialogueRef.current) {
-      setNovaBubble({
-        text: 'Nightfall! Sweep your headlamp—frost & mineral glints shimmer in the beam (×2 finds!).',
-        mood: 'curious',
-      });
-      novaBubbleTimerRef.current = 5.0;
-      generalBubbleCooldownRef.current = 14.0;
-    }
-    wasNightRef.current = isNight;
-  }
+  advanceSolClock(params, dt, true);
 
   // Sonar & Compass Cooldowns
   if (sonarCooldownRef.current > 0) {

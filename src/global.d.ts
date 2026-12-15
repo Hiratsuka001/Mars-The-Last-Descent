@@ -110,6 +110,13 @@ declare global {
       best: Record<string, number>;
     };
     __driveRoverTo?: (x: number, y: number) => boolean;
+    __getLavaTubes?: () => {
+      tubes: Array<{ id: string; name: string; tileX: number; tileY: number; worldX: number; worldY: number; layoutIndex: number; rareIndex: number }>;
+      inside: { tubeId: string; x: number; y: number } | null;
+      looted: string[];
+    };
+    __teleportToLavaTube?: (index?: number) => { success: boolean; id?: string };
+    __tubeReach?: (kind: 'ice' | 'rare' | 'exit', index?: number) => boolean;
     __getBounties?: () => { active: Array<{ id: string; progress: number }>; boardSol: number; taken: string[]; completedCount: number };
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
