@@ -49,6 +49,18 @@ import {
   type OxygenState,
 } from './oxygen';
 import {
+  createWeatherRepair,
+  findStationNear,
+  getStormForecastS,
+  isNearStationTile,
+  lockWeatherRepair,
+  placeWeatherStations,
+  stepWeatherRepair,
+  type WeatherRepairState,
+  type WeatherStation,
+} from './weatherStations';
+import { WEATHER_FACTS } from '../../data/weatherFacts';
+import {
   findOutpostNear,
   isNearOutpostTile,
   outpostActionKey,
@@ -118,6 +130,17 @@ function hasMinorFindNear(world: WorldChunkManager, tx: number, ty: number, radi
   }
   return false;
 }
+
+/** Nearby weather station and repair progress (for the interact prompt). */
+export interface WeatherHudState {
+  station: WeatherStation | null;
+  repairing: boolean;
+  hits: number;
+  /** Stations repaired so far (the forecast reach depends on it). */
+  repairedCount: number;
+}
+
+export type WeatherRepairEvent = 'start' | 'hit' | 'miss' | 'done' | 'cancel';
 
 /** What the outpost button shows: hidden, a deploy offer, or pack-up beside one. */
 export interface OutpostHudState {
@@ -220,6 +243,15 @@ export interface WorldUpdateParams {
   collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
   fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
   meteorRef: React.MutableRefObject<MeteorShowerState>;
+  weatherStationsRef: React.MutableRefObject<WeatherStation[]>;
+  weatherStationsKeyRef: React.MutableRefObject<string>;
+  repairedWeatherStationIdsRef: React.MutableRefObject<Set<string>>;
+  weatherRepairRef: React.MutableRefObject<WeatherRepairState | null>;
+  lastWeatherHudKeyRef: React.MutableRefObject<string>;
+  setWeatherHud: (v: WeatherHudState) => void;
+  onWeatherRepairEvent: (kind: WeatherRepairEvent, station: WeatherStation) => void;
+  lastForecastSRef: React.MutableRefObject<number | null>;
+  setStormForecastS: (v: number | null) => void;
   outpostsRef: React.MutableRefObject<Outpost[]>;
   outpostConfirmRef: React.MutableRefObject<OutpostConfirmState | null>;
   lastOutpostHudKeyRef: React.MutableRefObject<string>;
@@ -378,6 +410,15 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     collectedMinorFindIdsRef,
     fieldSitesRef,
     meteorRef,
+    weatherStationsRef,
+    weatherStationsKeyRef,
+    repairedWeatherStationIdsRef,
+    weatherRepairRef,
+    lastWeatherHudKeyRef,
+    setWeatherHud,
+    onWeatherRepairEvent,
+    lastForecastSRef,
+    setStormForecastS,
     outpostsRef,
     outpostConfirmRef,
     lastOutpostHudKeyRef,
@@ -573,7 +614,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     isTileOk: (tx, ty) =>
       collision.isTileWalkable(tx, ty) &&
       !world.isExcludedForMinorFind(tx, ty) &&
-      Math.hypot(tx - outpostShipTileX, ty - outpostShipTileY) <= PLAY_RADIUS_TILES,
+      Math.hypot(tx - outpostShipTileX, ty - outpostShipTileY) <= PLAY_RADIUS_TILES &&
+      !isNearStationTile(tx, ty, weatherStationsRef.current, GAME_CONSTANTS.WEATHER_STATION.CLEARANCE_TILES),
   });
   const outpostPending = outpostConfirmRef.current;
   // Armed only while the pending confirm is for this exact action (stepping away re-arms on the next press)
@@ -1497,6 +1539,85 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   setNearbySample(nearestSample);
   nearbySampleRef.current = nearestSample;
 
+  // Weather stations: placed once per world/ship position, kept clear of finds, caches and samples
+  const wxCfg = GAME_CONSTANTS.WEATHER_STATION;
+  const wxShipTileX = Math.floor(ship.x / 16);
+  const wxShipTileY = Math.floor(ship.y / 16);
+  const wxKey = `${worldSeed}_${wxShipTileX}_${wxShipTileY}`;
+  if (weatherStationsKeyRef.current !== wxKey && (ship.x !== 0 || ship.y !== 0)) {
+    weatherStationsKeyRef.current = wxKey;
+    weatherStationsRef.current = placeWeatherStations({
+      seed: String(worldSeed),
+      shipTileX: wxShipTileX,
+      shipTileY: wxShipTileY,
+      factCount: WEATHER_FACTS.length,
+      isTileOk: (tx, ty) =>
+        collision.isTileWalkable(tx, ty) &&
+        !world.isExcludedForMinorFind(tx, ty) &&
+        Math.hypot(tx - wxShipTileX, ty - wxShipTileY) <= PLAY_RADIUS_TILES &&
+        !hasMinorFindNear(world, tx, ty, wxCfg.CLEARANCE_TILES) &&
+        !samplesList.some((s) => Math.hypot(s.worldX / 16 - (tx + 0.5), s.worldY / 16 - (ty + 0.5)) < wxCfg.CLEARANCE_TILES + 1),
+    });
+  }
+  const wxStations = weatherStationsRef.current;
+  const wxRepaired = repairedWeatherStationIdsRef.current;
+  const wxRepair = weatherRepairRef.current;
+  let wxRepairStation: WeatherStation | null = null;
+  if (wxRepair) {
+    wxRepairStation = wxStations.find((s) => s.id === wxRepair.stationId) ?? null;
+    const tooFar =
+      !wxRepairStation ||
+      Math.hypot(player.x - wxRepairStation.worldX, player.y - wxRepairStation.worldY) > wxCfg.INTERACT_RADIUS_PX * 1.8;
+    if (tooFar || isDroneFlying || isDrivingRover || oxygenRef.current.isRespawning || isLaunching || showEnding) {
+      weatherRepairRef.current = null;
+      if (wxRepairStation) onWeatherRepairEvent('cancel', wxRepairStation);
+      wxRepairStation = null;
+    } else if (!isPaused) {
+      stepWeatherRepair(wxRepair, dt);
+    }
+  }
+  const nearestStation =
+    isDroneFlying || isDrivingRover
+      ? null
+      : (wxRepairStation ?? findStationNear(player.x, player.y, wxStations, wxCfg.INTERACT_RADIUS_PX, wxRepaired));
+  const activeRepair = weatherRepairRef.current;
+  const wxHudKey = `${nearestStation?.id ?? ''}|${activeRepair ? 1 : 0}|${activeRepair?.hits ?? 0}|${wxRepaired.size}`;
+  if (wxHudKey !== lastWeatherHudKeyRef.current) {
+    lastWeatherHudKeyRef.current = wxHudKey;
+    setWeatherHud({
+      station: nearestStation,
+      repairing: activeRepair !== null,
+      hits: activeRepair?.hits ?? 0,
+      repairedCount: wxRepaired.size,
+    });
+  }
+  /** [E]/Space/tap beside a station: start the repair, or lock the needle while repairing. */
+  const handleWeatherInteract = (): boolean => {
+    const repair = weatherRepairRef.current;
+    if (repair && wxRepairStation) {
+      const done = lockWeatherRepair(repair, Math.random);
+      if (done) {
+        weatherRepairRef.current = null;
+        onWeatherRepairEvent('done', wxRepairStation);
+      } else if (repair.flashS > 0) {
+        onWeatherRepairEvent(repair.lastResult === 'hit' ? 'hit' : 'miss', wxRepairStation);
+      }
+      return true;
+    }
+    return false;
+  };
+
+  // Storm forecast from the repaired weather network (clear skies only)
+  const forecastS = getStormForecastS({
+    repairedCount: wxRepaired.size,
+    stormPhase: stormPhaseRef.current,
+    stormTimerS: stormTimerRef.current,
+  });
+  if (forecastS !== lastForecastSRef.current) {
+    lastForecastSRef.current = forecastS;
+    setStormForecastS(forecastS);
+  }
+
   // Check nearby minor finds in the player's current and adjacent chunks (max 3x3 chunks, zero allocation)
   const isNightForFinds =
     solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
@@ -1522,6 +1643,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       !world.isExcludedForMinorFind(tx, ty) &&
       Math.hypot(tx - shipTileX, ty - shipTileY) <= PLAY_RADIUS_TILES &&
       !hasMinorFindNear(world, tx, ty, METEOR_FIND_CLEARANCE_TILES) &&
+      !isNearStationTile(tx, ty, wxStations, METEOR_FIND_CLEARANCE_TILES) &&
       // Geology samples win the [E] chain over finds, so keep fragments clear of them too
       !samplesList.some(
         (s) =>
@@ -1724,7 +1846,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     touchStateRef.current.interact = false;
 
     if (!isPaused && !isDroneFlying) {
-      if (nearestActive) {
+      if (handleWeatherInteract()) {
+        // Needle locked on the weather station repair
+      } else if (nearestActive) {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
         triggerShipInteract();
@@ -1740,6 +1864,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerMinorFindCollect(nearestMinorFind);
       } else if (nearestCache) {
         triggerO2CacheOpen(nearestCache);
+      } else if (nearestStation) {
+        weatherRepairRef.current = createWeatherRepair(nearestStation.id, Math.random);
+        onWeatherRepairEvent('start', nearestStation);
       }
     }
   }
@@ -1748,7 +1875,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   if (heldKeysRef.current.has('Space')) {
     heldKeysRef.current.delete('Space');
     if (!isPaused && !isDroneFlying) {
-      if (nearestActive) {
+      if (handleWeatherInteract()) {
+        // Needle locked on the weather station repair
+      } else if (nearestActive) {
         triggerEquipmentInteract(nearestActive);
       } else if (nearShip) {
         triggerShipInteract();
@@ -1764,6 +1893,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerMinorFindCollect(nearestMinorFind);
       } else if (nearestCache) {
         triggerO2CacheOpen(nearestCache);
+      } else if (nearestStation) {
+        weatherRepairRef.current = createWeatherRepair(nearestStation.id, Math.random);
+        onWeatherRepairEvent('start', nearestStation);
       } else {
         triggerSonarScan();
       }

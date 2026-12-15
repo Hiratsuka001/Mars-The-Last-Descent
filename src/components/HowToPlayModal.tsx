@@ -123,6 +123,21 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
           </div>
 
           <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div className="w-9 h-9 rounded-lg bg-sky-950/80 border border-sky-400/40 flex items-center justify-center text-sky-200 font-bold shrink-0">
+              📡
+            </div>
+            <div>
+              <div className="font-bold text-white text-[13px] flex items-center gap-2">
+                WEATHER STATIONS
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-mono">NEW</span>
+              </div>
+              <div className="text-slate-400 text-[11px] font-sans">
+                Broken masts (amber triangles on the map) ring the landing site. Press <span className="text-cyan-300 font-mono font-bold">[E]</span> and lock the needle in the green band to fix one. Every station you fix warns of dust storms further ahead.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
             <div className="w-9 h-9 rounded-lg bg-slate-800/80 border border-cyan-400/40 flex items-center justify-center text-cyan-200 font-bold shrink-0">
               ⛺
             </div>

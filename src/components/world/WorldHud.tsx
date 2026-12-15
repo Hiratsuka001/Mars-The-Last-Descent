@@ -24,7 +24,8 @@ import { isDebugMode } from '../../systems/debug';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
 import type { MinorFindItem, O2CacheItem } from '../../world/chunk';
-import type { OutpostHudState } from './worldUpdate';
+import type { OutpostHudState, WeatherHudState } from './worldUpdate';
+import { GAME_CONSTANTS } from '../../data/gameFacts';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
 import { VirtualJoystick } from '../VirtualJoystick';
@@ -103,6 +104,8 @@ export interface WorldHudProps {
   nearbySample: PlacedSample | null;
   nearbyMinorFind: MinorFindItem | null;
   nearbyO2Cache: O2CacheItem | null;
+  weatherHud: WeatherHudState;
+  stormForecastS: number | null;
   outpostHud: OutpostHudState;
   onTriggerOutpostAction: () => void;
   canProbeCanyon: boolean;
@@ -179,6 +182,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   nearbySample,
   nearbyMinorFind,
   nearbyO2Cache,
+  weatherHud,
+  stormForecastS,
   outpostHud,
   onTriggerOutpostAction,
   canProbeCanyon,
@@ -189,7 +194,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
   // Context buttons already stacked above the joystick, below the outpost button
   const outpostStackBelow =
-    (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache ? 1 : 0) +
+    (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station ? 1 : 0) +
     (roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover) ? 1 : 0);
   const [isSmUp, setIsSmUp] = React.useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
@@ -561,6 +566,20 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                   {stormHud.timeLeftS}s
                 </span>
               )}
+            </div>
+          )}
+          {stormHud.phase === 'clear' && stormForecastS !== null && (
+            <div
+              data-testid="storm-forecast-hud"
+              title={`Forecast from ${weatherHud.repairedCount} repaired weather station${weatherHud.repairedCount === 1 ? '' : 's'}`}
+              className={`px-3 py-1.5 rounded-xl border font-mono text-[11px] shadow-lg flex items-center gap-2 ${
+                stormForecastS <= 30
+                  ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                  : 'bg-slate-950/85 border-sky-400/60 text-sky-200'
+              }`}
+            >
+              <Wind className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              <span className="font-bold text-white whitespace-nowrap">FORECAST: STORM IN {stormForecastS}s</span>
             </div>
           )}
           {supplyDropHud && (
@@ -1185,7 +1204,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="rover-action-prompt"
             onClick={onTriggerRoverToggle}
             className={`hidden sm:flex absolute ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station
                 ? 'bottom-28'
                 : 'bottom-14'
             } left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border ${
@@ -1208,7 +1227,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache) && (
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station) && (
           <div
             data-testid="interact-prompt"
             onClick={onTouchInteract}
@@ -1238,7 +1257,11 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                                 ? oxygenHud.visible
                                   ? 'DIG UP BURIED O₂ CANISTER'
                                   : 'DIG UP BURIED CANISTER'
-                                : 'INTERACT'}
+                                : weatherHud.station
+                                  ? weatherHud.repairing
+                                    ? `LOCK NEEDLE IN THE GREEN (${weatherHud.hits}/${GAME_CONSTANTS.WEATHER_STATION.HITS_REQUIRED})`
+                                    : `REPAIR WEATHER STATION (+${GAME_CONSTANTS.WEATHER_STATION.REPAIR_RP} RP)`
+                                  : 'INTERACT'}
             </span>
           </div>
         )}
@@ -1330,7 +1353,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="touch-rover-btn"
             onClick={onTriggerRoverToggle}
             className={`sm:hidden fixed ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station
                 ? 'bottom-[212px]'
                 : 'bottom-[164px]'
             } left-4 z-30 px-3.5 py-2.5 rounded-2xl font-bold font-mono text-xs shadow-lg flex items-center gap-2 cursor-pointer pointer-events-auto border ${
@@ -1362,7 +1385,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="touch-fetch-btn"
             onClick={onTriggerNovaFetch}
             className={`sm:hidden fixed ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station
                 ? roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover)
                   ? 'bottom-[260px]'
                   : 'bottom-[212px]'
@@ -1381,7 +1404,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache) && (
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station) && (
           <button
             data-testid="touch-interact-btn"
             onClick={onTouchInteract}
@@ -1428,7 +1451,11 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                                 ? oxygenHud.visible
                                   ? '[E] DIG UP O₂'
                                   : '[E] DIG UP'
-                                : '[E] INTERACT'}
+                                : weatherHud.station
+                                  ? weatherHud.repairing
+                                    ? `TAP: LOCK (${weatherHud.hits}/${GAME_CONSTANTS.WEATHER_STATION.HITS_REQUIRED})`
+                                    : '[E] REPAIR MAST'
+                                  : '[E] INTERACT'}
             </span>
           </button>
         )}

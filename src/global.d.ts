@@ -89,6 +89,13 @@ declare global {
     };
     __teleportToMeteorFragment?: () => { success: boolean; id?: string };
     __setResearchPoints?: (rp: number) => void;
+    __getWeatherStations?: () => {
+      stations: Array<{ id: string; tileX: number; tileY: number; worldX: number; worldY: number; factIndex: number; repaired: boolean }>;
+      repair: { stationId: string; needle: number; dir: 1 | -1; zoneStart: number; zoneWidth: number; hits: number; misses: number; flashS: number } | null;
+      forecastS: number | null;
+    };
+    __teleportToWeatherStation?: (index?: number) => { success: boolean; id?: string };
+    __setStormTimer?: (seconds: number) => void;
     __getOutposts?: () => Array<{ id: string; tileX: number; tileY: number; worldX: number; worldY: number }>;
     __triggerOutpostAction?: () => void;
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };

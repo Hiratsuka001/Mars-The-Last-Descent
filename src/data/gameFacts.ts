@@ -61,6 +61,25 @@ export const GAME_CONSTANTS = {
     ALARM_INTERVAL_S: 1.8,
     RESPAWN_FADE_DURATION_S: 1.5,
   },
+  WEATHER_STATION: {
+    /** One station per entry, at roughly this distance from the ship (tiles). */
+    DISTANCES_TILES: [22, 34, 46, 60, 76, 94] as const,
+    SEARCH_RADIUS_TILES: 8,
+    MIN_SPACING_TILES: 16,
+    INTERACT_RADIUS_PX: 28,
+    /** Repair puzzle: lock the sweeping needle in the band this many times. */
+    HITS_REQUIRED: 3,
+    SWEEP_TIME_S: 1.1,
+    ZONE_WIDTH: 0.18,
+    ZONE_WIDEN_ON_MISS: 0.04,
+    ZONE_MAX_WIDTH: 0.34,
+    LOCK_FLASH_S: 0.35,
+    REPAIR_RP: 1,
+    /** Seconds ahead the network sees the next storm with 1, 2, 3+ stations repaired. */
+    FORECAST_HORIZON_S: [45, 90, Infinity] as const,
+    /** Keep finds, fragments and outposts this far from stations (tiles). */
+    CLEARANCE_TILES: 3,
+  },
   OUTPOST: {
     /** RP deposit for the 1st, 2nd and 3rd outpost. */
     COSTS: [3, 5, 8] as const,

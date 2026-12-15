@@ -26,6 +26,12 @@ export interface FieldSitesMinimapContext {
   scannedSurveySiteIds: ReadonlySet<string>;
 }
 
+/** Weather stations on the map: explored ones amber, repaired ones green. */
+export interface WeatherStationsMinimapContext {
+  stations: readonly { id: string; tileX: number; tileY: number }[];
+  repairedIds: ReadonlySet<string>;
+}
+
 /** A fresh meteorite fragment on the ground (map pip). */
 export interface MeteorFragmentMarker {
   item: { tileX: number; tileY: number };
@@ -324,7 +330,8 @@ export class MinimapRenderer {
     rover?: RoverMinimapContext | null,
     fieldSites?: FieldSitesMinimapContext | null,
     meteorFragments?: readonly MeteorFragmentMarker[] | null,
-    outposts?: readonly { tileX: number; tileY: number }[] | null
+    outposts?: readonly { tileX: number; tileY: number }[] | null,
+    weatherStations?: WeatherStationsMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -647,6 +654,9 @@ export class MinimapRenderer {
     if (outposts && outposts.length > 0) {
       this.renderOutpostMarkers(targetCtx, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, outposts, false);
     }
+    if (weatherStations && weatherStations.stations.length > 0) {
+      this.renderWeatherStationMarkers(targetCtx, fog, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, weatherStations, false);
+    }
 
     // 4a-rover. Unlocked Mars LRV Rover Marker & Battery Status
     if (rover?.unlocked) {
@@ -801,7 +811,8 @@ export class MinimapRenderer {
     rover?: RoverMinimapContext | null,
     fieldSites?: FieldSitesMinimapContext | null,
     meteorFragments?: readonly MeteorFragmentMarker[] | null,
-    outposts?: readonly { tileX: number; tileY: number }[] | null
+    outposts?: readonly { tileX: number; tileY: number }[] | null,
+    weatherStations?: WeatherStationsMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -1067,6 +1078,9 @@ export class MinimapRenderer {
     if (outposts && outposts.length > 0) {
       this.renderOutpostMarkers(targetCtx, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, outposts, true);
     }
+    if (weatherStations && weatherStations.stations.length > 0) {
+      this.renderWeatherStationMarkers(targetCtx, fog, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, weatherStations, true);
+    }
 
     if (rover?.unlocked) {
       this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, true);
@@ -1241,6 +1255,39 @@ export class MinimapRenderer {
         targetCtx.textAlign = 'center';
         targetCtx.fillText('DRONE', dmx, dmy - 8);
       }
+    }
+    targetCtx.restore();
+  }
+
+  private renderWeatherStationMarkers(
+    targetCtx: CanvasRenderingContext2D,
+    fog: FogOfWarSystem,
+    playerTileX: number,
+    playerTileY: number,
+    center: number,
+    scale: number,
+    viewRadius: number,
+    ctxStations: WeatherStationsMinimapContext,
+    isOverlay: boolean,
+  ): void {
+    const s = isOverlay ? 4 : 3;
+    targetCtx.save();
+    for (const st of ctxStations.stations) {
+      const repaired = ctxStations.repairedIds.has(st.id);
+      if (!repaired && !fog.isExplored(st.tileX, st.tileY)) continue;
+      const dx = st.tileX - playerTileX;
+      const dy = st.tileY - playerTileY;
+      if (Math.abs(dx) > viewRadius || Math.abs(dy) > viewRadius) continue;
+      const mx = center + dx * scale;
+      const my = center + dy * scale;
+      // Small upward triangle (a mast)
+      targetCtx.fillStyle = repaired ? '#22c55e' : '#f59e0b';
+      targetCtx.beginPath();
+      targetCtx.moveTo(mx, my - s);
+      targetCtx.lineTo(mx + s, my + s);
+      targetCtx.lineTo(mx - s, my + s);
+      targetCtx.closePath();
+      targetCtx.fill();
     }
     targetCtx.restore();
   }

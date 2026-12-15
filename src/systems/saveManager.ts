@@ -54,6 +54,8 @@ export interface WorldSaveData {
   scannedSurveySiteIds?: string[];
   /** Deployed field outposts (tile positions). */
   outposts?: { tileX: number; tileY: number }[];
+  /** Weather stations repaired (positions are derived from the seed). */
+  repairedWeatherStationIds?: string[];
   collectedMinorFindCategories?: string[];
   minorFindProgress?: number;
   analysedSampleIds?: string[];
@@ -290,6 +292,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     openedO2CacheIds: toPrefixedIds(raw.openedO2CacheIds, 'o2c_'),
     scannedSurveySiteIds: toPrefixedIds(raw.scannedSurveySiteIds, 'svy_'),
     outposts: sanitizeOutpostTiles(raw.outposts),
+    repairedWeatherStationIds: toPrefixedIds(raw.repairedWeatherStationIds, 'wx_', 64),
     collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
     analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),

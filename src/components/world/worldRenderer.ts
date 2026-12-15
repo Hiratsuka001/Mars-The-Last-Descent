@@ -20,6 +20,7 @@ import type { ScoutDroneState } from './drone';
 import type { FieldSitesRuntime } from './fieldSites';
 import type { MeteorShowerState } from './meteorShower';
 import type { Outpost } from './outposts';
+import type { WeatherRepairState, WeatherStation } from './weatherStations';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import {
@@ -69,6 +70,9 @@ export interface WorldRenderParams {
   fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
   meteorRef: React.MutableRefObject<MeteorShowerState>;
   outpostsRef: React.MutableRefObject<Outpost[]>;
+  weatherStationsRef: React.MutableRefObject<WeatherStation[]>;
+  repairedWeatherStationIdsRef: React.MutableRefObject<Set<string>>;
+  weatherRepairRef: React.MutableRefObject<WeatherRepairState | null>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -134,6 +138,9 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     fieldSitesRef,
     meteorRef,
     outpostsRef,
+    weatherStationsRef,
+    repairedWeatherStationIdsRef,
+    weatherRepairRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -415,6 +422,79 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           c.arc(x + 0.5, baseY - 6, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * scanProgress);
           c.stroke();
           c.restore();
+        }
+      },
+    });
+  }
+
+  // Weather stations: broken (leaning, sparking) or repaired (upright, spinning cups)
+  const wxStations = weatherStationsRef.current;
+  const wxRepaired = repairedWeatherStationIdsRef.current;
+  for (let i = 0; i < wxStations.length; i++) {
+    const st = wxStations[i];
+    if (st.worldX < minWorldX - 24 || st.worldX > maxWorldX + 24 || st.worldY < minWorldY - 24 || st.worldY > maxWorldY + 40) continue;
+    const fixed = wxRepaired.has(st.id);
+    renderList.push({
+      type: 'fieldSite',
+      sortY: st.worldY,
+      render: (c) => {
+        const x = Math.round(st.worldX);
+        const y = Math.round(st.worldY);
+        c.fillStyle = 'rgba(20, 8, 4, 0.4)';
+        c.beginPath();
+        c.ellipse(x, y, 7, 2.5, 0, 0, Math.PI * 2);
+        c.fill();
+        // Tripod feet
+        c.fillStyle = '#64748b';
+        c.fillRect(x - 6, y - 1, 3, 2);
+        c.fillRect(x + 3, y - 1, 3, 2);
+        c.fillRect(x - 1, y - 3, 2, 3);
+        // Instrument box
+        c.fillStyle = fixed ? '#e2e8f0' : '#94a3b8';
+        c.fillRect(x - 4, y - 8, 8, 5);
+        c.fillStyle = fixed ? '#22c55e' : '#7f1d1d';
+        c.fillRect(x + 1, y - 7, 2, 2);
+        c.save();
+        c.translate(x, y - 8);
+        if (!fixed) c.rotate(0.45);
+        // Mast
+        c.fillStyle = '#cbd5e1';
+        c.fillRect(-1, -18, 2, 18);
+        // Solar panel
+        c.fillStyle = '#1e3a8a';
+        c.fillRect(-7, -10, 5, 3);
+        c.fillStyle = '#60a5fa';
+        c.fillRect(-6, -10, 1, 3);
+        // Crossarm + anemometer cups
+        c.fillStyle = '#cbd5e1';
+        if (fixed) {
+          c.fillRect(-5, -19, 10, 1);
+          const spin = Math.floor(time / 90) % 2 === 0;
+          c.fillStyle = '#f8fafc';
+          c.fillRect(spin ? -6 : -5, spin ? -21 : -20, 2, 2);
+          c.fillRect(spin ? 4 : 3, spin ? -19 : -20, 2, 2);
+        } else {
+          // Crossarm hanging off one bolt
+          c.save();
+          c.translate(1, -18);
+          c.rotate(1.1);
+          c.fillRect(0, 0, 9, 1);
+          c.restore();
+        }
+        c.restore();
+        if (!fixed) {
+          // Dangling cable and a sputtering spark
+          c.strokeStyle = '#f59e0b';
+          c.lineWidth = 1;
+          c.beginPath();
+          c.moveTo(x + 4, y - 6);
+          c.quadraticCurveTo(x + 9, y - 2, x + 8, y + 1);
+          c.stroke();
+          if (Math.floor(time / 140 + i) % 5 === 0) {
+            c.fillStyle = '#fde047';
+            c.fillRect(x + 7, y, 2, 2);
+            c.fillRect(x + 9, y - 2, 1, 1);
+          }
         }
       },
     });
@@ -1363,6 +1443,52 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   }
 
   // ==========================================
+  // PASS 3a5: WEATHER STATION STATUS LIGHTS + REPAIR GAUGE
+  // ==========================================
+  if (isNightRender && wxStations.length > 0) {
+    for (let i = 0; i < wxStations.length; i++) {
+      const st = wxStations[i];
+      if (!wxRepaired.has(st.id)) continue;
+      const lx = viewCenterW + (st.worldX + 2 - camRenderX) * cameraScale;
+      const ly = viewCenterH + (st.worldY - 6 - camRenderY) * cameraScale;
+      if (lx < -40 || ly < -40 || lx > canvas.width + 40 || ly > canvas.height + 40) continue;
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.85)';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 1.5 * (cameraScale / 3) + 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const wxRepairState = weatherRepairRef.current;
+  if (wxRepairState) {
+    const gw = Math.min(220, canvas.width * 0.5);
+    const gh = 16;
+    const gx = viewCenterW - gw / 2;
+    // Below the explorer: NOVA's speech bubble uses the space above
+    const gy = viewCenterH + (player.y - camRenderY) * cameraScale + 22 * (cameraScale / 3) + 30;
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+    ctx.fillRect(gx - 6, gy - 22, gw + 12, gh + 30);
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(gx - 6, gy - 22, gw + 12, gh + 30);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('CALIBRATE WIND SENSOR', gx, gy - 9);
+    ctx.textAlign = 'right';
+    const hitsReq = GAME_CONSTANTS.WEATHER_STATION.HITS_REQUIRED;
+    ctx.fillText(`${wxRepairState.hits}/${hitsReq}`, gx + gw, gy - 9);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(gx, gy, gw, gh);
+    const flashing = wxRepairState.flashS > 0;
+    ctx.fillStyle = flashing && wxRepairState.lastResult === 'miss' ? 'rgba(239, 68, 68, 0.75)' : 'rgba(34, 197, 94, 0.8)';
+    ctx.fillRect(gx + wxRepairState.zoneStart * gw, gy, wxRepairState.zoneWidth * gw, gh);
+    ctx.fillStyle = flashing ? (wxRepairState.lastResult === 'hit' ? '#bbf7d0' : '#fecaca') : '#f8fafc';
+    ctx.fillRect(gx + wxRepairState.needle * gw - 1.5, gy - 3, 3, gh + 6);
+    ctx.restore();
+  }
+
+  // ==========================================
   // PASS 3b: SONAR RADAR EXPANDING WAVE
   // ==========================================
   if (sonarWaveRef.current && sonarWaveRef.current.active) {
@@ -1753,6 +1879,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         fieldSites,
         meteor.fragments,
         outposts,
+        { stations: wxStations, repairedIds: wxRepaired },
       );
     }
   }
@@ -1787,6 +1914,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         fieldSites,
         meteor.fragments,
         outposts,
+        { stations: wxStations, repairedIds: wxRepaired },
       );
     }
   }

@@ -32,7 +32,9 @@ import {
   type Outpost,
   type OutpostConfirmState,
 } from './world/outposts';
-import type { OutpostHudState } from './world/worldUpdate';
+import type { OutpostHudState, WeatherHudState, WeatherRepairEvent } from './world/worldUpdate';
+import { getForecastHorizonS, type WeatherRepairState, type WeatherStation } from './world/weatherStations';
+import { WEATHER_FACTS } from '../data/weatherFacts';
 import {
   createMeteorShowerState,
   directionLabel,
@@ -231,6 +233,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const outpostConfirmRef = useRef<OutpostConfirmState | null>(null);
   const lastOutpostHudKeyRef = useRef<string>('');
   const triggerOutpostActionRef = useRef<() => void>(() => {});
+  // Weather stations (positions derived from the seed; only repaired IDs are saved)
+  const weatherStationsRef = useRef<WeatherStation[]>([]);
+  const weatherStationsKeyRef = useRef<string>('');
+  const repairedWeatherStationIdsRef = useRef<Set<string>>(new Set());
+  const weatherRepairRef = useRef<WeatherRepairState | null>(null);
+  const lastWeatherHudKeyRef = useRef<string>('');
+  const lastForecastSRef = useRef<number | null>(null);
+  const forecastAnnouncedRef = useRef<boolean>(false);
+  const [weatherHud, setWeatherHud] = useState<WeatherHudState>({ station: null, repairing: false, hits: 0, repairedCount: 0 });
+  const [stormForecastS, setStormForecastS] = useState<number | null>(null);
+
   const [outpostHud, setOutpostHud] = useState<OutpostHudState>({
     mode: 'hidden',
     rp: 0,
@@ -661,6 +674,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
       outpostsRef.current = (worldSave.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
+      repairedWeatherStationIdsRef.current = new Set(worldSave.repairedWeatherStationIds ?? []);
+      weatherStationsKeyRef.current = '';
+      weatherRepairRef.current = null;
+      lastWeatherHudKeyRef.current = '';
+      lastForecastSRef.current = null;
+      forecastAnnouncedRef.current = false;
       outpostConfirmRef.current = null;
       lastOutpostHudKeyRef.current = '';
       fieldSitesRef.current = createFieldSitesRuntime(
@@ -822,6 +841,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
       outpostsRef.current = [];
+      repairedWeatherStationIdsRef.current = new Set();
+      weatherStationsKeyRef.current = '';
+      weatherRepairRef.current = null;
+      lastWeatherHudKeyRef.current = '';
+      lastForecastSRef.current = null;
+      forecastAnnouncedRef.current = false;
       outpostConfirmRef.current = null;
       lastOutpostHudKeyRef.current = '';
       fieldSitesRef.current = createFieldSitesRuntime();
@@ -1195,6 +1220,24 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       upgradesRef.current = next;
       setUpgrades(next);
       return next;
+    };
+    window.__getWeatherStations = () => ({
+      stations: weatherStationsRef.current.map((s) => ({ ...s, repaired: repairedWeatherStationIdsRef.current.has(s.id) })),
+      repair: weatherRepairRef.current ? { ...weatherRepairRef.current } : null,
+      forecastS: lastForecastSRef.current,
+    });
+    window.__teleportToWeatherStation = (index?: number) => {
+      const list = weatherStationsRef.current;
+      const st =
+        typeof index === 'number'
+          ? list[index]
+          : list.find((s) => !repairedWeatherStationIdsRef.current.has(s.id));
+      if (!st) return { success: false };
+      placePlayerAt(st.worldX, st.worldY);
+      return { success: true, id: st.id };
+    };
+    window.__setStormTimer = (seconds: number) => {
+      stormTimerRef.current = Math.max(0, seconds);
     };
     window.__setResearchPoints = (rp: number) => {
       const next = Math.max(0, Math.floor(rp));
@@ -1765,6 +1808,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__setUpgradeLevel;
       delete window.__triggerMeteorShower;
       delete window.__setResearchPoints;
+      delete window.__getWeatherStations;
+      delete window.__teleportToWeatherStation;
+      delete window.__setStormTimer;
       delete window.__getOutposts;
       delete window.__triggerOutpostAction;
       delete window.__getMeteorState;
@@ -1867,6 +1913,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
         lostMinorFindIds: lostMinorFindIdsRef.current,
         outposts: outpostsRef.current.map((o) => ({ tileX: o.tileX, tileY: o.tileY })),
+        repairedWeatherStationIds: [...repairedWeatherStationIdsRef.current],
         revealedO2CacheIds: [...fieldSitesRef.current.revealedO2CacheIds],
         openedO2CacheIds: [...fieldSitesRef.current.openedO2CacheIds],
         scannedSurveySiteIds: [...fieldSitesRef.current.scannedSurveySiteIds],
@@ -1966,6 +2013,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
       outpostsRef.current = (saved.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
+      repairedWeatherStationIdsRef.current = new Set(saved.repairedWeatherStationIds ?? []);
+      weatherStationsKeyRef.current = '';
+      weatherRepairRef.current = null;
+      lastWeatherHudKeyRef.current = '';
+      lastForecastSRef.current = null;
+      forecastAnnouncedRef.current = false;
       outpostConfirmRef.current = null;
       lastOutpostHudKeyRef.current = '';
       fieldSitesRef.current = createFieldSitesRuntime(
@@ -2076,6 +2129,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     meteorRef.current = createMeteorShowerState();
     meteorAnnouncedShowerRef.current = -1;
     outpostsRef.current = [];
+    repairedWeatherStationIdsRef.current = new Set();
+    weatherStationsKeyRef.current = '';
+    weatherRepairRef.current = null;
+    lastWeatherHudKeyRef.current = '';
+    lastForecastSRef.current = null;
+    forecastAnnouncedRef.current = false;
     outpostConfirmRef.current = null;
     lastOutpostHudKeyRef.current = '';
     fieldSitesRef.current = createFieldSitesRuntime();
@@ -2808,6 +2867,83 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       novaBubbleTimerRef.current = 3.0;
     }
   }, [triggerCameraShake]);
+
+  /** Weather station repair: start, needle locks, completion and cancel. */
+  const handleWeatherRepairEvent = useCallback(
+    (kind: WeatherRepairEvent, station: WeatherStation) => {
+      const cfg = GAME_CONSTANTS.WEATHER_STATION;
+      if (kind === 'hit') {
+        sound.playRepairRatchet();
+        return;
+      }
+      if (kind === 'miss') {
+        sound.playMistake();
+        return;
+      }
+      if (kind === 'start') {
+        sound.playClick();
+        setNovaBubble({
+          text: `This weather mast is down. Lock the needle inside the green band ${cfg.HITS_REQUIRED} times: press [E] or tap when it lines up.`,
+          mood: 'curious',
+        });
+        novaBubbleTimerRef.current = 5.0;
+        generalBubbleCooldownRef.current = 8.0;
+        return;
+      }
+      if (kind === 'cancel') {
+        setNovaBubble({ text: 'Repair paused. The mast will wait for us.', mood: 'curious' });
+        novaBubbleTimerRef.current = 3.0;
+        generalBubbleCooldownRef.current = 6.0;
+        return;
+      }
+      // done
+      const repaired = repairedWeatherStationIdsRef.current;
+      if (repaired.has(station.id)) return;
+      repaired.add(station.id);
+      lastWeatherHudKeyRef.current = '';
+      const nextPoints = researchPointsRef.current + cfg.REPAIR_RP;
+      researchPointsRef.current = nextPoints;
+      setResearchPoints(nextPoints);
+      sound.playSuccess();
+      const total = weatherStationsRef.current.length;
+      const horizon = getForecastHorizonS(repaired.size);
+      const forecastLine =
+        horizon === Infinity
+          ? 'The network now tracks every dust storm before it forms.'
+          : `The network can now see dust storms ${horizon} s ahead.`;
+      const fact = WEATHER_FACTS[station.factIndex % WEATHER_FACTS.length];
+      setNovaBubble({
+        text: `Weather station online (${repaired.size}/${total}, +${cfg.REPAIR_RP} RP)! ${forecastLine} ${fact}`,
+        mood: 'happy',
+      });
+      novaBubbleTimerRef.current = 8.0;
+      generalBubbleCooldownRef.current = 12.0;
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'weather_station_repaired',
+        detail: `(${repaired.size} of ${total} online, +${cfg.REPAIR_RP} RP)`,
+      });
+      triggerAutoSave(true);
+    },
+    [triggerAutoSave],
+  );
+
+  // Heads-up from the weather network shortly before a forecast storm (once per clear spell)
+  useEffect(() => {
+    if (stormForecastS === null) {
+      forecastAnnouncedRef.current = false;
+      return;
+    }
+    if (!forecastAnnouncedRef.current && stormForecastS <= 30 && stormForecastS > 0) {
+      forecastAnnouncedRef.current = true;
+      setNovaBubble({
+        text: `Weather network: dust storm forming, about ${stormForecastS} s out. Time to head for shelter.`,
+        mood: 'warning',
+      });
+      novaBubbleTimerRef.current = 5.0;
+      generalBubbleCooldownRef.current = 8.0;
+    }
+  }, [stormForecastS]);
 
   /** [B] / OUTPOST: arm, then confirm, a deploy or pack-up where the explorer stands. */
   const triggerOutpostAction = useCallback(() => {
@@ -4021,6 +4157,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         onSurveyScanComplete: handleSurveyScanComplete,
         onSurveyFootHint: handleSurveyFootHint,
         onMeteorStep: handleMeteorStep,
+        weatherStationsRef,
+        weatherStationsKeyRef,
+        repairedWeatherStationIdsRef,
+        weatherRepairRef,
+        lastWeatherHudKeyRef,
+        setWeatherHud,
+        onWeatherRepairEvent: handleWeatherRepairEvent,
+        lastForecastSRef,
+        setStormForecastS,
         outpostsRef,
         outpostConfirmRef,
         lastOutpostHudKeyRef,
@@ -4057,6 +4202,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         fieldSitesRef,
         meteorRef,
         outpostsRef,
+        weatherStationsRef,
+        repairedWeatherStationIdsRef,
+        weatherRepairRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -4102,6 +4250,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, handleMeteorStep, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
 
   const handleTouchInteract = useCallback(() => {
+    // Weather repair runs inside the world loop (start and needle locks), so hand the tap over
+    if (weatherRepairRef.current || (weatherHud.station && !nearbyEquipment && !isNearShip && !isNearSupplyDrop && !isNearMysterySite && !nearbySample && !canProbeCanyon && !nearbyMinorFind && !nearbyO2Cache)) {
+      const touch = touchStateRef.current;
+      touch.interact = true;
+      return;
+    }
     if (nearbyEquipment) {
       triggerEquipmentInteract(nearbyEquipment);
     } else if (isNearShip) {
@@ -4119,7 +4273,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     } else if (nearbyO2Cache) {
       triggerO2CacheOpen(nearbyO2Cache);
     }
-  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
+  }, [weatherHud.station, touchStateRef, nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
 
   return (
     <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
@@ -4198,6 +4352,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbyMinorFind={nearbyMinorFind}
         nearbyO2Cache={nearbyO2Cache}
         outpostHud={outpostHud}
+        weatherHud={weatherHud}
+        stormForecastS={stormForecastS}
         onTriggerOutpostAction={triggerOutpostAction}
         canProbeCanyon={canProbeCanyon}
         onTouchInteract={handleTouchInteract}
