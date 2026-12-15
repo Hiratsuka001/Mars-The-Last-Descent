@@ -22,7 +22,14 @@ import type {
   DustStormPhase,
 } from './world/worldTypes';
 export type { WorldSceneConfig };
-import { WorldChunkManager, type MinorFindItem } from '../world/chunk';
+import { WorldChunkManager, type MinorFindItem, type O2CacheItem, type SurveySiteItem } from '../world/chunk';
+import { SURVEY_FACTS } from '../data/surveyFacts';
+import {
+  createFieldSitesRuntime,
+  gatherNearbyChunkItems,
+  revealO2CachesInRadius,
+  type FieldSitesRuntime,
+} from './world/fieldSites';
 import { SeededRNG } from '../world/noise';
 import { MINOR_FIND_DEFS, type MinorFindCategory } from '../data/minorFinds';
 import {
@@ -194,6 +201,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const minorFindProgressRef = useRef<number>(0);
   const shipSafeMinorFindIdsRef = useRef<string[]>([]);
   const lostMinorFindIdsRef = useRef<string[]>([]);
+
+  // Field sites: buried O2 caches & drone survey beacons (state by ID; chunks regenerate)
+  const fieldSitesRef = useRef<FieldSitesRuntime>(createFieldSitesRuntime());
+  const [nearbyO2Cache, setNearbyO2Cache] = useState<O2CacheItem | null>(null);
 
   // Suit Oxygen (O2) & Relaxed Exploration Mode
   const relaxedModeRef = useRef<boolean>(isRelaxedModeEnabled());
@@ -615,6 +626,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       collectedSamplesRef.current = worldSave.collectedSampleIds || [];
       const loadedMinorIds = Array.isArray(worldSave.collectedMinorFindIds) ? worldSave.collectedMinorFindIds : [];
       const loadedLostMinorIds = Array.isArray(worldSave.lostMinorFindIds) ? worldSave.lostMinorFindIds : [];
+      fieldSitesRef.current = createFieldSitesRuntime(
+        worldSave.revealedO2CacheIds ?? [],
+        worldSave.openedO2CacheIds ?? [],
+        worldSave.scannedSurveySiteIds ?? [],
+      );
+      setNearbyO2Cache(null);
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       lostMinorFindIdsRef.current = loadedLostMinorIds;
@@ -765,6 +782,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
       shipSafeMinorFindIdsRef.current = [];
       lostMinorFindIdsRef.current = [];
+      fieldSitesRef.current = createFieldSitesRuntime();
+      setNearbyO2Cache(null);
       oxygenRef.current = createInitialOxygenState(0);
       lastOxygenHudKeyRef.current = '';
 
@@ -1031,6 +1050,116 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       };
     };
     window.__getDroneState = () => ({ ...droneRef.current });
+    window.__getFieldSitesNearby = () => {
+      const fieldSites = fieldSitesRef.current;
+      const cx = Math.floor(playerRef.current.x / 16 / 32);
+      const cy = Math.floor(playerRef.current.y / 16 / 32);
+      const caches: Array<O2CacheItem & { revealed: boolean; opened: boolean }> = [];
+      const sites: Array<SurveySiteItem & { scanned: boolean }> = [];
+      for (let dcy = -1; dcy <= 1; dcy++) {
+        for (let dcx = -1; dcx <= 1; dcx++) {
+          const ch = worldRef.current.getChunk(cx + dcx, cy + dcy);
+          for (const c of ch.o2Caches) {
+            caches.push({
+              ...c,
+              revealed: fieldSites.revealedO2CacheIds.has(c.id),
+              opened: fieldSites.openedO2CacheIds.has(c.id),
+            });
+          }
+          for (const s of ch.surveySites) {
+            sites.push({ ...s, scanned: fieldSites.scannedSurveySiteIds.has(s.id) });
+          }
+        }
+      }
+      return { caches, sites };
+    };
+    window.__getFieldSiteState = () => ({
+      revealed: [...fieldSitesRef.current.revealedO2CacheIds],
+      opened: [...fieldSitesRef.current.openedO2CacheIds],
+      scanned: [...fieldSitesRef.current.scannedSurveySiteIds],
+      scanSiteId: fieldSitesRef.current.surveyScanView.siteId,
+      scanProgress: fieldSitesRef.current.surveyScanView.progress,
+      nearbyCacheId: fieldSitesRef.current.nearbyO2Cache?.id ?? null,
+    });
+    const placePlayerAt = (x: number, y: number) => {
+      playerRef.current.x = x;
+      playerRef.current.y = y;
+      novaRef.current.x = x + 14;
+      novaRef.current.y = y;
+      novaRef.current.trail = [];
+      cameraRef.current.x = x;
+      cameraRef.current.y = y;
+      fogRef.current.revealArea(Math.floor(x / 16), Math.floor(y / 16), 18);
+    };
+    /** Searches outward from the player, chunk ring by ring, for an unopened (and optionally unrevealed) cache. */
+    window.__teleportToO2Cache = (opts?: { unrevealedOnly?: boolean }) => {
+      const fieldSites = fieldSitesRef.current;
+      const pcx = Math.floor(playerRef.current.x / 16 / 32);
+      const pcy = Math.floor(playerRef.current.y / 16 / 32);
+      for (let ring = 0; ring <= 6; ring++) {
+        let best: O2CacheItem | null = null;
+        let bestD = Infinity;
+        for (let dcy = -ring; dcy <= ring; dcy++) {
+          for (let dcx = -ring; dcx <= ring; dcx++) {
+            if (Math.max(Math.abs(dcx), Math.abs(dcy)) !== ring) continue;
+            for (const c of worldRef.current.getChunk(pcx + dcx, pcy + dcy).o2Caches) {
+              if (fieldSites.openedO2CacheIds.has(c.id)) continue;
+              if (opts?.unrevealedOnly && fieldSites.revealedO2CacheIds.has(c.id)) continue;
+              const d = Math.hypot(c.worldX - playerRef.current.x, c.worldY - playerRef.current.y);
+              if (d < bestD) {
+                bestD = d;
+                best = c;
+              }
+            }
+          }
+        }
+        if (best) {
+          placePlayerAt(best.worldX, best.worldY);
+          return { success: true, id: best.id };
+        }
+      }
+      return { success: false };
+    };
+    /** Puts the player on the nearest walkable tile beside an unscanned survey beacon. */
+    window.__teleportNearSurveySite = () => {
+      const fieldSites = fieldSitesRef.current;
+      const pcx = Math.floor(playerRef.current.x / 16 / 32);
+      const pcy = Math.floor(playerRef.current.y / 16 / 32);
+      const reach = GAME_CONSTANTS.FIELD_SITES.SURVEY_MAX_REACH_TILES;
+      for (let ring = 0; ring <= 6; ring++) {
+        for (let dcy = -ring; dcy <= ring; dcy++) {
+          for (let dcx = -ring; dcx <= ring; dcx++) {
+            if (Math.max(Math.abs(dcx), Math.abs(dcy)) !== ring) continue;
+            for (const s of worldRef.current.getChunk(pcx + dcx, pcy + dcy).surveySites) {
+              if (fieldSites.scannedSurveySiteIds.has(s.id)) continue;
+              for (let r = 1; r <= reach; r++) {
+                for (let dy = -r; dy <= r; dy++) {
+                  for (let dx = -r; dx <= r; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+                    if (!collisionRef.current.isTileWalkable(s.tileX + dx, s.tileY + dy)) continue;
+                    placePlayerAt((s.tileX + dx) * 16 + 8, (s.tileY + dy) * 16 + 8);
+                    return { success: true, id: s.id, worldX: s.worldX, worldY: s.worldY, host: s.host };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      return { success: false };
+    };
+    window.__setUpgradeLevel = (key: string, level: number) => {
+      const next = normalizePlayerUpgrades({ ...upgradesRef.current, [key]: level });
+      upgradesRef.current = next;
+      setUpgrades(next);
+      return next;
+    };
+    window.__setDronePosition = (x: number, y: number) => {
+      if (droneRef.current.phase !== 'flying') return false;
+      droneRef.current.x = x;
+      droneRef.current.y = y;
+      return true;
+    };
     window.__teleportToMysterySite = () => {
       const site = mysterySiteRef.current;
       if (!site) return { success: false };
@@ -1551,6 +1680,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getResearchPoints;
       delete window.__getUpgrades;
       delete window.__getDroneState;
+      delete window.__getFieldSitesNearby;
+      delete window.__getFieldSiteState;
+      delete window.__teleportToO2Cache;
+      delete window.__teleportNearSurveySite;
+      delete window.__setDronePosition;
+      delete window.__setUpgradeLevel;
       delete window.__teleportToMysterySite;
       delete window.__getSignalState;
       delete window.__getNovaBondState;
@@ -1648,6 +1783,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         collectedSampleIds: collectedSamplesRef.current,
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
         lostMinorFindIds: lostMinorFindIdsRef.current,
+        revealedO2CacheIds: [...fieldSitesRef.current.revealedO2CacheIds],
+        openedO2CacheIds: [...fieldSitesRef.current.openedO2CacheIds],
+        scannedSurveySiteIds: [...fieldSitesRef.current.scannedSurveySiteIds],
         collectedMinorFindCategories: collectedMinorFindCategoriesRef.current,
         minorFindProgress: minorFindProgressRef.current,
         analysedSampleIds: analysedSampleIdsRef.current,
@@ -1741,6 +1879,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       collectedSamplesRef.current = saved.collectedSampleIds || [];
       const loadedMinorIds = Array.isArray(saved.collectedMinorFindIds) ? saved.collectedMinorFindIds : [];
       const loadedLostMinorIds = Array.isArray(saved.lostMinorFindIds) ? saved.lostMinorFindIds : [];
+      fieldSitesRef.current = createFieldSitesRuntime(
+        saved.revealedO2CacheIds ?? [],
+        saved.openedO2CacheIds ?? [],
+        saved.scannedSurveySiteIds ?? [],
+      );
+      setNearbyO2Cache(null);
       setCollectedMinorFindIds(loadedMinorIds);
       collectedMinorFindArrayRef.current = loadedMinorIds;
       lostMinorFindIdsRef.current = loadedLostMinorIds;
@@ -1840,6 +1984,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     collectedMinorFindIdsRef.current = new Set();
     shipSafeMinorFindIdsRef.current = [];
     lostMinorFindIdsRef.current = [];
+    fieldSitesRef.current = createFieldSitesRuntime();
+    setNearbyO2Cache(null);
     oxygenRef.current = createInitialOxygenState(0);
     lastOxygenHudKeyRef.current = '';
     setCollectedMinorFindCategories([]);
@@ -2045,6 +2191,33 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const minimapLvl = typeof upgradesRef.current.minimap === 'number' ? upgradesRef.current.minimap : (upgradesRef.current.minimap ? 1 : 0);
     const currentRevealRadius = GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[minimapLvl] ?? GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[0];
     fogRef.current.revealArea(currentTileX, currentTileY, currentRevealRadius + GAME_CONSTANTS.SONAR.PING_REVEAL_BONUS_TILES);
+
+    // The ping also finds buried O2 caches inside its radius
+    const fieldSites = fieldSitesRef.current;
+    const caches = gatherNearbyChunkItems(
+      (cx, cy) => worldRef.current.getChunk(cx, cy).o2Caches,
+      Math.floor(currentTileX / 32),
+      Math.floor(currentTileY / 32),
+      fieldSites.scratchCaches,
+    );
+    const newlyRevealed = revealO2CachesInRadius(
+      caches,
+      player.x,
+      player.y,
+      maxRadius,
+      fieldSites.revealedO2CacheIds,
+      fieldSites.openedO2CacheIds,
+    );
+    if (newlyRevealed.length > 0 && !novaDialogueRef.current) {
+      setNovaBubble({
+        text: relaxedModeRef.current
+          ? 'Sonar echo: a buried supply canister! Green dot on the minimap. Dig it up with [E] for the field tally.'
+          : 'Sonar echo: a buried O₂ canister! Green dot on the minimap. Dig it up with [E] to top up your suit.',
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 4.5;
+      generalBubbleCooldownRef.current = 10.0;
+    }
   }, []);
 
   const triggerDroneToggle = useCallback(() => {
@@ -2358,6 +2531,122 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     }
     triggerCollectionReaction(novaBrainRef.current, mf.worldX, mf.worldY);
   }, [triggerAutoSave]);
+
+  /** Adds field-tally ticks (shared with minor finds); returns true if it paid out RP. */
+  const addFieldTallyTicks = useCallback((ticks: number): boolean => {
+    const perRp = GAME_CONSTANTS.MINOR_FINDS.PER_RP;
+    let nextProgress = minorFindProgressRef.current + ticks;
+    let awardedRp = false;
+    if (nextProgress >= perRp) {
+      const rpGain = Math.floor(nextProgress / perRp);
+      nextProgress = nextProgress % perRp;
+      const nextPoints = researchPointsRef.current + rpGain;
+      researchPointsRef.current = nextPoints;
+      setResearchPoints(nextPoints);
+      awardedRp = true;
+    }
+    minorFindProgressRef.current = nextProgress;
+    return awardedRp;
+  }, []);
+
+  const triggerO2CacheOpen = useCallback((cache: O2CacheItem) => {
+    const fieldSites = fieldSitesRef.current;
+    if (fieldSites.openedO2CacheIds.has(cache.id) || !fieldSites.revealedO2CacheIds.has(cache.id)) return;
+    const cfg = GAME_CONSTANTS.FIELD_SITES;
+    fieldSites.openedO2CacheIds.add(cache.id);
+    fieldSites.nearbyO2Cache = null;
+    setNearbyO2Cache(null);
+    sound.playCollectSample();
+
+    const relaxed = relaxedModeRef.current;
+    if (!relaxed) {
+      refillOxygen(oxygenRef.current, cfg.O2_CACHE_REFILL);
+      lastOxygenHudKeyRef.current = '';
+    }
+    const awardedRp = addFieldTallyTicks(cfg.O2_CACHE_PROGRESS_TICKS);
+
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'o2_cache_opened',
+      detail: `(${fieldSites.openedO2CacheIds.size} total${awardedRp ? ', +1 RP' : ''})`,
+    });
+
+    if (!isReduceMotionEnabled()) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        particlesRef.current.push({
+          x: cache.worldX,
+          y: cache.worldY - 4,
+          vx: Math.cos(a) * 30,
+          vy: Math.sin(a) * 20 - 14,
+          alpha: 1,
+          size: 2,
+          color: i % 2 === 0 ? '#86efac' : '#e2e8f0',
+          life: 0,
+          maxLife: 0.7,
+        });
+      }
+    }
+
+    setNovaBubble({
+      text: relaxed
+        ? `Supply canister logged for the field tally${awardedRp ? '. +1 RP!' : '.'}`
+        : `Canister cracked: +${cfg.O2_CACHE_REFILL} suit O₂${awardedRp ? ' and +1 RP' : ''}!`,
+      mood: 'happy',
+    });
+    novaBubbleTimerRef.current = 3.5;
+    generalBubbleCooldownRef.current = 10.0;
+    triggerAutoSave(awardedRp);
+  }, [addFieldTallyTicks, triggerAutoSave]);
+
+  const handleSurveyScanComplete = useCallback((site: SurveySiteItem) => {
+    const fieldSites = fieldSitesRef.current;
+    if (fieldSites.scannedSurveySiteIds.has(site.id)) return;
+    const cfg = GAME_CONSTANTS.FIELD_SITES;
+    fieldSites.scannedSurveySiteIds.add(site.id);
+    sound.playSurveyorPing();
+
+    const nextPoints = researchPointsRef.current + cfg.SURVEY_RP;
+    researchPointsRef.current = nextPoints;
+    setResearchPoints(nextPoints);
+
+    pushNovaEvent({
+      atPlaySeconds: playTimeRef.current,
+      type: 'survey_scanned',
+      detail: `(${site.host === 'brine' ? 'brine pool' : 'rock outcrop'}, ${fieldSites.scannedSurveySiteIds.size} total, +${cfg.SURVEY_RP} RP)`,
+    });
+
+    if (minorFindToastTimeoutRef.current) {
+      clearTimeout(minorFindToastTimeoutRef.current);
+    }
+    const perRp = GAME_CONSTANTS.MINOR_FINDS.PER_RP;
+    setMinorFindToast({
+      name: 'Drone Survey Beacon',
+      fact: SURVEY_FACTS[site.factIndex % SURVEY_FACTS.length],
+      progress: perRp,
+      perRp,
+      awardedRp: true,
+      nightBonus: false,
+    });
+    minorFindToastTimeoutRef.current = setTimeout(() => {
+      setMinorFindToast(null);
+    }, 4500);
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+
+  const handleSurveyFootHint = useCallback((site: SurveySiteItem) => {
+    if (novaDialogueRef.current) return;
+    const where = site.host === 'brine' ? 'out on that brine pool' : 'up on that rock';
+    const droneUnlocked = getUpgradeLevel(upgradesRef.current, 'drone') >= 1;
+    setNovaBubble({
+      text: droneUnlocked
+        ? `Survey beacon ${where}. No way up on foot! Launch the scout drone [X] and hover over it.`
+        : `Survey beacon ${where}. We can't reach it, but a scout drone could (Ship Terminal upgrade).`,
+      mood: 'curious',
+    });
+    novaBubbleTimerRef.current = 4.5;
+    generalBubbleCooldownRef.current = 10.0;
+  }, []);
 
   // Discover Story Spot micro-scene on approach
   const triggerStorySpotDiscover = useCallback((spot: PlacedStorySpot) => {
@@ -3422,6 +3711,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbySampleRef,
         nearbyMinorFindRef,
         collectedMinorFindIdsRef,
+        fieldSitesRef,
         canProbeCanyonRef,
         solTimeRef,
         sonarCooldownRef,
@@ -3444,6 +3734,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         onClearStorm: handleClearStorm,
         setNearbySample,
         setNearbyMinorFind,
+        setNearbyO2Cache,
         setCanProbeCanyon,
         setSolTimeDisplay,
         setSonarCooldown,
@@ -3456,6 +3747,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         triggerExpireSupplyDrop,
         triggerSampleCollect,
         triggerMinorFindCollect,
+        triggerO2CacheOpen,
+        onSurveyScanComplete: handleSurveyScanComplete,
+        onSurveyFootHint: handleSurveyFootHint,
         triggerStorySpotDiscover,
         triggerCanyonProbe,
         triggerSonarScan,
@@ -3483,6 +3777,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbySampleRef,
         collectedMinorFindIdsRef,
         nearbyMinorFindRef,
+        fieldSitesRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -3525,7 +3820,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
+  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
 
   const handleTouchInteract = useCallback(() => {
     if (nearbyEquipment) {
@@ -3542,8 +3837,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       triggerCanyonProbe();
     } else if (nearbyMinorFind) {
       triggerMinorFindCollect(nearbyMinorFind);
+    } else if (nearbyO2Cache) {
+      triggerO2CacheOpen(nearbyO2Cache);
     }
-  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect]);
+  }, [nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
 
   return (
     <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
@@ -3620,6 +3917,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isShipRepaired={isShipRepaired}
         nearbySample={nearbySample}
         nearbyMinorFind={nearbyMinorFind}
+        nearbyO2Cache={nearbyO2Cache}
         canProbeCanyon={canProbeCanyon}
         onTouchInteract={handleTouchInteract}
         onTouchStick={handleTouchStick}

@@ -109,6 +109,21 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
           </div>
 
           <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div className="w-9 h-9 rounded-lg bg-green-950/80 border border-green-500/40 flex items-center justify-center text-green-300 font-bold text-[10px] shrink-0">
+              O₂
+            </div>
+            <div>
+              <div className="font-bold text-white text-[13px] flex items-center gap-2">
+                FIELD SITES
+                <span className="px-1.5 py-0.5 rounded bg-green-500/20 text-green-300 text-[10px] font-mono">NEW</span>
+              </div>
+              <div className="text-slate-400 text-[11px] font-sans">
+                Sonar pings uncover <span className="text-green-300 font-bold">buried O₂ canisters</span> (green dots); dig them up with <span className="text-cyan-300 font-mono font-bold">[E]</span>. Survey beacons on rocks and brine pools need the scout drone (<span className="text-cyan-300 font-mono font-bold">[X]</span>): hover over one to scan it for RP.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
             <div className="w-9 h-9 rounded-lg bg-emerald-950/80 border border-emerald-500/40 flex items-center justify-center text-emerald-300 font-bold shrink-0">
               <Wrench className="w-4 h-4 text-emerald-400" />
             </div>

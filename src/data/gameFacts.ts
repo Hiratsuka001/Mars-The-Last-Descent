@@ -61,6 +61,24 @@ export const GAME_CONSTANTS = {
     ALARM_INTERVAL_S: 1.8,
     RESPAWN_FADE_DURATION_S: 1.5,
   },
+  FIELD_SITES: {
+    /** Chance a chunk holds one buried O2 cache (~1 every 2 chunks). */
+    O2_CACHE_CHANCE: 0.5,
+    O2_CACHE_PLACE_ATTEMPTS: 8,
+    O2_CACHE_REFILL: 30,
+    O2_CACHE_INTERACT_RADIUS_PX: 26,
+    /** Minor-find progress ticks a cache gives (so it still matters in relaxed mode). */
+    O2_CACHE_PROGRESS_TICKS: 1,
+    /** Chance a chunk holds one drone survey beacon (~1 every 3 chunks). */
+    SURVEY_CHANCE: 0.35,
+    /** A survey host must have a walkable tile within this many tiles (well inside the base drone tether). */
+    SURVEY_MAX_REACH_TILES: 4,
+    SURVEY_SCAN_RADIUS_PX: 22,
+    SURVEY_SCAN_TIME_S: 1.5,
+    SURVEY_RP: 1,
+    /** Walking this close to a beacon shows the "launch the drone" hint. */
+    SURVEY_FOOT_HINT_RADIUS_PX: 48,
+  },
   RP: { LANDMARK: 1, DEPTH_SOUNDER: 3, BONUS_3_STAR: 1, MOON_CARRYOVER_CAP: 4 },
   MINOR_FINDS: {
     ATTEMPTS_PER_CHUNK: 6,

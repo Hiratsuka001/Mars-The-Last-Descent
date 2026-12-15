@@ -530,6 +530,10 @@ Spend RP at the crashed ship (costs per level, optional):
 - Ship shelter refills quickly (~${GAME_CONSTANTS.OXYGEN.SHIP_REFILL_TIME_S} s); riding the rover pauses drain and slowly refills (${GAME_CONSTANTS.OXYGEN.ROVER_REFILL_PER_S}/s); orbital supply drops add +${GAME_CONSTANTS.OXYGEN.SUPPLY_DROP_REFILL} O2; wreck shelters halt drain without refilling.
 - At 0%, NOVA retrieves the explorer to the ship (minor finds since the last ship visit are lost; samples, parts, quests, and RP stay). Relaxed Exploration in Settings disables O2 drain.
 
+# Field Sites (game mechanics)
+- Buried O2 caches (about one every two chunks): invisible until a sonar ping (Space) sweeps over them; then a green dot marks them on the minimap. Dig one up with [E] for +${GAME_CONSTANTS.FIELD_SITES.O2_CACHE_REFILL} O2 and one tick on the field tally (in Relaxed Exploration it only adds the tally tick). Each cache opens once.
+- Drone survey beacons sit on rock outcrops or brine pools the explorer cannot walk or drive onto. Hover the scout drone ([X]) over one for ${GAME_CONSTANTS.FIELD_SITES.SURVEY_SCAN_TIME_S} s to scan it for +${GAME_CONSTANTS.FIELD_SITES.SURVEY_RP} RP and an aerial-exploration fact. Unscanned beacons show as cyan diamonds on explored parts of the minimap.
+
 # Mystery Signal & Audio Log Trail (FICTIONAL framing + REAL orbital radio)
 - Real NASA/ESA Mars orbiters relay UHF packets near 401.5 MHz via the Electra radio standard; NOVA tracks a faint fictional homing signal on that band across the Mars chapter.
 - Each salvaged wreck upgrades receiver clarity; at 6/8 wrecks it locks bearing and distance to the optional Ares-IV Precursor Homing Beacon (+6 RP, does not block launch).

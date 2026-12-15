@@ -149,6 +149,29 @@ describe('saveManager migration and corrupt-save handling', () => {
     expect(parseSavedProgressPayload(negPayload)?.worldSave?.minorFindProgress).toBe(0);
   });
 
+  it('sanitizes field-site IDs and keeps old saves without them loading', () => {
+    const payload = JSON.stringify({
+      version: 3,
+      currentChapter: 4,
+      worldSave: {
+        seed: 42,
+        revealedO2CacheIds: ['o2c_10_12', 'o2c_10_12', 'mf_1_1', 7, 'o2c_-40_8'],
+        openedO2CacheIds: ['o2c_10_12', 'svy_3_3'],
+        scannedSurveySiteIds: ['svy_3_3', 'o2c_1_1', null],
+      },
+    });
+    const ws = parseSavedProgressPayload(payload)?.worldSave;
+    expect(ws?.revealedO2CacheIds).toEqual(['o2c_10_12', 'o2c_-40_8']);
+    expect(ws?.openedO2CacheIds).toEqual(['o2c_10_12']);
+    expect(ws?.scannedSurveySiteIds).toEqual(['svy_3_3']);
+
+    const oldSave = JSON.stringify({ version: 3, currentChapter: 4, worldSave: { seed: 42 } });
+    const oldWs = parseSavedProgressPayload(oldSave)?.worldSave;
+    expect(oldWs?.revealedO2CacheIds).toEqual([]);
+    expect(oldWs?.openedO2CacheIds).toEqual([]);
+    expect(oldWs?.scannedSurveySiteIds).toEqual([]);
+  });
+
   it('prefers v3 over v2 and v1 when present', () => {
     store.set('beyond_depth_save_v1', JSON.stringify({ currentChapter: 2 }));
     store.set('beyond_depth_save_v2', JSON.stringify({ currentChapter: 3 }));

@@ -46,6 +46,11 @@ export interface WorldSaveData {
   collectedMinorFindIds?: string[];
   /** Minor finds lost in an oxygen blackout: off the map, not in the tally. */
   lostMinorFindIds?: string[];
+  /** Buried O2 caches a sonar ping has revealed (stay on the map until opened). */
+  revealedO2CacheIds?: string[];
+  openedO2CacheIds?: string[];
+  /** Drone survey beacons already scanned. */
+  scannedSurveySiteIds?: string[];
   collectedMinorFindCategories?: string[];
   minorFindProgress?: number;
   analysedSampleIds?: string[];
@@ -165,6 +170,16 @@ function toStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
+/** Unique IDs with a known prefix (e.g. "o2c_12_-4"), capped so a bad save can't grow without bound. */
+function toPrefixedIds(value: unknown, prefix: string, max = 4000): string[] {
+  const out = new Set<string>();
+  for (const item of toStringArray(value)) {
+    if (item.startsWith(prefix) && item.length <= 40) out.add(item);
+    if (out.size >= max) break;
+  }
+  return [...out];
+}
+
 function toFiniteNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
@@ -268,6 +283,9 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     bonusRpWreckIds: toStringArray(raw.bonusRpWreckIds),
     collectedMinorFindIds: toStringArray(raw.collectedMinorFindIds),
     lostMinorFindIds: toStringArray(raw.lostMinorFindIds),
+    revealedO2CacheIds: toPrefixedIds(raw.revealedO2CacheIds, 'o2c_'),
+    openedO2CacheIds: toPrefixedIds(raw.openedO2CacheIds, 'o2c_'),
+    scannedSurveySiteIds: toPrefixedIds(raw.scannedSurveySiteIds, 'svy_'),
     collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
     analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),

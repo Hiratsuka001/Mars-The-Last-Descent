@@ -17,9 +17,17 @@ import { MINOR_FIND_DEFS } from '../../data/minorFinds';
 import { getHeadlampProfile, getUpgradeLevel } from '../../data/upgrades';
 import type { DroneMinimapContext, RoverMinimapContext } from '../../render/minimap';
 import type { ScoutDroneState } from './drone';
+import type { FieldSitesRuntime } from './fieldSites';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
-import { CHUNK_PIXEL_SIZE, type MinorFindItem, type WorldChunkManager, type WorldProp } from '../../world/chunk';
+import {
+  CHUNK_PIXEL_SIZE,
+  type MinorFindItem,
+  type O2CacheItem,
+  type SurveySiteItem,
+  type WorldChunkManager,
+  type WorldProp,
+} from '../../world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedMysterySite, PlacedSample, PlacedStorySpot } from '../../world/placement';
 import {
   isIlluminatedByBeam,
@@ -56,6 +64,7 @@ export interface WorldRenderParams {
   nearbySampleRef: React.MutableRefObject<PlacedSample | null>;
   collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
   nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
+  fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -118,6 +127,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     nearbySampleRef,
     collectedMinorFindIdsRef,
     nearbyMinorFindRef,
+    fieldSitesRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -185,6 +195,9 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   const visibleProps: WorldProp[] = [];
   const visibleMinorFinds: MinorFindItem[] = [];
   const visibleNightGlints: MinorFindItem[] = [];
+  const visibleCaches: O2CacheItem[] = [];
+  const visibleSurveySites: SurveySiteItem[] = [];
+  const fieldSites = fieldSitesRef.current;
   const collectedMinorSet = collectedMinorFindIdsRef.current;
   const isNightRender =
     solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
@@ -217,6 +230,20 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           } else {
             visibleMinorFinds.push(mf);
           }
+        }
+      }
+
+      for (let i = 0; i < chunk.o2Caches.length; i++) {
+        const c = chunk.o2Caches[i];
+        if (!fieldSites.revealedO2CacheIds.has(c.id) || fieldSites.openedO2CacheIds.has(c.id)) continue;
+        if (c.worldX >= minWorldX && c.worldX <= maxWorldX && c.worldY >= minWorldY && c.worldY <= maxWorldY) {
+          visibleCaches.push(c);
+        }
+      }
+      for (let i = 0; i < chunk.surveySites.length; i++) {
+        const s = chunk.surveySites[i];
+        if (s.worldX >= minWorldX - 16 && s.worldX <= maxWorldX + 16 && s.worldY >= minWorldY - 16 && s.worldY <= maxWorldY + 16) {
+          visibleSurveySites.push(s);
         }
       }
     }
@@ -312,6 +339,75 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         if (glint > 0.65) {
           c.fillStyle = `rgba(253, 224, 71, ${(glint - 0.65) * 2.2})`;
           c.fillRect(Math.round(mf.worldX - 1), Math.round(mf.worldY - 8), 2, 2);
+        }
+      },
+    });
+  }
+
+  // Buried O2 caches revealed by sonar
+  for (let i = 0; i < visibleCaches.length; i++) {
+    const cache = visibleCaches[i];
+    renderList.push({
+      type: 'fieldSite',
+      sortY: cache.worldY,
+      render: (c) => {
+        const x = Math.round(cache.worldX);
+        const y = Math.round(cache.worldY);
+        // Disturbed soil mound
+        c.fillStyle = 'rgba(60, 24, 12, 0.55)';
+        c.beginPath();
+        c.ellipse(x, y, 7, 3, 0, 0, Math.PI * 2);
+        c.fill();
+        // Canister poking out of the regolith
+        c.fillStyle = '#cbd5e1';
+        c.fillRect(x - 3, y - 7, 6, 7);
+        c.fillStyle = '#94a3b8';
+        c.fillRect(x - 3, y - 8, 6, 1);
+        c.fillStyle = '#22c55e';
+        c.fillRect(x - 3, y - 5, 6, 2);
+        const blink = (Math.sin(time * 0.008 + cache.tileX) + 1) * 0.5;
+        c.fillStyle = `rgba(134, 239, 172, ${0.35 + blink * 0.65})`;
+        c.fillRect(x - 1, y - 10, 2, 2);
+      },
+    });
+  }
+
+  // Drone survey beacons on rocks and brine (scan ring while the drone hovers)
+  for (let i = 0; i < visibleSurveySites.length; i++) {
+    const site = visibleSurveySites[i];
+    const scanned = fieldSites.scannedSurveySiteIds.has(site.id);
+    const scanProgress = fieldSites.surveyScanView.siteId === site.id ? fieldSites.surveyScanView.progress : 0;
+    renderList.push({
+      type: 'fieldSite',
+      sortY: site.worldY + 14, // after the host rock prop
+      render: (c) => {
+        const x = Math.round(site.worldX);
+        const baseY = Math.round(site.host === 'brine' ? site.worldY + 3 : site.worldY - 4);
+        if (site.host === 'brine') {
+          // Float collar
+          c.fillStyle = '#f97316';
+          c.fillRect(x - 4, baseY - 1, 8, 2);
+        } else {
+          // Tripod legs on the rock top
+          c.fillStyle = '#334155';
+          c.fillRect(x - 3, baseY - 3, 1, 3);
+          c.fillRect(x + 2, baseY - 3, 1, 3);
+        }
+        c.fillStyle = '#e2e8f0';
+        c.fillRect(x - 1, baseY - 9, 3, 7);
+        c.fillStyle = '#475569';
+        c.fillRect(x - 2, baseY - 10, 5, 1);
+        const pulse = (Math.sin(time * 0.01 + site.tileY) + 1) * 0.5;
+        c.fillStyle = scanned ? '#4ade80' : `rgba(34, 211, 238, ${0.4 + pulse * 0.6})`;
+        c.fillRect(x, baseY - 12, 2, 2);
+        if (scanProgress > 0) {
+          c.save();
+          c.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+          c.lineWidth = 1.5;
+          c.beginPath();
+          c.arc(x + 0.5, baseY - 6, 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * scanProgress);
+          c.stroke();
+          c.restore();
         }
       },
     });
@@ -1483,6 +1579,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         droneRadarCtx,
         mysterySiteCtx,
         roverRadarCtx,
+        fieldSites,
       );
     }
   }
@@ -1514,6 +1611,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         droneRadarCtx,
         mysterySiteCtx,
         roverRadarCtx,
+        fieldSites,
       );
     }
   }

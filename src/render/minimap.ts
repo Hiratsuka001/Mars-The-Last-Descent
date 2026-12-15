@@ -19,6 +19,13 @@ export interface DroneMinimapContext {
   isNight: boolean;
 }
 
+/** Field-site state for map markers (IDs only; positions come from the chunks). */
+export interface FieldSitesMinimapContext {
+  revealedO2CacheIds: ReadonlySet<string>;
+  openedO2CacheIds: ReadonlySet<string>;
+  scannedSurveySiteIds: ReadonlySet<string>;
+}
+
 export interface MysterySiteMinimapContext {
   tileX: number;
   tileY: number;
@@ -309,7 +316,8 @@ export class MinimapRenderer {
     reduceMotion?: boolean,
     drone?: DroneMinimapContext | null,
     mysterySite?: MysterySiteMinimapContext | null,
-    rover?: RoverMinimapContext | null
+    rover?: RoverMinimapContext | null,
+    fieldSites?: FieldSitesMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -622,6 +630,11 @@ export class MinimapRenderer {
       );
     }
 
+    // 4a-field. Revealed O2 caches & unscanned survey beacons
+    if (fieldSites) {
+      this.renderFieldSiteMarkers(targetCtx, world, fog, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, fieldSites, false);
+    }
+
     // 4a-rover. Unlocked Mars LRV Rover Marker & Battery Status
     if (rover?.unlocked) {
       this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, false);
@@ -772,7 +785,8 @@ export class MinimapRenderer {
     reduceMotion?: boolean,
     drone?: DroneMinimapContext | null,
     mysterySite?: MysterySiteMinimapContext | null,
-    rover?: RoverMinimapContext | null
+    rover?: RoverMinimapContext | null,
+    fieldSites?: FieldSitesMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -1029,6 +1043,10 @@ export class MinimapRenderer {
       );
     }
 
+    if (fieldSites) {
+      this.renderFieldSiteMarkers(targetCtx, world, fog, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, fieldSites, true);
+    }
+
     if (rover?.unlocked) {
       this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, true);
     }
@@ -1201,6 +1219,58 @@ export class MinimapRenderer {
         targetCtx.font = 'bold 9px monospace';
         targetCtx.textAlign = 'center';
         targetCtx.fillText('DRONE', dmx, dmy - 8);
+      }
+    }
+    targetCtx.restore();
+  }
+
+  private renderFieldSiteMarkers(
+    targetCtx: CanvasRenderingContext2D,
+    world: WorldChunkManager,
+    fog: FogOfWarSystem,
+    playerTileX: number,
+    playerTileY: number,
+    center: number,
+    scale: number,
+    viewRadius: number,
+    sites: FieldSitesMinimapContext,
+    isOverlay: boolean,
+  ): void {
+    const minCx = Math.floor((playerTileX - viewRadius) / 32);
+    const maxCx = Math.floor((playerTileX + viewRadius) / 32);
+    const minCy = Math.floor((playerTileY - viewRadius) / 32);
+    const maxCy = Math.floor((playerTileY + viewRadius) / 32);
+    const pip = isOverlay ? 3.2 : 2.4;
+    targetCtx.save();
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const ch = world.getChunk(cx, cy);
+        for (const c of ch.o2Caches) {
+          if (!sites.revealedO2CacheIds.has(c.id) || sites.openedO2CacheIds.has(c.id)) continue;
+          const dx = c.tileX - playerTileX;
+          const dy = c.tileY - playerTileY;
+          if (Math.hypot(dx, dy) > viewRadius - 2) continue;
+          targetCtx.fillStyle = '#4ade80';
+          targetCtx.beginPath();
+          targetCtx.arc(center + dx * scale, center + dy * scale, pip, 0, Math.PI * 2);
+          targetCtx.fill();
+        }
+        for (const s of ch.surveySites) {
+          if (sites.scannedSurveySiteIds.has(s.id) || !fog.isExplored(s.tileX, s.tileY)) continue;
+          const dx = s.tileX - playerTileX;
+          const dy = s.tileY - playerTileY;
+          if (Math.hypot(dx, dy) > viewRadius - 2) continue;
+          const mx = center + dx * scale;
+          const my = center + dy * scale;
+          targetCtx.fillStyle = '#22d3ee';
+          targetCtx.beginPath();
+          targetCtx.moveTo(mx, my - pip - 0.6);
+          targetCtx.lineTo(mx + pip + 0.6, my);
+          targetCtx.lineTo(mx, my + pip + 0.6);
+          targetCtx.lineTo(mx - pip - 0.6, my);
+          targetCtx.closePath();
+          targetCtx.fill();
+        }
       }
     }
     targetCtx.restore();

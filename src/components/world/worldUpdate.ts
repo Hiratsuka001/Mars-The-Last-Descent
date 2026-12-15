@@ -49,6 +49,14 @@ import {
   type OxygenState,
 } from './oxygen';
 import {
+  findNearestOpenableCache,
+  findSurveyFootHint,
+  gatherNearbyChunkItems,
+  stepSurveyScan,
+  type FieldSitesRuntime,
+} from './fieldSites';
+import { CHUNK_PIXEL_SIZE, type O2CacheItem, type SurveySiteItem } from '../../world/chunk';
+import {
   isIlluminatedByBeam,
   type ActiveSupplyDrop,
   type DustStormHudState,
@@ -161,6 +169,7 @@ export interface WorldUpdateParams {
   nearbySampleRef: React.MutableRefObject<PlacedSample | null>;
   nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
   collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
+  fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -189,6 +198,7 @@ export interface WorldUpdateParams {
   onClearStorm: () => void;
   setNearbySample: (v: PlacedSample | null) => void;
   setNearbyMinorFind: (v: MinorFindItem | null) => void;
+  setNearbyO2Cache: (v: O2CacheItem | null) => void;
   setCanProbeCanyon: (v: boolean) => void;
   setSolTimeDisplay: (v: SolTimeDisplay) => void;
   setSonarCooldown: (v: number) => void;
@@ -201,6 +211,9 @@ export interface WorldUpdateParams {
   triggerExpireSupplyDrop: () => void;
   triggerSampleCollect: (s: PlacedSample) => void;
   triggerMinorFindCollect: (mf: MinorFindItem) => void;
+  triggerO2CacheOpen: (cache: O2CacheItem) => void;
+  onSurveyScanComplete: (site: SurveySiteItem) => void;
+  onSurveyFootHint: (site: SurveySiteItem) => void;
   triggerStorySpotDiscover: (spot: PlacedStorySpot) => void;
   triggerCanyonProbe: () => void;
   triggerSonarScan: () => void;
@@ -306,6 +319,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     nearbySampleRef,
     nearbyMinorFindRef,
     collectedMinorFindIdsRef,
+    fieldSitesRef,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -328,6 +342,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     onClearStorm,
     setNearbySample,
     setNearbyMinorFind,
+    setNearbyO2Cache,
     setCanProbeCanyon,
     setSolTimeDisplay,
     setSonarCooldown,
@@ -340,6 +355,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     triggerExpireSupplyDrop,
     triggerSampleCollect,
     triggerMinorFindCollect,
+    triggerO2CacheOpen,
+    onSurveyScanComplete,
+    onSurveyFootHint,
     triggerStorySpotDiscover,
     triggerCanyonProbe,
     triggerSonarScan,
@@ -1401,6 +1419,59 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
   nearbyMinorFindRef.current = nearestMinorFind;
 
+  // Field sites: revealed O2 caches the player can open, and drone survey scans
+  const fieldSites = fieldSitesRef.current;
+  const nearbyCaches = gatherNearbyChunkItems(
+    (cx, cy) => world.getChunk(cx, cy).o2Caches,
+    currentCx,
+    currentCy,
+    fieldSites.scratchCaches,
+  );
+  const nearestCache = isDroneFlying
+    ? null
+    : findNearestOpenableCache(
+        player.x,
+        player.y,
+        nearbyCaches,
+        fieldSites.revealedO2CacheIds,
+        fieldSites.openedO2CacheIds,
+      );
+  if (fieldSites.nearbyO2Cache?.id !== nearestCache?.id) {
+    setNearbyO2Cache(nearestCache);
+  }
+  fieldSites.nearbyO2Cache = nearestCache;
+
+  // Sites are gathered around the drone while it flies (it can be 2 chunks from the player)
+  const siteCenterX = isDroneFlying ? droneState.x : player.x;
+  const siteCenterY = isDroneFlying ? droneState.y : player.y;
+  const nearbySites = gatherNearbyChunkItems(
+    (cx, cy) => world.getChunk(cx, cy).surveySites,
+    Math.floor(siteCenterX / CHUNK_PIXEL_SIZE),
+    Math.floor(siteCenterY / CHUNK_PIXEL_SIZE),
+    fieldSites.scratchSites,
+  );
+  const surveyStep = stepSurveyScan(fieldSites.surveyScan, {
+    droneFlying: isDroneFlying,
+    droneX: droneState.x,
+    droneY: droneState.y,
+    isPaused,
+    sites: nearbySites,
+    scanned: fieldSites.scannedSurveySiteIds,
+    dt,
+  });
+  fieldSites.surveyScanView.siteId = surveyStep.scanning?.id ?? null;
+  fieldSites.surveyScanView.progress = surveyStep.progress;
+  if (surveyStep.completed) {
+    onSurveyScanComplete(surveyStep.completed);
+  }
+  if (!isDroneFlying && !isPaused) {
+    const hintSite = findSurveyFootHint(player.x, player.y, nearbySites, fieldSites.scannedSurveySiteIds);
+    if (hintSite && !fieldSites.surveyFootHintShown.has(hintSite.id)) {
+      fieldSites.surveyFootHintShown.add(hintSite.id);
+      onSurveyFootHint(hintSite);
+    }
+  }
+
   const canyon = landmarksListRef.current.find((lm) => lm.id === 'canyon_rim');
   let nearCanyonProbe = false;
   if (canyon && !soundedLandmarksRef.current.includes('canyon_rim')) {
@@ -1505,6 +1576,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerCanyonProbe();
       } else if (nearestMinorFind) {
         triggerMinorFindCollect(nearestMinorFind);
+      } else if (nearestCache) {
+        triggerO2CacheOpen(nearestCache);
       }
     }
   }
@@ -1527,6 +1600,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerCanyonProbe();
       } else if (nearestMinorFind) {
         triggerMinorFindCollect(nearestMinorFind);
+      } else if (nearestCache) {
+        triggerO2CacheOpen(nearestCache);
       } else {
         triggerSonarScan();
       }

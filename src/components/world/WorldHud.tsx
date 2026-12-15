@@ -23,7 +23,7 @@ import { sound } from '../../systems/audio';
 import { isDebugMode } from '../../systems/debug';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
-import type { MinorFindItem } from '../../world/chunk';
+import type { MinorFindItem, O2CacheItem } from '../../world/chunk';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
 import { VirtualJoystick } from '../VirtualJoystick';
@@ -101,6 +101,7 @@ export interface WorldHudProps {
   isShipRepaired: boolean;
   nearbySample: PlacedSample | null;
   nearbyMinorFind: MinorFindItem | null;
+  nearbyO2Cache: O2CacheItem | null;
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
   onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
@@ -174,6 +175,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   isShipRepaired,
   nearbySample,
   nearbyMinorFind,
+  nearbyO2Cache,
   canProbeCanyon,
   onTouchInteract,
   onTouchStick,
@@ -1159,7 +1161,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="rover-action-prompt"
             onClick={onTriggerRoverToggle}
             className={`hidden sm:flex absolute ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache
                 ? 'bottom-28'
                 : 'bottom-14'
             } left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border ${
@@ -1182,7 +1184,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache) && (
           <div
             data-testid="interact-prompt"
             onClick={onTouchInteract}
@@ -1208,7 +1210,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                             ? 'DEPLOY DEPTH SOUNDER PROBE (+3 RP)'
                             : nearbyMinorFind
                               ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
-                              : 'INTERACT'}
+                              : nearbyO2Cache
+                                ? 'DIG UP BURIED O₂ CANISTER'
+                                : 'INTERACT'}
             </span>
           </div>
         )}
@@ -1300,7 +1304,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="touch-rover-btn"
             onClick={onTriggerRoverToggle}
             className={`sm:hidden fixed ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache
                 ? 'bottom-[212px]'
                 : 'bottom-[164px]'
             } left-4 z-30 px-3.5 py-2.5 rounded-2xl font-bold font-mono text-xs shadow-lg flex items-center gap-2 cursor-pointer pointer-events-auto border ${
@@ -1332,7 +1336,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="touch-fetch-btn"
             onClick={onTriggerNovaFetch}
             className={`sm:hidden fixed ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind
+              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache
                 ? roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover)
                   ? 'bottom-[260px]'
                   : 'bottom-[212px]'
@@ -1351,7 +1355,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind) && (
+        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache) && (
           <button
             data-testid="touch-interact-btn"
             onClick={onTouchInteract}
@@ -1394,7 +1398,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                             ? '[E] PROBE'
                             : nearbyMinorFind
                               ? '[E] PICK UP'
-                              : '[E] INTERACT'}
+                              : nearbyO2Cache
+                                ? '[E] DIG UP O₂'
+                                : '[E] INTERACT'}
             </span>
           </button>
         )}

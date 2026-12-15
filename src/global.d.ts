@@ -1,4 +1,4 @@
-import type { MinorFindItem, WorldChunkManager } from './world/chunk';
+import type { MinorFindItem, O2CacheItem, SurveySiteItem, WorldChunkManager } from './world/chunk';
 import type { PlacedEquipment, PlacedLandmark, PlacedSample, PlacedStorySpot } from './world/placement';
 import type { GameProgress, PlayerUpgrades } from './systems/saveManager';
 import type {
@@ -58,6 +58,28 @@ declare global {
     __teleportToNearestNightGlint?: () => { success: boolean; id?: string; category?: string };
     __getMinorFindsNearby?: () => MinorFindItem[];
     __getMinorFindState?: () => { collected: string[]; lost: string[]; shipSafe: string[] };
+    __getFieldSitesNearby?: () => {
+      caches: Array<O2CacheItem & { revealed: boolean; opened: boolean }>;
+      sites: Array<SurveySiteItem & { scanned: boolean }>;
+    };
+    __getFieldSiteState?: () => {
+      revealed: string[];
+      opened: string[];
+      scanned: string[];
+      scanSiteId: string | null;
+      scanProgress: number;
+      nearbyCacheId: string | null;
+    };
+    __teleportToO2Cache?: (opts?: { unrevealedOnly?: boolean }) => { success: boolean; id?: string };
+    __teleportNearSurveySite?: () => {
+      success: boolean;
+      id?: string;
+      worldX?: number;
+      worldY?: number;
+      host?: 'outcrop' | 'brine';
+    };
+    __setDronePosition?: (x: number, y: number) => boolean;
+    __setUpgradeLevel?: (key: string, level: number) => PlayerUpgrades;
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
     __getRecoveredLogs?: () => string[];

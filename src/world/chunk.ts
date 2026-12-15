@@ -8,6 +8,7 @@ import { PerlinNoise2D, SeededRNG } from './noise';
 import { BiomeType, BIOMES, getBiomeAt, PropSpawnRule } from './biomes';
 import { GAME_CONSTANTS } from '../data/gameFacts';
 import { MINOR_FIND_DEFS, MinorFindCategory, pickMinorFindCategory, pickNightMinorFindCategory } from '../data/minorFinds';
+import { SURVEY_FACTS } from '../data/surveyFacts';
 
 export const TILE_SIZE = 16;
 export const CHUNK_SIZE = 32;
@@ -43,6 +44,29 @@ export interface MinorFindItem {
   nightOnly?: boolean;
 }
 
+/** A buried suit-oxygen canister. Hidden until a sonar ping reveals it. */
+export interface O2CacheItem {
+  id: string;
+  tileX: number;
+  tileY: number;
+  worldX: number;
+  worldY: number;
+}
+
+/**
+ * A survey beacon on a tile the player can't walk or drive onto (a rock
+ * outcrop or brine water). Only the scout drone can scan it.
+ */
+export interface SurveySiteItem {
+  id: string;
+  tileX: number;
+  tileY: number;
+  worldX: number;
+  worldY: number;
+  host: 'outcrop' | 'brine';
+  factIndex: number;
+}
+
 export interface MinorFindExclusionZone {
   tileX: number;
   tileY: number;
@@ -57,6 +81,8 @@ export interface ChunkData {
   decorations: GroundDecoration[]; // non-blocking ground details baked on chunk canvas
   props: WorldProp[];      // entities / obstacles in this chunk
   minorFinds: MinorFindItem[]; // deterministic small collectibles per chunk
+  o2Caches: O2CacheItem[]; // buried O2 canisters (own RNG stream; never shifts minor finds)
+  surveySites: SurveySiteItem[]; // drone-only survey beacons (own RNG stream)
   canvas: HTMLCanvasElement | null;
   isPrerendered: boolean;
 }
@@ -351,6 +377,10 @@ export class WorldChunkManager {
     }
 
     const minorFinds = this.generateChunkMinorFinds(cx, cy, smoothedBiomes, props);
+    // Field sites use their own seeded streams and run after minor finds, so
+    // adding them can never change minor-find IDs in existing saves.
+    const o2Caches = this.generateChunkO2Caches(cx, cy, smoothedBiomes, props, minorFinds);
+    const surveySites = this.generateChunkSurveySites(cx, cy, smoothedBiomes, props);
 
     return {
       cx,
@@ -360,6 +390,8 @@ export class WorldChunkManager {
       decorations,
       props,
       minorFinds,
+      o2Caches,
+      surveySites,
       canvas: null,
       isPrerendered: false,
     };
@@ -373,6 +405,8 @@ export class WorldChunkManager {
     this.minorFindExclusions = zones;
     for (const chunk of this.chunks.values()) {
       chunk.minorFinds = chunk.minorFinds.filter((mf) => !this.isExcludedForMinorFind(mf.tileX, mf.tileY));
+      chunk.o2Caches = chunk.o2Caches.filter((c) => !this.isExcludedForMinorFind(c.tileX, c.tileY));
+      chunk.surveySites = chunk.surveySites.filter((s) => !this.isExcludedForMinorFind(s.tileX, s.tileY));
     }
   }
 
@@ -479,6 +513,99 @@ export class WorldChunkManager {
     }
 
     return finds;
+  }
+
+  private generateChunkO2Caches(
+    cx: number,
+    cy: number,
+    smoothedBiomes: BiomeType[][],
+    props: WorldProp[],
+    minorFinds: MinorFindItem[],
+  ): O2CacheItem[] {
+    const cfg = GAME_CONSTANTS.FIELD_SITES;
+    const rng = new SeededRNG(`${this.seed}_o2cache_${cx}_${cy}`);
+    if (rng.next() >= cfg.O2_CACHE_CHANCE) return [];
+
+    for (let i = 0; i < cfg.O2_CACHE_PLACE_ATTEMPTS; i++) {
+      const lx = rng.nextInt(2, CHUNK_SIZE - 3);
+      const ly = rng.nextInt(2, CHUNK_SIZE - 3);
+      if (smoothedBiomes[ly][lx] === 'water') continue;
+      const worldTileX = cx * CHUNK_SIZE + lx;
+      const worldTileY = cy * CHUNK_SIZE + ly;
+      if (this.isExcludedForMinorFind(worldTileX, worldTileY)) continue;
+      if (props.some((p) => p.blocksMovement && p.tileX === worldTileX && p.tileY === worldTileY)) continue;
+      if (minorFinds.some((mf) => Math.hypot(mf.tileX - worldTileX, mf.tileY - worldTileY) < 4)) continue;
+      return [
+        {
+          id: `o2c_${worldTileX}_${worldTileY}`,
+          tileX: worldTileX,
+          tileY: worldTileY,
+          worldX: worldTileX * TILE_SIZE + TILE_SIZE / 2,
+          worldY: worldTileY * TILE_SIZE + TILE_SIZE - 3,
+        },
+      ];
+    }
+    return [];
+  }
+
+  private generateChunkSurveySites(
+    cx: number,
+    cy: number,
+    smoothedBiomes: BiomeType[][],
+    props: WorldProp[],
+  ): SurveySiteItem[] {
+    const cfg = GAME_CONSTANTS.FIELD_SITES;
+    const rng = new SeededRNG(`${this.seed}_survey_${cx}_${cy}`);
+    if (rng.next() >= cfg.SURVEY_CHANCE) return [];
+
+    const reach = cfg.SURVEY_MAX_REACH_TILES;
+    const blockingAt = new Set<string>();
+    for (const p of props) {
+      if (p.blocksMovement) blockingAt.add(`${p.tileX - cx * CHUNK_SIZE},${p.tileY - cy * CHUNK_SIZE}`);
+    }
+    const isBlockedLocal = (lx: number, ly: number) =>
+      smoothedBiomes[ly][lx] === 'water' || blockingAt.has(`${lx},${ly}`);
+
+    // Hosts are blocked tiles (rocks or brine) with a walkable tile within reach,
+    // kept away from the chunk edge so the reach check stays inside this chunk.
+    const candidates: { lx: number; ly: number; host: 'outcrop' | 'brine' }[] = [];
+    for (let ly = reach; ly < CHUNK_SIZE - reach; ly++) {
+      for (let lx = reach; lx < CHUNK_SIZE - reach; lx++) {
+        if (!isBlockedLocal(lx, ly)) continue;
+        let hasWalkableNearby = false;
+        for (let dy = -reach; dy <= reach && !hasWalkableNearby; dy++) {
+          for (let dx = -reach; dx <= reach; dx++) {
+            if (Math.hypot(dx, dy) > reach) continue;
+            if (!isBlockedLocal(lx + dx, ly + dy)) {
+              hasWalkableNearby = true;
+              break;
+            }
+          }
+        }
+        if (!hasWalkableNearby) continue;
+        const worldTileX = cx * CHUNK_SIZE + lx;
+        const worldTileY = cy * CHUNK_SIZE + ly;
+        if (this.isExcludedForMinorFind(worldTileX, worldTileY)) continue;
+        candidates.push({ lx, ly, host: smoothedBiomes[ly][lx] === 'water' ? 'brine' : 'outcrop' });
+      }
+    }
+    if (candidates.length === 0) return [];
+
+    const pick = candidates[Math.min(candidates.length - 1, Math.floor(rng.next() * candidates.length))];
+    const factIndex = Math.min(SURVEY_FACTS.length - 1, Math.floor(rng.next() * SURVEY_FACTS.length));
+    const worldTileX = cx * CHUNK_SIZE + pick.lx;
+    const worldTileY = cy * CHUNK_SIZE + pick.ly;
+    return [
+      {
+        id: `svy_${worldTileX}_${worldTileY}`,
+        tileX: worldTileX,
+        tileY: worldTileY,
+        worldX: worldTileX * TILE_SIZE + TILE_SIZE / 2,
+        worldY: worldTileY * TILE_SIZE + TILE_SIZE / 2,
+        host: pick.host,
+        factIndex,
+      },
+    ];
   }
 
   private pickWeightedProp(rules: PropSpawnRule[], roll: number): PropSpawnRule | null {
