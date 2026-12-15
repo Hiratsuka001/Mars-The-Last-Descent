@@ -80,6 +80,14 @@ declare global {
     };
     __setDronePosition?: (x: number, y: number) => boolean;
     __setUpgradeLevel?: (key: string, level: number) => PlayerUpgrades;
+    __triggerMeteorShower?: (warningS?: number) => void;
+    __getMeteorState?: () => {
+      phase: 'idle' | 'warning' | 'falling';
+      timerS: number;
+      showerCount: number;
+      fragments: Array<{ id: string; worldX: number; worldY: number; buriedInS: number }>;
+    };
+    __teleportToMeteorFragment?: () => { success: boolean; id?: string };
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
     __getRecoveredLogs?: () => string[];

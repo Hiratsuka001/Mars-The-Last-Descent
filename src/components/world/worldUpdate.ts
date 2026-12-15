@@ -8,7 +8,7 @@ import { computeSmoothedCamera, frameLerpFactor, isCoarseOrMobileDevice } from '
 import { novaFollowSpeed } from '../../render/companionFollow';
 import type { MinorFindItem, WorldChunkManager } from '../../world/chunk';
 import type { CollisionSystem } from '../../world/collision';
-import type { PlacedEquipment, PlacedLandmark, PlacedMysterySite, PlacedSample, PlacedStorySpot } from '../../world/placement';
+import { PLAY_RADIUS_TILES, type PlacedEquipment, type PlacedLandmark, type PlacedMysterySite, type PlacedSample, type PlacedStorySpot } from '../../world/placement';
 import type { BiomeType } from '../../world/biomes';
 import type { QuestProgressEvent } from '../../data/quests';
 import { computeSignalStatus, type SignalStatusSnapshot } from './signal';
@@ -49,6 +49,12 @@ import {
   type OxygenState,
 } from './oxygen';
 import {
+  removeMeteorFragment,
+  stepMeteorShower,
+  type MeteorShowerState,
+  type MeteorStepResult,
+} from './meteorShower';
+import {
   findNearestOpenableCache,
   findSurveyFootHint,
   gatherNearbyChunkItems,
@@ -83,6 +89,28 @@ const _scratchFetchPool: Array<{
   isVisible?: boolean;
 }> = [];
 
+/** Fragments keep this far from other finds so [E] picks the one you walked to. */
+const METEOR_FIND_CLEARANCE_TILES = 3;
+
+function hasMinorFindNear(world: WorldChunkManager, tx: number, ty: number, radius: number): boolean {
+  const cx0 = Math.floor((tx - radius) / 32);
+  const cx1 = Math.floor((tx + radius) / 32);
+  const cy0 = Math.floor((ty - radius) / 32);
+  const cy1 = Math.floor((ty + radius) / 32);
+  for (let cy = cy0; cy <= cy1; cy++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const chunk = world.getChunk(cx, cy);
+      for (const mf of chunk.minorFinds) {
+        if (Math.hypot(mf.tileX - tx, mf.tileY - ty) < radius) return true;
+      }
+      for (const c of chunk.o2Caches) {
+        if (Math.hypot(c.tileX - tx, c.tileY - ty) < radius) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export interface WorldUpdateParams {
   dt: number;
   time: number;
@@ -94,6 +122,8 @@ export interface WorldUpdateParams {
   ship: WorldShipPosition;
   world: WorldChunkManager;
   collision: CollisionSystem;
+  /** World seed (meteor impact placement). */
+  worldSeed: number | string;
   equipmentList: PlacedEquipment[];
   isPaused: boolean;
   isLaunching: boolean;
@@ -170,6 +200,7 @@ export interface WorldUpdateParams {
   nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
   collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
   fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
+  meteorRef: React.MutableRefObject<MeteorShowerState>;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -214,6 +245,8 @@ export interface WorldUpdateParams {
   triggerO2CacheOpen: (cache: O2CacheItem) => void;
   onSurveyScanComplete: (site: SurveySiteItem) => void;
   onSurveyFootHint: (site: SurveySiteItem) => void;
+  /** Called when a meteor shower warns, lands fragments, buries them or ends. */
+  onMeteorStep: (res: MeteorStepResult) => void;
   triggerStorySpotDiscover: (spot: PlacedStorySpot) => void;
   triggerCanyonProbe: () => void;
   triggerSonarScan: () => void;
@@ -244,6 +277,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     ship,
     world,
     collision,
+    worldSeed,
     equipmentList,
     isPaused,
     isLaunching,
@@ -320,6 +354,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     nearbyMinorFindRef,
     collectedMinorFindIdsRef,
     fieldSitesRef,
+    meteorRef,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -358,6 +393,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     triggerO2CacheOpen,
     onSurveyScanComplete,
     onSurveyFootHint,
+    onMeteorStep,
     triggerStorySpotDiscover,
     triggerCanyonProbe,
     triggerSonarScan,
@@ -1393,9 +1429,56 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   const isNightForFinds =
     solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
     solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
+  // Meteor showers (night only; never during storms, launch or an O2 blackout)
+  const meteor = meteorRef.current;
+  const shipTileX = Math.floor(ship.x / 16);
+  const shipTileY = Math.floor(ship.y / 16);
+  const meteorStep = stepMeteorShower(meteor, {
+    dt,
+    isPaused,
+    isBlocked:
+      stormPhaseRef.current !== 'clear' || oxygenRef.current.isRespawning || isLaunching || showEnding,
+    isNight: isNightForFinds,
+    playerX: player.x,
+    playerY: player.y,
+    shipX: ship.x,
+    shipY: ship.y,
+    seed: worldSeed,
+    playTimeS: playTimeRef.current,
+    isTileOk: (tx, ty) =>
+      collision.isTileWalkable(tx, ty) &&
+      !world.isExcludedForMinorFind(tx, ty) &&
+      Math.hypot(tx - shipTileX, ty - shipTileY) <= PLAY_RADIUS_TILES &&
+      !hasMinorFindNear(world, tx, ty, METEOR_FIND_CLEARANCE_TILES),
+    visualRandom: Math.random,
+    reduceMotion: isReduceMotionEnabled(),
+  });
+  if (
+    meteorStep.warningStarted ||
+    meteorStep.fallingStarted ||
+    meteorStep.landed.length > 0 ||
+    meteorStep.buried.length > 0 ||
+    meteorStep.showerEnded
+  ) {
+    onMeteorStep(meteorStep);
+  }
+
   let nearestMinorFind: MinorFindItem | null = null;
   let minMinorDist: number = GAME_CONSTANTS.MINOR_FINDS.INTERACT_RADIUS_PX;
   const collectedMinorSet = collectedMinorFindIdsRef.current;
+  // Fresh meteorite fragments are ordinary minor finds that live outside the chunks
+  for (let i = meteor.fragments.length - 1; i >= 0; i--) {
+    const frag = meteor.fragments[i].item;
+    if (collectedMinorSet.has(frag.id)) {
+      removeMeteorFragment(meteor, frag.id);
+      continue;
+    }
+    const dist = Math.hypot(player.x - frag.worldX, player.y - frag.worldY);
+    if (dist < minMinorDist) {
+      minMinorDist = dist;
+      nearestMinorFind = frag;
+    }
+  }
   for (let cy = currentCy - 1; cy <= currentCy + 1; cy++) {
     for (let cx = currentCx - 1; cx <= currentCx + 1; cx++) {
       const chunk = world.getChunk(cx, cy);

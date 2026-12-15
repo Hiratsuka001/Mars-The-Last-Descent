@@ -530,6 +530,10 @@ Spend RP at the crashed ship (costs per level, optional):
 - Ship shelter refills quickly (~${GAME_CONSTANTS.OXYGEN.SHIP_REFILL_TIME_S} s); riding the rover pauses drain and slowly refills (${GAME_CONSTANTS.OXYGEN.ROVER_REFILL_PER_S}/s); orbital supply drops add +${GAME_CONSTANTS.OXYGEN.SUPPLY_DROP_REFILL} O2; wreck shelters halt drain without refilling.
 - At 0%, NOVA retrieves the explorer to the ship (minor finds since the last ship visit are lost; samples, parts, quests, and RP stay). Relaxed Exploration in Settings disables O2 drain.
 
+# Meteor Showers (game mechanics)
+- Every few sols, at night, NOVA calls a meteor shower: streaks cross the sky and ${GAME_CONSTANTS.METEOR_SHOWER.IMPACTS} meteors land ${GAME_CONSTANTS.METEOR_SHOWER.MIN_DIST_TILES}-${GAME_CONSTANTS.METEOR_SHOWER.MAX_DIST_TILES} m away (never on the explorer or the ship, and impacts are harmless). Each leaves an iron-nickel meteorite fragment (orange glow, orange minimap dot) that counts as a normal meteorite find; blowing dust buries it again after about ${GAME_CONSTANTS.METEOR_SHOWER.FRAGMENT_LIFETIME_S} s.
+- Real science: small meteorites are slowed by the thin atmosphere and land cool, not glowing hot. Opportunity found the iron meteorite "Heat Shield Rock" in 2005, the first meteorite identified on another planet. (The orange glow in-game is a marker, not heat.)
+
 # Field Sites (game mechanics)
 - Buried O2 caches (about one every five chunks): invisible until a sonar ping (Space) passes within ~10 tiles of them (further with Scan upgrades); then a green dot marks them on the minimap. Dig one up with [E] for +${GAME_CONSTANTS.FIELD_SITES.O2_CACHE_REFILL} O2 and one tick on the field tally (in Relaxed Exploration it only adds the tally tick). Each cache opens once.
 - Drone survey beacons sit on rock outcrops or brine pools the explorer cannot walk or drive onto. Hover the scout drone ([X]) over one for ${GAME_CONSTANTS.FIELD_SITES.SURVEY_SCAN_TIME_S} s to scan it for +${GAME_CONSTANTS.FIELD_SITES.SURVEY_RP} RP and an aerial-exploration fact. Unscanned beacons show as cyan diamonds on explored parts of the minimap.

@@ -25,6 +25,13 @@ export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem, type O2CacheItem, type SurveySiteItem } from '../world/chunk';
 import { SURVEY_FACTS } from '../data/surveyFacts';
 import {
+  createMeteorShowerState,
+  directionLabel,
+  forceMeteorWarning,
+  type MeteorShowerState,
+  type MeteorStepResult,
+} from './world/meteorShower';
+import {
   createFieldSitesRuntime,
   gatherNearbyChunkItems,
   revealO2CachesInRadius,
@@ -205,6 +212,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   // Field sites: buried O2 caches & drone survey beacons (state by ID; chunks regenerate)
   const fieldSitesRef = useRef<FieldSitesRuntime>(createFieldSitesRuntime());
   const [nearbyO2Cache, setNearbyO2Cache] = useState<O2CacheItem | null>(null);
+
+  // Night-time meteor showers (not saved; a reload restarts the countdown)
+  const meteorRef = useRef<MeteorShowerState>(createMeteorShowerState());
+  const meteorAnnouncedShowerRef = useRef<number>(-1);
 
   // Suit Oxygen (O2) & Relaxed Exploration Mode
   const relaxedModeRef = useRef<boolean>(isRelaxedModeEnabled());
@@ -626,6 +637,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       collectedSamplesRef.current = worldSave.collectedSampleIds || [];
       const loadedMinorIds = Array.isArray(worldSave.collectedMinorFindIds) ? worldSave.collectedMinorFindIds : [];
       const loadedLostMinorIds = Array.isArray(worldSave.lostMinorFindIds) ? worldSave.lostMinorFindIds : [];
+      meteorRef.current = createMeteorShowerState();
       fieldSitesRef.current = createFieldSitesRuntime(
         worldSave.revealedO2CacheIds ?? [],
         worldSave.openedO2CacheIds ?? [],
@@ -782,6 +794,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setNovaHud(buildNovaHudSnapshot(novaBrainRef.current, null));
       shipSafeMinorFindIdsRef.current = [];
       lostMinorFindIdsRef.current = [];
+      meteorRef.current = createMeteorShowerState();
       fieldSitesRef.current = createFieldSitesRuntime();
       setNearbyO2Cache(null);
       oxygenRef.current = createInitialOxygenState(0);
@@ -1153,6 +1166,34 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       upgradesRef.current = next;
       setUpgrades(next);
       return next;
+    };
+    window.__triggerMeteorShower = (warningS?: number) => {
+      forceMeteorWarning(meteorRef.current, typeof warningS === 'number' ? warningS : 0.5);
+    };
+    window.__getMeteorState = () => ({
+      phase: meteorRef.current.phase,
+      timerS: meteorRef.current.timerS,
+      showerCount: meteorRef.current.showerCount,
+      fragments: meteorRef.current.fragments.map((f) => ({
+        id: f.item.id,
+        worldX: f.item.worldX,
+        worldY: f.item.worldY,
+        buriedInS: f.buriedInS,
+      })),
+    });
+    window.__teleportToMeteorFragment = () => {
+      const frags = meteorRef.current.fragments;
+      if (frags.length === 0) return { success: false };
+      const p = playerRef.current;
+      let best = frags[0].item;
+      for (const f of frags) {
+        if (Math.hypot(f.item.worldX - p.x, f.item.worldY - p.y) < Math.hypot(best.worldX - p.x, best.worldY - p.y)) {
+          best = f.item;
+        }
+      }
+      placePlayerAt(best.worldX + 10, best.worldY);
+      playerRef.current.facing = 'left';
+      return { success: true, id: best.id };
     };
     window.__setDronePosition = (x: number, y: number) => {
       if (droneRef.current.phase !== 'flying') return false;
@@ -1686,6 +1727,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__teleportNearSurveySite;
       delete window.__setDronePosition;
       delete window.__setUpgradeLevel;
+      delete window.__triggerMeteorShower;
+      delete window.__getMeteorState;
+      delete window.__teleportToMeteorFragment;
       delete window.__teleportToMysterySite;
       delete window.__getSignalState;
       delete window.__getNovaBondState;
@@ -1879,6 +1923,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       collectedSamplesRef.current = saved.collectedSampleIds || [];
       const loadedMinorIds = Array.isArray(saved.collectedMinorFindIds) ? saved.collectedMinorFindIds : [];
       const loadedLostMinorIds = Array.isArray(saved.lostMinorFindIds) ? saved.lostMinorFindIds : [];
+      meteorRef.current = createMeteorShowerState();
       fieldSitesRef.current = createFieldSitesRuntime(
         saved.revealedO2CacheIds ?? [],
         saved.openedO2CacheIds ?? [],
@@ -1984,6 +2029,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     collectedMinorFindIdsRef.current = new Set();
     shipSafeMinorFindIdsRef.current = [];
     lostMinorFindIdsRef.current = [];
+    meteorRef.current = createMeteorShowerState();
     fieldSitesRef.current = createFieldSitesRuntime();
     setNearbyO2Cache(null);
     oxygenRef.current = createInitialOxygenState(0);
@@ -2635,6 +2681,78 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     }, 4500);
     triggerAutoSave(true);
   }, [triggerAutoSave]);
+
+  const handleMeteorStep = useCallback((res: MeteorStepResult) => {
+    const player = playerRef.current;
+    const cfg = GAME_CONSTANTS.METEOR_SHOWER;
+    if (res.warningStarted) {
+      sound.playCosmicStatic();
+      pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'meteor_shower', detail: 'shower overhead' });
+      if (!novaDialogueRef.current) {
+        setNovaBubble({
+          text: 'Meteor shower overhead! A few will reach the ground near us in a moment. Watch for the flashes.',
+          mood: 'curious',
+        });
+        novaBubbleTimerRef.current = 5.0;
+        generalBubbleCooldownRef.current = 12.0;
+      }
+    }
+    if (res.landed.length > 0) {
+      const reduceMotion = isReduceMotionEnabled();
+      let nearest = res.landed[0];
+      let nearestD = Infinity;
+      for (const frag of res.landed) {
+        const d = Math.hypot(frag.worldX - player.x, frag.worldY - player.y);
+        if (d < nearestD) {
+          nearestD = d;
+          nearest = frag;
+        }
+        if (d <= cfg.FELT_RADIUS_PX) {
+          triggerCameraShake(3.5, 0.3);
+          sound.playRumble();
+        }
+        if (!reduceMotion) {
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            particlesRef.current.push({
+              x: frag.worldX,
+              y: frag.worldY - 4,
+              vx: Math.cos(a) * 46,
+              vy: Math.sin(a) * 30 - 18,
+              alpha: 1,
+              size: 2,
+              color: i % 2 === 0 ? '#fb923c' : '#fde68a',
+              life: 0,
+              maxLife: 0.6,
+              shape: 'spark',
+            });
+          }
+        }
+      }
+      // One NOVA call-out per shower, on its first landing
+      if (meteorAnnouncedShowerRef.current !== meteorRef.current.showerCount && !novaDialogueRef.current) {
+        meteorAnnouncedShowerRef.current = meteorRef.current.showerCount;
+        const dist = Math.round(nearestD / 16);
+        const dir = directionLabel(player.x, player.y, nearest.worldX, nearest.worldY);
+        setNovaBubble({
+          text: `Impact ${dist}m ${dir}! Meteorite fragments are down. Grab them before blowing dust buries them (~${cfg.FRAGMENT_LIFETIME_S}s).`,
+          mood: 'happy',
+        });
+        novaBubbleTimerRef.current = 5.0;
+        generalBubbleCooldownRef.current = 12.0;
+      }
+    }
+    if (res.buried.length > 0 && !novaDialogueRef.current) {
+      setNovaBubble({
+        text:
+          res.buried.length === 1
+            ? 'Blowing dust has buried a meteorite fragment.'
+            : `Blowing dust has buried ${res.buried.length} meteorite fragments.`,
+        mood: 'idle',
+      });
+      novaBubbleTimerRef.current = 3.0;
+    }
+  }, [triggerCameraShake]);
 
   const handleSurveyFootHint = useCallback((site: SurveySiteItem) => {
     const where = site.host === 'brine' ? 'out on that brine pool' : 'up on that rock';
@@ -3751,6 +3869,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         triggerO2CacheOpen,
         onSurveyScanComplete: handleSurveyScanComplete,
         onSurveyFootHint: handleSurveyFootHint,
+        onMeteorStep: handleMeteorStep,
+        worldSeed: config.seed,
+        meteorRef,
         triggerStorySpotDiscover,
         triggerCanyonProbe,
         triggerSonarScan,
@@ -3779,6 +3900,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         collectedMinorFindIdsRef,
         nearbyMinorFindRef,
         fieldSitesRef,
+        meteorRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -3821,7 +3943,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
+  }, [config.seed, showDebug, isLaunching, showEnding, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, handleMeteorStep, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
 
   const handleTouchInteract = useCallback(() => {
     if (nearbyEquipment) {

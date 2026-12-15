@@ -26,6 +26,11 @@ export interface FieldSitesMinimapContext {
   scannedSurveySiteIds: ReadonlySet<string>;
 }
 
+/** A fresh meteorite fragment on the ground (map pip). */
+export interface MeteorFragmentMarker {
+  item: { tileX: number; tileY: number };
+}
+
 export interface MysterySiteMinimapContext {
   tileX: number;
   tileY: number;
@@ -317,7 +322,8 @@ export class MinimapRenderer {
     drone?: DroneMinimapContext | null,
     mysterySite?: MysterySiteMinimapContext | null,
     rover?: RoverMinimapContext | null,
-    fieldSites?: FieldSitesMinimapContext | null
+    fieldSites?: FieldSitesMinimapContext | null,
+    meteorFragments?: readonly MeteorFragmentMarker[] | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -634,6 +640,9 @@ export class MinimapRenderer {
     if (fieldSites) {
       this.renderFieldSiteMarkers(targetCtx, world, fog, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, fieldSites, false);
     }
+    if (meteorFragments && meteorFragments.length > 0) {
+      this.renderMeteorMarkers(targetCtx, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, meteorFragments, time, false);
+    }
 
     // 4a-rover. Unlocked Mars LRV Rover Marker & Battery Status
     if (rover?.unlocked) {
@@ -786,7 +795,8 @@ export class MinimapRenderer {
     drone?: DroneMinimapContext | null,
     mysterySite?: MysterySiteMinimapContext | null,
     rover?: RoverMinimapContext | null,
-    fieldSites?: FieldSitesMinimapContext | null
+    fieldSites?: FieldSitesMinimapContext | null,
+    meteorFragments?: readonly MeteorFragmentMarker[] | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -1046,6 +1056,9 @@ export class MinimapRenderer {
     if (fieldSites) {
       this.renderFieldSiteMarkers(targetCtx, world, fog, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, fieldSites, true);
     }
+    if (meteorFragments && meteorFragments.length > 0) {
+      this.renderMeteorMarkers(targetCtx, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, meteorFragments, time, true);
+    }
 
     if (rover?.unlocked) {
       this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, true);
@@ -1220,6 +1233,31 @@ export class MinimapRenderer {
         targetCtx.textAlign = 'center';
         targetCtx.fillText('DRONE', dmx, dmy - 8);
       }
+    }
+    targetCtx.restore();
+  }
+
+  private renderMeteorMarkers(
+    targetCtx: CanvasRenderingContext2D,
+    playerTileX: number,
+    playerTileY: number,
+    center: number,
+    scale: number,
+    viewRadius: number,
+    fragments: readonly MeteorFragmentMarker[],
+    time: number,
+    isOverlay: boolean,
+  ): void {
+    const pulse = (Math.sin(time * 0.012) + 1) * 0.5;
+    targetCtx.save();
+    targetCtx.fillStyle = pulse > 0.5 ? '#fb923c' : '#fdba74';
+    for (const f of fragments) {
+      const dx = f.item.tileX - playerTileX;
+      const dy = f.item.tileY - playerTileY;
+      if (Math.hypot(dx, dy) > viewRadius - 2) continue;
+      targetCtx.beginPath();
+      targetCtx.arc(center + dx * scale, center + dy * scale, (isOverlay ? 3.4 : 2.6) + pulse * 0.8, 0, Math.PI * 2);
+      targetCtx.fill();
     }
     targetCtx.restore();
   }

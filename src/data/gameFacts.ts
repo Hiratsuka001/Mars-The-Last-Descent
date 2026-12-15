@@ -61,6 +61,24 @@ export const GAME_CONSTANTS = {
     ALARM_INTERVAL_S: 1.8,
     RESPAWN_FADE_DURATION_S: 1.5,
   },
+  METEOR_SHOWER: {
+    /** Seconds of unblocked play before the first shower may start (then it waits for night). */
+    FIRST_DELAY_S: 300,
+    INTERVAL_S: 320,
+    WARNING_S: 8,
+    FALL_S: 9,
+    /** Fragments per shower (each is a normal meteorite find; night bonus applies). */
+    IMPACTS: 3,
+    MIN_DIST_TILES: 6,
+    MAX_DIST_TILES: 18,
+    MIN_SPACING_TILES: 5,
+    SHIP_CLEARANCE_TILES: 6,
+    /** Seconds before wind-blown dust buries a fresh fragment. */
+    FRAGMENT_LIFETIME_S: 55,
+    /** Landings closer than this shake the camera and rumble. */
+    FELT_RADIUS_PX: 260,
+    MAX_SKY_STREAKS: 6,
+  },
   FIELD_SITES: {
     /**
      * Chance a chunk holds one buried O2 cache (~1 every 5 chunks). Balanced so that

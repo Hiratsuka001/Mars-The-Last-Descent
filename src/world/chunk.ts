@@ -415,7 +415,7 @@ export class WorldChunkManager {
     }
   }
 
-  private isExcludedForMinorFind(worldTileX: number, worldTileY: number): boolean {
+  public isExcludedForMinorFind(worldTileX: number, worldTileY: number): boolean {
     if (Math.hypot(worldTileX, worldTileY) < 8) return true;
     if (Math.hypot(worldTileX - 3, worldTileY - 2) < 5.5) return true;
     for (let i = 0; i < this.minorFindExclusions.length; i++) {

@@ -18,6 +18,7 @@ import { getHeadlampProfile, getUpgradeLevel } from '../../data/upgrades';
 import type { DroneMinimapContext, RoverMinimapContext } from '../../render/minimap';
 import type { ScoutDroneState } from './drone';
 import type { FieldSitesRuntime } from './fieldSites';
+import type { MeteorShowerState } from './meteorShower';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import {
@@ -65,6 +66,7 @@ export interface WorldRenderParams {
   collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
   nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
   fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
+  meteorRef: React.MutableRefObject<MeteorShowerState>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -128,6 +130,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     collectedMinorFindIdsRef,
     nearbyMinorFindRef,
     fieldSitesRef,
+    meteorRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -198,6 +201,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   const visibleCaches: O2CacheItem[] = [];
   const visibleSurveySites: SurveySiteItem[] = [];
   const fieldSites = fieldSitesRef.current;
+  const meteor = meteorRef.current;
   const collectedMinorSet = collectedMinorFindIdsRef.current;
   const isNightRender =
     solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
@@ -409,6 +413,25 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           c.stroke();
           c.restore();
         }
+      },
+    });
+  }
+
+  // Fresh meteorite fragments: scorch mark + rock (glow is drawn after the darkness mask)
+  for (let i = 0; i < meteor.fragments.length; i++) {
+    const frag = meteor.fragments[i].item;
+    if (collectedMinorSet.has(frag.id)) continue;
+    if (frag.worldX < minWorldX || frag.worldX > maxWorldX || frag.worldY < minWorldY || frag.worldY > maxWorldY) continue;
+    const def = MINOR_FIND_DEFS[frag.category];
+    renderList.push({
+      type: 'minorFind',
+      sortY: frag.worldY,
+      render: (c) => {
+        c.fillStyle = 'rgba(28, 10, 4, 0.55)';
+        c.beginPath();
+        c.ellipse(Math.round(frag.worldX), Math.round(frag.worldY - 2), 9, 4, 0, 0, Math.PI * 2);
+        c.fill();
+        atlas.drawSprite(c, def.spriteKey, Math.round(frag.worldX - 8), Math.round(frag.worldY - 13), 16, 16);
       },
     });
   }
@@ -1192,6 +1215,74 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   }
 
   // ==========================================
+  // PASS 3a3: METEOR SHOWER (sky streaks, incoming meteors, flashes, fragment glow)
+  // ==========================================
+  if (meteor.streaks.length > 0 || meteor.impacts.length > 0 || meteor.fragments.length > 0) {
+    const toSx = (wx: number) => viewCenterW + (wx - camRenderX) * cameraScale;
+    const toSy = (wy: number) => viewCenterH + (wy - camRenderY) * cameraScale;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const s of meteor.streaks) {
+      const a = Math.max(0, 1 - s.ageS / s.lifeS);
+      ctx.strokeStyle = `rgba(254, 243, 199, ${0.75 * a})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(toSx(s.x), toSy(s.y));
+      ctx.lineTo(toSx(s.x - s.vx * 0.14), toSy(s.y - s.vy * 0.14));
+      ctx.stroke();
+    }
+    // Meteors on their way down to a planned impact (last 0.9 s)
+    for (const im of meteor.impacts) {
+      if (im.landed) continue;
+      const until = im.impactAtS - meteor.fallElapsedS;
+      if (until <= 0 || until > 0.9) continue;
+      const hx = im.fragment.worldX + 260 * until;
+      const hy = im.fragment.worldY - 8 - 320 * until;
+      const grad = ctx.createLinearGradient(toSx(hx), toSy(hy), toSx(hx + 40), toSy(hy - 50));
+      grad.addColorStop(0, 'rgba(255, 237, 213, 0.95)');
+      grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(toSx(hx), toSy(hy));
+      ctx.lineTo(toSx(hx + 40), toSy(hy - 50));
+      ctx.stroke();
+    }
+    for (let i = 0; i < meteor.fragments.length; i++) {
+      const f = meteor.fragments[i];
+      if (collectedMinorFindIdsRef.current.has(f.item.id)) continue;
+      const gx = toSx(f.item.worldX);
+      const gy = toSy(f.item.worldY - 6);
+      if (f.ageS < 0.45) {
+        const k = 1 - f.ageS / 0.45;
+        const flash = ctx.createRadialGradient(gx, gy, 1, gx, gy, (reduceMotionActive ? 18 : 46) * k * (cameraScale / 3) + 1);
+        flash.addColorStop(0, `rgba(255, 251, 235, ${0.9 * k})`);
+        flash.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        ctx.fillStyle = flash;
+        ctx.beginPath();
+        ctx.arc(gx, gy, (reduceMotionActive ? 18 : 46) * k * (cameraScale / 3) + 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Warm marker glow (readable at night); flickers in the last 10 s before dust buries it
+      const ending = f.buriedInS < 10;
+      const pulse = (Math.sin(time * (ending ? 0.02 : 0.006) + i * 2.1) + 1) * 0.5;
+      const strength = (ending ? 0.6 : 1) * (0.65 + pulse * 0.35);
+      const r = 30 * (cameraScale / 3);
+      const glow = ctx.createRadialGradient(gx, gy, 1, gx, gy, r);
+      glow.addColorStop(0, `rgba(253, 186, 116, ${0.8 * strength})`);
+      glow.addColorStop(0.35, `rgba(249, 115, 22, ${0.45 * strength})`);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 247, 237, ${0.85 * strength})`;
+      ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
+    }
+    ctx.restore();
+  }
+
+  // ==========================================
   // PASS 3b: SONAR RADAR EXPANDING WAVE
   // ==========================================
   if (sonarWaveRef.current && sonarWaveRef.current.active) {
@@ -1580,6 +1671,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         mysterySiteCtx,
         roverRadarCtx,
         fieldSites,
+        meteor.fragments,
       );
     }
   }
@@ -1612,6 +1704,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         mysterySiteCtx,
         roverRadarCtx,
         fieldSites,
+        meteor.fragments,
       );
     }
   }
