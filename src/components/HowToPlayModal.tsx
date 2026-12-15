@@ -123,6 +123,21 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
           </div>
 
           <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div className="w-9 h-9 rounded-lg bg-orange-950/80 border border-orange-400/40 flex items-center justify-center text-orange-200 font-bold shrink-0">
+              🏁
+            </div>
+            <div>
+              <div className="font-bold text-white text-[13px] flex items-center gap-2">
+                TIME TRIALS &amp; BOUNTIES
+                <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 text-[10px] font-mono">NEW</span>
+              </div>
+              <div className="text-slate-400 text-[11px] font-sans">
+                Drive the rover through a checkered start gate, pass the numbered gates in order and come back to set a time. The Ship Terminal's <span className="text-orange-300 font-bold">Bounty Board</span> offers new RP jobs every sol (up to 2 at once).
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
             <div className="w-9 h-9 rounded-lg bg-stone-800/80 border border-stone-400/40 flex items-center justify-center text-stone-200 font-bold shrink-0">
               🪨
             </div>

@@ -37,6 +37,7 @@ import {
   isOutpostTileOk,
   type CairnHudState,
   type FieldBuildContext,
+  type TrialHudState,
   type OutpostHudState,
   type VistaHudState,
   type WeatherHudState,
@@ -45,6 +46,28 @@ import {
 import { getForecastHorizonS, type WeatherRepairState, type WeatherStation } from './world/weatherStations';
 import { WEATHER_FACTS } from '../data/weatherFacts';
 import { VISTA_FACTS } from '../data/vistaFacts';
+import {
+  createTrialRuntime,
+  formatTrialTime,
+  resolveTrialReward,
+  type TrialRuntime,
+  type TrialStepEvent,
+  type TrialTrack,
+} from './world/timeTrials';
+import {
+  acceptBounty,
+  applyBountyEvent,
+  BOUNTY_DEFS_BY_ID,
+  createBountyState,
+  dropBounty,
+  getBountyOffers,
+  refreshBountyBoard,
+  sanitizeBountyState,
+  type BountyDef,
+  type BountyKind,
+  type BountyState,
+  type BountySupply,
+} from './world/bounties';
 import {
   canTakeVistaPhoto,
   describeCairnRefusal,
@@ -262,6 +285,29 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const [cairnHud, setCairnHud] = useState<CairnHudState>({ mode: 'hidden', count: 0 });
   const [vistaHud, setVistaHud] = useState<VistaHudState>({ vista: null, photographedCount: 0, total: 0 });
   const [photoFlashKey, setPhotoFlashKey] = useState(0);
+  // Rover time trials (courses from the seed; only best times are saved) and terminal bounties
+  const trialTracksRef = useRef<TrialTrack[]>([]);
+  const trialTracksKeyRef = useRef<string>('');
+  const trialRuntimeRef = useRef<TrialRuntime>(createTrialRuntime());
+  const trialBestTimesRef = useRef<Record<string, number>>({});
+  const lastTrialHudKeyRef = useRef<string>('');
+  const [trialHud, setTrialHud] = useState<TrialHudState>({
+    mode: 'hidden',
+    trackName: '',
+    elapsedS: 0,
+    passed: 0,
+    total: 0,
+    parS: 0,
+    bestS: null,
+  });
+  const bountyRef = useRef<BountyState>(createBountyState());
+  const bountyViewDirtyRef = useRef<boolean>(true);
+  const bountyEventRef = useRef<(kind: BountyKind) => void>(() => {});
+  const [bountyBoard, setBountyBoard] = useState<{
+    sol: number;
+    offers: BountyDef[];
+    active: { def: BountyDef; progress: number }[];
+  }>({ sol: 1, offers: [], active: [] });
   // Weather stations (positions derived from the seed; only repaired IDs are saved)
   const weatherStationsRef = useRef<WeatherStation[]>([]);
   const weatherStationsKeyRef = useRef<string>('');
@@ -705,6 +751,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       outpostsRef.current = (worldSave.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
       cairnsRef.current = (worldSave.cairns ?? []).map((c) => makeCairn(c.tileX, c.tileY));
       photographedVistaIdsRef.current = new Set(worldSave.photographedVistaIds ?? []);
+      trialBestTimesRef.current = { ...(worldSave.trialBestTimes ?? {}) };
+      trialRuntimeRef.current = createTrialRuntime();
+      trialTracksKeyRef.current = '';
+      lastTrialHudKeyRef.current = '';
+      bountyRef.current = worldSave.bounties ? sanitizeBountyState(worldSave.bounties) : createBountyState();
+      bountyViewDirtyRef.current = true;
       lastCairnHudKeyRef.current = '';
       vistasKeyRef.current = '';
       lastVistaHudKeyRef.current = '';
@@ -877,6 +929,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       outpostsRef.current = [];
       cairnsRef.current = [];
       photographedVistaIdsRef.current = new Set();
+      trialBestTimesRef.current = {};
+      trialRuntimeRef.current = createTrialRuntime();
+      trialTracksKeyRef.current = '';
+      lastTrialHudKeyRef.current = '';
+      bountyRef.current = createBountyState();
+      bountyViewDirtyRef.current = true;
       lastCairnHudKeyRef.current = '';
       vistasKeyRef.current = '';
       lastVistaHudKeyRef.current = '';
@@ -1289,6 +1347,31 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       vistas: vistasRef.current.map((v) => ({ ...v, photographed: photographedVistaIdsRef.current.has(v.id) })),
     });
     window.__triggerCairnAction = () => triggerCairnActionRef.current();
+    window.__getTrials = () => ({
+      tracks: trialTracksRef.current.map((t) => ({ ...t, gates: t.gates.map((g) => ({ ...g })) })),
+      run: trialRuntimeRef.current.run ? { ...trialRuntimeRef.current.run } : null,
+      best: { ...trialBestTimesRef.current },
+    });
+    window.__driveRoverTo = (x: number, y: number) => {
+      const rv = roverRef.current;
+      if (!rv.unlocked) return false;
+      rv.x = x;
+      rv.y = y;
+      rv.speed = 0;
+      if (rv.isDriving) {
+        playerRef.current.x = x;
+        playerRef.current.y = y;
+        cameraRef.current.x = x;
+        cameraRef.current.y = y;
+      }
+      return true;
+    };
+    window.__getBounties = () => ({
+      active: bountyRef.current.active.map((a) => ({ ...a })),
+      boardSol: bountyRef.current.boardSol,
+      taken: [...bountyRef.current.taken],
+      completedCount: bountyRef.current.completedCount,
+    });
     window.__teleportToVista = (index?: number) => {
       const list = vistasRef.current;
       const v =
@@ -1867,6 +1950,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getLandmarks;
       delete window.__triggerCairnAction;
       delete window.__teleportToVista;
+      delete window.__getTrials;
+      delete window.__driveRoverTo;
+      delete window.__getBounties;
       delete window.__triggerOutpostAction;
       delete window.__getMeteorState;
       delete window.__teleportToMeteorFragment;
@@ -1970,6 +2056,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         outposts: outpostsRef.current.map((o) => ({ tileX: o.tileX, tileY: o.tileY })),
         cairns: cairnsRef.current.map((c) => ({ tileX: c.tileX, tileY: c.tileY })),
         photographedVistaIds: [...photographedVistaIdsRef.current],
+        trialBestTimes: { ...trialBestTimesRef.current },
+        bounties: {
+          active: bountyRef.current.active.map((a) => ({ ...a })),
+          boardSol: bountyRef.current.boardSol,
+          taken: [...bountyRef.current.taken],
+          completedCount: bountyRef.current.completedCount,
+        },
         repairedWeatherStationIds: [...repairedWeatherStationIdsRef.current],
         revealedO2CacheIds: [...fieldSitesRef.current.revealedO2CacheIds],
         openedO2CacheIds: [...fieldSitesRef.current.openedO2CacheIds],
@@ -2072,6 +2165,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       outpostsRef.current = (saved.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
       cairnsRef.current = (saved.cairns ?? []).map((c) => makeCairn(c.tileX, c.tileY));
       photographedVistaIdsRef.current = new Set(saved.photographedVistaIds ?? []);
+      trialBestTimesRef.current = { ...(saved.trialBestTimes ?? {}) };
+      trialRuntimeRef.current = createTrialRuntime();
+      trialTracksKeyRef.current = '';
+      lastTrialHudKeyRef.current = '';
+      bountyRef.current = saved.bounties ? sanitizeBountyState(saved.bounties) : createBountyState();
+      bountyViewDirtyRef.current = true;
       lastCairnHudKeyRef.current = '';
       vistasKeyRef.current = '';
       lastVistaHudKeyRef.current = '';
@@ -2193,6 +2292,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     outpostsRef.current = [];
     cairnsRef.current = [];
     photographedVistaIdsRef.current = new Set();
+    trialBestTimesRef.current = {};
+    trialRuntimeRef.current = createTrialRuntime();
+    trialTracksKeyRef.current = '';
+    lastTrialHudKeyRef.current = '';
+    bountyRef.current = createBountyState();
+    bountyViewDirtyRef.current = true;
     lastCairnHudKeyRef.current = '';
     vistasKeyRef.current = '';
     lastVistaHudKeyRef.current = '';
@@ -2651,6 +2756,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       solTimeRef.current > GAME_CONSTANTS.SOL.NIGHT_AFTER ||
       solTimeRef.current < GAME_CONSTANTS.SOL.NIGHT_BEFORE;
     processQuestEvent({ trigger: 'sample', biome: sampleBiome, isNight: isNightSample });
+    bountyEventRef.current('sample');
     if (isNightSample) {
       processQuestEvent({ trigger: 'night_collect', isNight: true });
     }
@@ -2719,6 +2825,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     });
 
     processQuestEvent({ trigger: 'minor_find', minorCategory: mf.category, isNight });
+    bountyEventRef.current('minor_find');
     if (mf.category === 'backshell' || mf.category === 'instrument') {
       processQuestEvent({ trigger: 'edl_find', minorCategory: mf.category, isNight });
     }
@@ -2787,6 +2894,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     }
     const awardedRp = addFieldTallyTicks(cfg.O2_CACHE_PROGRESS_TICKS);
 
+    bountyEventRef.current('o2_cache');
     pushNovaEvent({
       atPlaySeconds: playTimeRef.current,
       type: 'o2_cache_opened',
@@ -2985,6 +3093,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       });
       novaBubbleTimerRef.current = 8.0;
       generalBubbleCooldownRef.current = 12.0;
+      bountyEventRef.current('weather_repair');
       pushNovaEvent({
         atPlaySeconds: playTimeRef.current,
         type: 'weather_station_repaired',
@@ -3006,6 +3115,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       vistas: vistasRef.current,
       outposts: outpostsRef.current,
       cairns: cairnsRef.current,
+      trialTracks: trialTracksRef.current,
     }),
     [],
   );
@@ -3043,10 +3153,167 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         type: 'vista_photographed',
         detail: `(${vista.name}, ${taken.size} of ${total}, +${cfg.PHOTO_RP} RP)`,
       });
+      bountyEventRef.current('vista_photo');
       triggerAutoSave(true);
     },
     [triggerAutoSave],
   );
+
+  /** Time-trial start, gates, finish (best time, once-per-course RP) and cancels. */
+  const handleTrialEvent = useCallback(
+    (ev: NonNullable<TrialStepEvent>) => {
+      const track = ev.track;
+      if (ev.kind === 'start') {
+        sound.playCountdownBeep(true);
+        const best = trialBestTimesRef.current[track.id];
+        setNovaBubble({
+          text: `${track.name}: clock's running! Drive through the ${track.gates.length - 1} gates in order and back here. Par ${formatTrialTime(track.parS)}${best !== undefined ? `, your best ${formatTrialTime(best)}` : ''}.`,
+          mood: 'happy',
+        });
+        novaBubbleTimerRef.current = 4.0;
+        generalBubbleCooldownRef.current = 8.0;
+        return;
+      }
+      if (ev.kind === 'gate') {
+        sound.playCountdownBeep(ev.passed === ev.total);
+        return;
+      }
+      if (ev.kind === 'cancel') {
+        sound.playMistake();
+        const why =
+          ev.reason === 'battery'
+            ? 'The battery ran flat'
+            : ev.reason === 'timeout'
+              ? 'We ran out of time'
+              : ev.reason === 'dismount'
+                ? 'We left the rover'
+                : 'Something came up';
+        if (ev.reason !== 'blocked') {
+          setNovaBubble({ text: `${why}, so the ${track.name} run is off. Drive through its start gate to try again.`, mood: 'curious' });
+          novaBubbleTimerRef.current = 4.0;
+          generalBubbleCooldownRef.current = 8.0;
+        }
+        return;
+      }
+      // finish
+      const prev = trialBestTimesRef.current[track.id];
+      const reward = resolveTrialReward(prev, ev.timeS, track.parS);
+      if (reward.newBest) trialBestTimesRef.current = { ...trialBestTimesRef.current, [track.id]: ev.timeS };
+      if (reward.rp > 0) {
+        const next = researchPointsRef.current + reward.rp;
+        researchPointsRef.current = next;
+        setResearchPoints(next);
+      }
+      sound.playSuccess();
+      const parts = [`${track.name} in ${formatTrialTime(ev.timeS)}`];
+      if (reward.newBest && prev !== undefined) parts.push(`a new best (was ${formatTrialTime(prev)})`);
+      if (reward.beatPar) parts.push('under par');
+      setNovaBubble({
+        text: `Finished! ${parts.join(', ')}${reward.rp > 0 ? ` (+${reward.rp} RP)` : ''}. Par is ${formatTrialTime(track.parS)}.`,
+        mood: 'celebrate',
+      });
+      novaBubbleTimerRef.current = 6.0;
+      generalBubbleCooldownRef.current = 10.0;
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'trial_finished',
+        detail: `(${track.name}, ${formatTrialTime(ev.timeS)}, par ${formatTrialTime(track.parS)}${reward.rp ? `, +${reward.rp} RP` : ''})`,
+      });
+      bountyEventRef.current('trial_finish');
+      if (ev.timeS <= track.parS) bountyEventRef.current('trial_par');
+      triggerAutoSave(true);
+    },
+    [triggerAutoSave],
+  );
+
+  /** What the world still has enough of for bounties (finite masts, vistas, samples). */
+  const getBountySupply = useCallback(
+    (): BountySupply => ({
+      remainingSamples: Math.max(0, samplesListRef.current.length - collectedSamplesRef.current.length),
+      remainingVistas: Math.max(0, vistasRef.current.length - photographedVistaIdsRef.current.size),
+      remainingMasts: Math.max(0, weatherStationsRef.current.length - repairedWeatherStationIdsRef.current.size),
+      roverUnlocked: roverRef.current.unlocked,
+      trialTracks: trialTracksRef.current.length,
+    }),
+    [],
+  );
+
+  /** Rebuilds the board shown in the terminal and the active list in the quests panel. */
+  const refreshBountyView = useCallback(() => {
+    const state = bountyRef.current;
+    refreshBountyBoard(state, 1 + Math.floor(playTimeRef.current / GAME_CONSTANTS.SOL.REAL_SECONDS));
+    setBountyBoard({
+      sol: state.boardSol,
+      offers: getBountyOffers(state, String(config.seed), getBountySupply()),
+      active: state.active
+        .filter((a) => BOUNTY_DEFS_BY_ID[a.id])
+        .map((a) => ({ def: BOUNTY_DEFS_BY_ID[a.id], progress: a.progress })),
+    });
+    bountyViewDirtyRef.current = false;
+  }, [config.seed, getBountySupply]);
+
+  const processBountyEvent = useCallback(
+    (kind: BountyKind) => {
+      const state = bountyRef.current;
+      if (!state.active.some((a) => BOUNTY_DEFS_BY_ID[a.id]?.kind === kind)) return;
+      const done = applyBountyEvent(state, kind);
+      for (const def of done) {
+        const next = researchPointsRef.current + def.rewardRp;
+        researchPointsRef.current = next;
+        setResearchPoints(next);
+        pushNovaEvent({
+          atPlaySeconds: playTimeRef.current,
+          type: 'bounty_completed',
+          detail: `(${def.title}, +${def.rewardRp} RP)`,
+        });
+      }
+      if (done.length > 0) {
+        sound.playSuccess();
+        if (questToastTimeoutRef.current) clearTimeout(questToastTimeoutRef.current);
+        const rp = done.reduce((sum, d) => sum + d.rewardRp, 0);
+        setQuestToast({ title: `Bounty: ${done[0].title}`, rewardRp: rp });
+        questToastTimeoutRef.current = setTimeout(() => setQuestToast(null), 4000);
+        triggerAutoSave(true);
+      }
+      refreshBountyView();
+    },
+    [refreshBountyView, triggerAutoSave],
+  );
+  useEffect(() => {
+    bountyEventRef.current = processBountyEvent;
+  }, [processBountyEvent]);
+
+  const handleAcceptBounty = useCallback(
+    (id: string) => {
+      const state = bountyRef.current;
+      refreshBountyBoard(state, 1 + Math.floor(playTimeRef.current / GAME_CONSTANTS.SOL.REAL_SECONDS));
+      const result = acceptBounty(state, id, getBountyOffers(state, String(config.seed), getBountySupply()));
+      if (result === 'accepted') {
+        sound.playClick();
+        triggerAutoSave(true);
+      } else {
+        sound.playMistake();
+      }
+      refreshBountyView();
+    },
+    [config.seed, getBountySupply, refreshBountyView, triggerAutoSave],
+  );
+
+  const handleDropBounty = useCallback(
+    (id: string) => {
+      if (dropBounty(bountyRef.current, id)) {
+        sound.playClick();
+        triggerAutoSave(true);
+      }
+      refreshBountyView();
+    },
+    [refreshBountyView, triggerAutoSave],
+  );
+
+  // Refresh the board when the terminal opens (new sol, new supply); after a load (dirty) on the next clock tick
+  useEffect(() => {
+    if (isShipTerminalOpen || bountyViewDirtyRef.current) refreshBountyView();
+  }, [isShipTerminalOpen, refreshBountyView, solTimeDisplay]);
 
   /** [C] / CAIRN: stack a waypoint cairn where the explorer stands, or knock down the one beside them. */
   const triggerCairnAction = useCallback(() => {
@@ -4350,6 +4617,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         lastVistaHudKeyRef,
         setVistaHud,
         onVistaPhoto: handleVistaPhoto,
+        trialTracksRef,
+        trialTracksKeyRef,
+        trialRuntimeRef,
+        trialBestTimesRef,
+        lastTrialHudKeyRef,
+        setTrialHud,
+        onTrialEvent: handleTrialEvent,
         worldSeed: config.seed,
         meteorRef,
         triggerStorySpotDiscover,
@@ -4388,6 +4662,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         cairnsRef,
         vistasRef,
         photographedVistaIdsRef,
+        trialTracksRef,
+        trialRuntimeRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -4538,6 +4814,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         cairnHud={cairnHud}
         vistaHud={vistaHud}
         photoFlashKey={photoFlashKey}
+        trialHud={trialHud}
+        activeBounties={bountyBoard.active}
         onTriggerCairnAction={triggerCairnAction}
         weatherHud={weatherHud}
         stormForecastS={stormForecastS}
@@ -4606,6 +4884,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         isShipRepaired={isShipRepaired}
         upgrades={upgrades}
         onBuyUpgrade={handleBuyUpgrade}
+        bountyBoard={bountyBoard}
+        onAcceptBounty={handleAcceptBounty}
+        onDropBounty={handleDropBounty}
         onTerminalStartLaunch={() => {
           setIsShipTerminalOpen(false);
           setIsLaunching(true);

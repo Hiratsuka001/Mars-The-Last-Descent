@@ -1,5 +1,7 @@
 import React from 'react';
-import { Radio, Sparkles, Wrench, X } from 'lucide-react';
+import { Radio, Sparkles, Target, Wrench, X } from 'lucide-react';
+import { GAME_CONSTANTS } from '../../data/gameFacts';
+import type { BountyDef } from './bounties';
 import { MYSTERY_SITE_DEFINITION, MYSTERY_SITE_RP_REWARD } from '../../data/mysterySignal';
 import { drawMysteryBeaconScene } from '../../render/storySpotRender';
 import {
@@ -85,6 +87,9 @@ export interface WorldModalsProps {
   isShipRepaired: boolean;
   upgrades: PlayerUpgrades;
   onBuyUpgrade: (key: UpgradeKey) => void;
+  bountyBoard: { sol: number; offers: BountyDef[]; active: { def: BountyDef; progress: number }[] };
+  onAcceptBounty: (id: string) => void;
+  onDropBounty: (id: string) => void;
   onTerminalStartLaunch: () => void;
   onTerminalStartRepair: () => void;
   isRepairing: boolean;
@@ -146,6 +151,9 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
   isShipRepaired,
   upgrades,
   onBuyUpgrade,
+  bountyBoard,
+  onAcceptBounty,
+  onDropBounty,
   onTerminalStartLaunch,
   onTerminalStartRepair,
   isRepairing,
@@ -398,6 +406,72 @@ export const WorldModals: React.FC<WorldModalsProps> = ({
                   <span className="text-[10px] text-slate-400 text-right leading-tight max-w-[130px] shrink-0">
                     Earned from Samples & Landmarks
                   </span>
+                </div>
+              </div>
+
+              <div data-testid="bounty-board" className="p-3 rounded-xl bg-orange-950/20 border border-orange-500/40 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
+                  <div className="flex items-center gap-2 text-[11px] font-bold text-orange-200 uppercase tracking-wider whitespace-nowrap">
+                    <Target className="w-4 h-4 text-orange-400 shrink-0" />
+                    Bounty Board · Sol {bountyBoard.sol}
+                  </div>
+                  <span className="text-[10px] text-slate-400 shrink-0">
+                    {bountyBoard.active.length}/{GAME_CONSTANTS.BOUNTY.MAX_ACTIVE} active · new offers each sol
+                  </span>
+                </div>
+                {bountyBoard.active.length > 0 && (
+                  <div className="space-y-1.5">
+                    {bountyBoard.active.map((b) => (
+                      <div
+                        key={b.def.id}
+                        data-testid={`active-bounty-${b.def.id}`}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/70 border border-orange-500/30"
+                      >
+                        <span className="text-slate-100 truncate">
+                          🎯 {b.def.title} <span className="text-amber-300 font-bold">{b.progress}/{b.def.target}</span>
+                        </span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          <span className="text-amber-300 font-bold">+{b.def.rewardRp} RP</span>
+                          <button
+                            data-testid={`drop-bounty-${b.def.id}`}
+                            onClick={() => onDropBounty(b.def.id)}
+                            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer"
+                          >
+                            Drop
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {bountyBoard.offers.length === 0 && (
+                    <div className="text-[11px] text-slate-400 sm:col-span-3">No more offers this sol. Check back tomorrow.</div>
+                  )}
+                  {bountyBoard.offers.map((o) => {
+                    const full = bountyBoard.active.length >= GAME_CONSTANTS.BOUNTY.MAX_ACTIVE;
+                    return (
+                      <div
+                        key={o.id}
+                        data-testid={`bounty-offer-${o.id}`}
+                        className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 flex flex-col justify-between gap-2"
+                      >
+                        <div className="text-slate-100 font-sans text-xs leading-snug">{o.title}</div>
+                        <button
+                          data-testid={`accept-bounty-${o.id}`}
+                          onClick={() => onAcceptBounty(o.id)}
+                          disabled={full}
+                          className={`w-full py-1.5 rounded-lg text-xs font-bold font-mono transition-colors ${
+                            full
+                              ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
+                              : 'bg-orange-400 hover:bg-orange-300 text-slate-950 cursor-pointer shadow-md'
+                          }`}
+                        >
+                          {full ? 'Board full' : `Accept (+${o.rewardRp} RP)`}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

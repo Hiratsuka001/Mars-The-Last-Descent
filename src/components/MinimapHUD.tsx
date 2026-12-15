@@ -119,6 +119,10 @@ export const MinimapHUD: React.FC<MinimapHUDProps> = ({
                   <span className="text-slate-300">Vista</span>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 inline-block bg-[conic-gradient(#f8fafc_0_25%,#0f172a_0_50%,#f8fafc_0_75%,#0f172a_0)]" />
+                  <span className="text-slate-300">Rover course</span>
+                </div>
+                <div className="flex items-center gap-1.5">
                   <Radio className="w-3 h-3 text-orange-400 animate-pulse" />
                   <span className="text-orange-400">Signal Blip</span>
                 </div>

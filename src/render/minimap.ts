@@ -37,6 +37,10 @@ export interface WaypointsMinimapContext {
   cairns: readonly { tileX: number; tileY: number }[];
   vistas: readonly { id: string; tileX: number; tileY: number }[];
   photographedIds: ReadonlySet<string>;
+  /** Start/finish gates of the rover courses (shown once explored). */
+  trialStarts?: readonly { tileX: number; tileY: number }[];
+  /** During a run: the gate to drive through next (always shown, pinned to the edge). */
+  nextTrialGate?: { tileX: number; tileY: number } | null;
 }
 
 /** A fresh meteorite fragment on the ground (map pip). */
@@ -1339,6 +1343,34 @@ export class MinimapRenderer {
         targetCtx.lineWidth = isOverlay ? 1.5 : 1;
         targetCtx.stroke();
       }
+    }
+    // Rover course start gates: small checkered squares once explored
+    const q = isOverlay ? 3 : 2;
+    for (const g of lm.trialStarts ?? []) {
+      if (!fog.isExplored(g.tileX, g.tileY)) continue;
+      const dx = g.tileX - playerTileX;
+      const dy = g.tileY - playerTileY;
+      if (Math.abs(dx) > viewRadius || Math.abs(dy) > viewRadius) continue;
+      const mx = center + dx * scale;
+      const my = center + dy * scale;
+      targetCtx.fillStyle = '#f8fafc';
+      targetCtx.fillRect(mx - q, my - q, q, q);
+      targetCtx.fillRect(mx, my, q, q);
+      targetCtx.fillStyle = '#0f172a';
+      targetCtx.fillRect(mx, my - q, q, q);
+      targetCtx.fillRect(mx - q, my, q, q);
+    }
+    // The next gate of a run in progress: a green ring, pinned to the edge
+    if (lm.nextTrialGate) {
+      const dx = lm.nextTrialGate.tileX - playerTileX;
+      const dy = lm.nextTrialGate.tileY - playerTileY;
+      const dist = Math.hypot(dx, dy);
+      const k = dist > viewRadius - 3 ? (viewRadius - 3) / dist : 1;
+      targetCtx.strokeStyle = '#4ade80';
+      targetCtx.lineWidth = isOverlay ? 2 : 1.5;
+      targetCtx.beginPath();
+      targetCtx.arc(center + dx * k * scale, center + dy * k * scale, isOverlay ? 5 : 4, 0, Math.PI * 2);
+      targetCtx.stroke();
     }
     // Cairns: stone diamonds, numbered on the big map, pinned to the edge like outposts
     const s = isOverlay ? 5 : 3.5;

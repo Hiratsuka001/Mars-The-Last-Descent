@@ -24,7 +24,9 @@ import { isDebugMode } from '../../systems/debug';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
 import type { MinorFindItem, O2CacheItem } from '../../world/chunk';
-import type { CairnHudState, OutpostHudState, VistaHudState, WeatherHudState } from './worldUpdate';
+import type { CairnHudState, OutpostHudState, TrialHudState, VistaHudState, WeatherHudState } from './worldUpdate';
+import type { BountyDef } from './bounties';
+import { formatTrialTime } from './timeTrials';
 import { GAME_CONSTANTS } from '../../data/gameFacts';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
@@ -113,6 +115,8 @@ export interface WorldHudProps {
   vistaHud: VistaHudState;
   /** Bumps on every vista photo (replays the camera flash). */
   photoFlashKey: number;
+  trialHud: TrialHudState;
+  activeBounties: { def: BountyDef; progress: number }[];
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
   onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
@@ -195,6 +199,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   onTriggerCairnAction,
   vistaHud,
   photoFlashKey,
+  trialHud,
+  activeBounties,
   canProbeCanyon,
   onTouchInteract,
   onTouchStick,
@@ -429,10 +435,10 @@ export const WorldHud: React.FC<WorldHudProps> = ({
       )}
 
       {/* Active NOVA Side-Quests Tracker */}
-      {!isLaunching && !showEnding && !isShipTerminalOpen && !(showDebug && isDebugMode) && activeQuests.length > 0 && (
+      {!isLaunching && !showEnding && !isShipTerminalOpen && !(showDebug && isDebugMode) && (activeQuests.length > 0 || activeBounties.length > 0) && (
         <div
           data-testid="quests-hud"
-          className="absolute sm:top-20 top-[102px] left-2.5 sm:left-4 z-20 pointer-events-auto select-none max-w-[180px] sm:max-w-[270px]"
+          className={`absolute sm:top-20 top-[102px] left-2.5 sm:left-4 z-20 pointer-events-auto select-none max-w-[180px] sm:max-w-[270px] ${activeQuests.length === 0 ? 'phone-landscape:hidden' : ''}`}
         >
           <div className="rounded-xl bg-slate-950/85 backdrop-blur-md border border-cyan-500/35 shadow-lg overflow-hidden">
             <button
@@ -471,6 +477,23 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                     </div>
                   );
                 })}
+                {/* Terminal bounties (hidden on landscape phones, where the panel would reach the joystick) */}
+                {activeBounties.map((b) => (
+                  <div key={b.def.id} data-testid={`bounty-item-${b.def.id}`} className="text-[10px] font-mono phone-landscape:hidden">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-orange-200 font-semibold truncate">🎯 {b.def.title}</span>
+                      <span className="text-amber-300 font-bold shrink-0">
+                        {b.progress}/{b.def.target} · +{b.def.rewardRp}RP
+                      </span>
+                    </div>
+                    <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden mt-0.5">
+                      <div
+                        className="h-full bg-gradient-to-r from-orange-400 to-amber-300 transition-all duration-200"
+                        style={{ width: `${Math.min(100, Math.round((b.progress / b.def.target) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -578,6 +601,29 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               {stormHud.phase === 'active' && (
                 <span className="px-1.5 py-0.5 rounded bg-slate-900/90 text-amber-300 font-bold">
                   {stormHud.timeLeftS}s
+                </span>
+              )}
+            </div>
+          )}
+          {trialHud.mode !== 'hidden' && (
+            <div
+              data-testid="trial-hud"
+              className={`pointer-events-none phone-landscape:fixed phone-landscape:bottom-[106px] phone-landscape:left-1/2 phone-landscape:-translate-x-1/2 max-w-[150px] sm:max-w-none phone-landscape:max-w-none px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border font-mono text-[10px] sm:text-[11px] leading-tight shadow-lg flex items-center gap-1.5 sm:gap-2 sm:whitespace-nowrap ${
+                trialHud.mode === 'running'
+                  ? 'bg-slate-950/90 border-emerald-400/70 text-emerald-200'
+                  : 'bg-slate-950/85 border-orange-400/60 text-orange-200'
+              }`}
+            >
+              <Gauge className="w-3.5 h-3.5 shrink-0" />
+              {trialHud.mode === 'running' ? (
+                <span className="font-bold text-white">
+                  {formatTrialTime(trialHud.elapsedS)} · GATE {Math.min(trialHud.passed + 1, trialHud.total)}/{trialHud.total}
+                  {trialHud.passed >= trialHud.total ? ' · FINISH!' : ''} · PAR {formatTrialTime(trialHud.parS)}
+                </span>
+              ) : (
+                <span className="font-bold text-white">
+                  <span className="hidden sm:inline">{trialHud.trackName.toUpperCase()}: </span>DRIVE THROUGH THE GATE
+                  {trialHud.bestS !== null ? ` · BEST ${formatTrialTime(trialHud.bestS)}` : ` · PAR ${formatTrialTime(trialHud.parS)}`}
                 </span>
               )}
             </div>

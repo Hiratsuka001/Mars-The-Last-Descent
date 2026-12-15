@@ -28,6 +28,7 @@ import {
   MARS_ROVER_CONSTANTS,
   buildRoverHudState,
   findSafeDismountSpot,
+  getRoverTileBlockReason,
   stepMarsRover,
   type MarsRoverState,
   type RoverHudState,
@@ -61,6 +62,14 @@ import {
 } from './weatherStations';
 import { WEATHER_FACTS } from '../../data/weatherFacts';
 import { VISTA_FACTS } from '../../data/vistaFacts';
+import {
+  isNearTrialGateTile,
+  placeTrialTracks,
+  stepTrial,
+  type TrialRuntime,
+  type TrialStepEvent,
+  type TrialTrack,
+} from './timeTrials';
 import {
   findVistaNear,
   isNearCairnTile,
@@ -151,6 +160,7 @@ export interface FieldBuildContext {
   vistas: readonly Vista[];
   outposts: readonly Outpost[];
   cairns: readonly Cairn[];
+  trialTracks: readonly TrialTrack[];
 }
 
 function isOpenFieldTile(c: FieldBuildContext, tx: number, ty: number): boolean {
@@ -159,7 +169,8 @@ function isOpenFieldTile(c: FieldBuildContext, tx: number, ty: number): boolean 
     !c.world.isExcludedForMinorFind(tx, ty) &&
     Math.hypot(tx - c.shipTileX, ty - c.shipTileY) <= PLAY_RADIUS_TILES &&
     !isNearStationTile(tx, ty, c.stations, GAME_CONSTANTS.WEATHER_STATION.CLEARANCE_TILES) &&
-    !isNearVistaTile(tx, ty, c.vistas, GAME_CONSTANTS.VISTA.CLEARANCE_TILES)
+    !isNearVistaTile(tx, ty, c.vistas, GAME_CONSTANTS.VISTA.CLEARANCE_TILES) &&
+    !isNearTrialGateTile(tx, ty, c.trialTracks, GAME_CONSTANTS.TIME_TRIAL.CLEARANCE_TILES)
   );
 }
 
@@ -195,6 +206,17 @@ export interface VistaHudState {
   vista: Vista | null;
   photographedCount: number;
   total: number;
+}
+
+/** Time-trial pill: hidden, a course start gate nearby (driving), or a run in progress. */
+export interface TrialHudState {
+  mode: 'hidden' | 'ready' | 'running';
+  trackName: string;
+  elapsedS: number;
+  passed: number;
+  total: number;
+  parS: number;
+  bestS: number | null;
 }
 
 /** What the outpost button shows: hidden, a deploy offer, or pack-up beside one. */
@@ -320,6 +342,13 @@ export interface WorldUpdateParams {
   lastVistaHudKeyRef: React.MutableRefObject<string>;
   setVistaHud: (v: VistaHudState) => void;
   onVistaPhoto: (vista: Vista) => void;
+  trialTracksRef: React.MutableRefObject<TrialTrack[]>;
+  trialTracksKeyRef: React.MutableRefObject<string>;
+  trialRuntimeRef: React.MutableRefObject<TrialRuntime>;
+  trialBestTimesRef: React.MutableRefObject<Record<string, number>>;
+  lastTrialHudKeyRef: React.MutableRefObject<string>;
+  setTrialHud: (v: TrialHudState) => void;
+  onTrialEvent: (ev: NonNullable<TrialStepEvent>) => void;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -496,6 +525,13 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     lastVistaHudKeyRef,
     setVistaHud,
     onVistaPhoto,
+    trialTracksRef,
+    trialTracksKeyRef,
+    trialRuntimeRef,
+    trialBestTimesRef,
+    lastTrialHudKeyRef,
+    setTrialHud,
+    onTrialEvent,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -683,6 +719,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     vistas: vistasRef.current,
     outposts,
     cairns: cairnsRef.current,
+    trialTracks: trialTracksRef.current,
   };
   const outpostAction = resolveOutpostAction({
     playerX: player.x,
@@ -1689,6 +1726,75 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     lastVistaHudKeyRef.current = vistaHudKey;
     setVistaHud({ vista: nearestVista, photographedCount: photographedVistas.size, total: vistas.length });
   }
+
+  // Rover time-trial courses: placed after stations and vistas, on ground the LRV can drive
+  const trialCfg = GAME_CONSTANTS.TIME_TRIAL;
+  if (trialTracksKeyRef.current !== wxKey && (ship.x !== 0 || ship.y !== 0)) {
+    trialTracksKeyRef.current = wxKey;
+    trialTracksRef.current = placeTrialTracks({
+      seed: String(worldSeed),
+      shipTileX: wxShipTileX,
+      shipTileY: wxShipTileY,
+      isDrivable: (tx, ty) =>
+        Math.hypot(tx - wxShipTileX, ty - wxShipTileY) <= PLAY_RADIUS_TILES &&
+        getRoverTileBlockReason(collision, world, tx, ty) === null,
+      isGateTileOk: (tx, ty) =>
+        !world.isExcludedForMinorFind(tx, ty) &&
+        Math.hypot(tx - wxShipTileX, ty - wxShipTileY) >= 8 &&
+        !hasMinorFindNear(world, tx, ty, trialCfg.CLEARANCE_TILES) &&
+        !isNearStationTile(tx, ty, wxStations, wxCfg.CLEARANCE_TILES + 1) &&
+        !isNearVistaTile(tx, ty, vistas, vistaCfg.CLEARANCE_TILES + 1) &&
+        !samplesList.some((s) => Math.hypot(s.worldX / 16 - (tx + 0.5), s.worldY / 16 - (ty + 0.5)) < trialCfg.CLEARANCE_TILES + 1),
+    });
+  }
+  const trialTracks = trialTracksRef.current;
+  const trialRt = trialRuntimeRef.current;
+  const trialEvent = stepTrial(trialRt, {
+    tracks: trialTracks,
+    dt,
+    isPaused,
+    isDriving: isDrivingRover,
+    roverX: roverState.x,
+    roverY: roverState.y,
+    batteryEmpty: roverState.battery <= 0,
+    blocked: oxygenRef.current.isRespawning || isLaunching || showEnding,
+  });
+  if (trialEvent) onTrialEvent(trialEvent);
+  let trialHud: TrialHudState = { mode: 'hidden', trackName: '', elapsedS: 0, passed: 0, total: 0, parS: 0, bestS: null };
+  const runTrack = trialRt.run ? trialTracks.find((t) => t.id === trialRt.run?.trackId) : undefined;
+  if (trialRt.run && runTrack) {
+    trialHud = {
+      mode: 'running',
+      trackName: runTrack.name,
+      elapsedS: Math.floor(trialRt.run.elapsedS * 10) / 10,
+      passed: trialRt.run.passed,
+      total: runTrack.gates.length - 1,
+      parS: runTrack.parS,
+      bestS: trialBestTimesRef.current[runTrack.id] ?? null,
+    };
+  } else if (isDrivingRover) {
+    const readyTrack = trialTracks.find(
+      (t) =>
+        t.id !== trialRt.disarmedTrackId &&
+        Math.hypot(t.gates[0].worldX - roverState.x, t.gates[0].worldY - roverState.y) <= trialCfg.GATE_RADIUS_PX * 4,
+    );
+    if (readyTrack) {
+      trialHud = {
+        mode: 'ready',
+        trackName: readyTrack.name,
+        elapsedS: 0,
+        passed: 0,
+        total: readyTrack.gates.length - 1,
+        parS: readyTrack.parS,
+        bestS: trialBestTimesRef.current[readyTrack.id] ?? null,
+      };
+    }
+  }
+  const trialHudKey = `${trialHud.mode}|${trialHud.trackName}|${trialHud.elapsedS}|${trialHud.passed}|${trialHud.bestS}`;
+  if (trialHudKey !== lastTrialHudKeyRef.current) {
+    lastTrialHudKeyRef.current = trialHudKey;
+    setTrialHud(trialHud);
+  }
   const wxRepair = weatherRepairRef.current;
   let wxRepairStation: WeatherStation | null = null;
   if (wxRepair) {
@@ -1780,7 +1886,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       ) &&
       !isNearOutpostTile(tx, ty, outpostsRef.current, METEOR_FIND_CLEARANCE_TILES) &&
       !isNearVistaTile(tx, ty, vistas, METEOR_FIND_CLEARANCE_TILES) &&
-      !isNearCairnTile(tx, ty, cairnsRef.current, 2),
+      !isNearCairnTile(tx, ty, cairnsRef.current, 2) &&
+      !isNearTrialGateTile(tx, ty, trialTracks, METEOR_FIND_CLEARANCE_TILES),
     visualRandom: Math.random,
     reduceMotion: isReduceMotionEnabled(),
   });

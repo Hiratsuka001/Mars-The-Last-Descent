@@ -117,6 +117,29 @@ export const GAME_CONSTANTS = {
     /** Keep finds, fragments, outposts and cairns this far from vistas (tiles). */
     CLEARANCE_TILES: 3,
   },
+  TIME_TRIAL: {
+    /** One looped rover course per entry: centre distance from the ship and loop radius (tiles). */
+    CENTER_DIST_TILES: [24, 38, 52] as const,
+    LOOP_RADIUS_TILES: [7, 9, 11] as const,
+    /** Checkpoint gates between the start/finish gate and the return to it. */
+    CHECKPOINTS: 5,
+    /** Driving within this distance of a gate's centre counts as passing it. */
+    GATE_RADIUS_PX: 26,
+    /** Courses are given up (no reward) after this long. */
+    MAX_RUN_S: 120,
+    /** Par time = course length / this speed (half the LRV top speed of 158 px/s). */
+    PAR_SPEED_PX_S: 79,
+    /** Paid once per course: the first finish, and the first time under par. */
+    FINISH_RP: 2,
+    PAR_RP: 1,
+    /** Keep finds, fragments, outposts and cairns this far from gates (tiles). */
+    CLEARANCE_TILES: 2,
+  },
+  BOUNTY: {
+    /** Offers on the Ship Terminal board (refreshed every sol) and how many can be active. */
+    OFFERS: 3,
+    MAX_ACTIVE: 2,
+  },
   METEOR_SHOWER: {
     /** Seconds of unblocked play before the first shower may start (then it waits for night). */
     FIRST_DELAY_S: 300,

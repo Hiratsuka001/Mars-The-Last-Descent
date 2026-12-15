@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test:nova": "tsx scripts/test_nova_prompt.ts",
     "qa": "node scripts/qa_runner_final.mjs",
-    "qa:extras": "node scripts/qa/qa_field_sites.mjs && node scripts/qa/qa_meteor_showers.mjs && node scripts/qa/qa_outposts.mjs && node scripts/qa/qa_weather_stations.mjs && node scripts/qa/qa_landmarks.mjs && node scripts/qa/qa_crash_cinematic.mjs && node scripts/qa/qa_pet_nova_cleanup.mjs && node scripts/qa/qa_phase8_rover.mjs && node scripts/qa/qa_phase9_monuments.mjs && node scripts/qa/qa_phase10_geology.mjs",
+    "qa:extras": "node scripts/qa/qa_field_sites.mjs && node scripts/qa/qa_meteor_showers.mjs && node scripts/qa/qa_outposts.mjs && node scripts/qa/qa_weather_stations.mjs && node scripts/qa/qa_landmarks.mjs && node scripts/qa/qa_challenges.mjs && node scripts/qa/qa_crash_cinematic.mjs && node scripts/qa/qa_pet_nova_cleanup.mjs && node scripts/qa/qa_phase8_rover.mjs && node scripts/qa/qa_phase9_monuments.mjs && node scripts/qa/qa_phase10_geology.mjs",
     "qa:subpath": "node scripts/qa_subpath.mjs",
     "qa:mobile": "node scripts/qa/qa_mobile_layout.mjs",
     "test": "vitest run",

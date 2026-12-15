@@ -104,6 +104,13 @@ declare global {
     };
     __triggerCairnAction?: () => void;
     __teleportToVista?: (index?: number) => { success: boolean; id?: string };
+    __getTrials?: () => {
+      tracks: Array<{ id: string; name: string; parS: number; lengthPx: number; gates: Array<{ tileX: number; tileY: number; worldX: number; worldY: number }> }>;
+      run: { trackId: string; nextGate: number; passed: number; elapsedS: number } | null;
+      best: Record<string, number>;
+    };
+    __driveRoverTo?: (x: number, y: number) => boolean;
+    __getBounties?: () => { active: Array<{ id: string; progress: number }>; boardSol: number; taken: string[]; completedCount: number };
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
     __getRecoveredLogs?: () => string[];

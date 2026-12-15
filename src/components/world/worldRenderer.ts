@@ -22,6 +22,7 @@ import type { MeteorShowerState } from './meteorShower';
 import type { Outpost } from './outposts';
 import type { WeatherRepairState, WeatherStation } from './weatherStations';
 import type { Cairn, Vista } from './landmarks';
+import type { TrialRuntime, TrialTrack } from './timeTrials';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import {
@@ -77,6 +78,8 @@ export interface WorldRenderParams {
   cairnsRef: React.MutableRefObject<Cairn[]>;
   vistasRef: React.MutableRefObject<Vista[]>;
   photographedVistaIdsRef: React.MutableRefObject<Set<string>>;
+  trialTracksRef: React.MutableRefObject<TrialTrack[]>;
+  trialRuntimeRef: React.MutableRefObject<TrialRuntime>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -148,6 +151,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     cairnsRef,
     vistasRef,
     photographedVistaIdsRef,
+    trialTracksRef,
+    trialRuntimeRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -584,6 +589,54 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         }
       },
     });
+  }
+
+  // Time-trial gates: two marker posts per gate; the start/finish gate has a checkered banner.
+  // During a run the next gate's posts light up green.
+  const trialTracks = trialTracksRef.current;
+  const trialRun = trialRuntimeRef.current.run;
+  for (let ti = 0; ti < trialTracks.length; ti++) {
+    const track = trialTracks[ti];
+    const running = trialRun?.trackId === track.id;
+    for (let gi = 0; gi < track.gates.length; gi++) {
+      const g = track.gates[gi];
+      if (g.worldX < minWorldX - 24 || g.worldX > maxWorldX + 24 || g.worldY < minWorldY - 24 || g.worldY > maxWorldY + 24) continue;
+      const isNext = running && trialRun?.nextGate === gi;
+      renderList.push({
+        type: 'fieldSite',
+        sortY: g.worldY + 2,
+        render: (c) => {
+          const x = Math.round(g.worldX);
+          const y = Math.round(g.worldY) + 2;
+          const pulse = isNext && Math.floor(time / 250) % 2 === 0;
+          for (const side of [-11, 10]) {
+            c.fillStyle = 'rgba(20, 8, 4, 0.35)';
+            c.fillRect(x + side - 1, y, 4, 2);
+            c.fillStyle = isNext ? (pulse ? '#4ade80' : '#22c55e') : '#f97316';
+            c.fillRect(x + side, y - 12, 2, 12);
+            c.fillStyle = '#f8fafc';
+            c.fillRect(x + side, y - 8, 2, 2);
+          }
+          if (gi === 0) {
+            // Checkered start/finish banner
+            for (let k = 0; k < 10; k++) {
+              c.fillStyle = k % 2 === 0 ? '#f8fafc' : '#0f172a';
+              c.fillRect(x - 10 + k * 2, y - 14, 2, 2);
+              c.fillStyle = k % 2 === 0 ? '#0f172a' : '#f8fafc';
+              c.fillRect(x - 10 + k * 2, y - 12, 2, 2);
+            }
+          } else {
+            // Small numbered pennant on the left post
+            c.fillStyle = isNext ? '#4ade80' : '#fdba74';
+            c.fillRect(x - 9, y - 12, 5, 4);
+            c.fillStyle = '#0f172a';
+            c.font = 'bold 4px monospace';
+            c.textAlign = 'center';
+            c.fillText(String(gi), x - 6.5, y - 8.6);
+          }
+        },
+      });
+    }
   }
 
   // Field outposts: small habitat dome with a beacon mast (light drawn after the darkness mask)
@@ -1568,6 +1621,26 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       ctx.fill();
     }
   }
+  // PASS 3a7: time-trial gates glow at night (start gates amber, the next gate of a run green)
+  if (isNightRender && trialTracks.length > 0) {
+    for (const track of trialTracks) {
+      const running = trialRun?.trackId === track.id;
+      for (let gi = 0; gi < track.gates.length; gi++) {
+        const isNext = running && trialRun?.nextGate === gi;
+        if (gi !== 0 && !isNext) continue;
+        const g = track.gates[gi];
+        for (const side of [-10, 11]) {
+          const lx = viewCenterW + (g.worldX + side - camRenderX) * cameraScale;
+          const ly = viewCenterH + (g.worldY - 10 - camRenderY) * cameraScale;
+          if (lx < -40 || ly < -40 || lx > canvas.width + 40 || ly > canvas.height + 40) continue;
+          ctx.fillStyle = isNext ? 'rgba(74, 222, 128, 0.9)' : 'rgba(251, 146, 60, 0.85)';
+          ctx.beginPath();
+          ctx.arc(lx, ly, 1.5 * (cameraScale / 3) + 1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
   const wxRepairState = weatherRepairRef.current;
   if (wxRepairState) {
     const gw = Math.min(220, canvas.width * 0.5);
@@ -1990,7 +2063,13 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         meteor.fragments,
         outposts,
         { stations: wxStations, repairedIds: wxRepaired },
-        { cairns, vistas, photographedIds: photographedVistas },
+        {
+          cairns,
+          vistas,
+          photographedIds: photographedVistas,
+          trialStarts: trialTracks.map((t) => t.gates[0]),
+          nextTrialGate: trialRun ? trialTracks.find((t) => t.id === trialRun.trackId)?.gates[trialRun.nextGate] ?? null : null,
+        },
       );
     }
   }
@@ -2026,7 +2105,13 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         meteor.fragments,
         outposts,
         { stations: wxStations, repairedIds: wxRepaired },
-        { cairns, vistas, photographedIds: photographedVistas },
+        {
+          cairns,
+          vistas,
+          photographedIds: photographedVistas,
+          trialStarts: trialTracks.map((t) => t.gates[0]),
+          nextTrialGate: trialRun ? trialTracks.find((t) => t.id === trialRun.trackId)?.gates[trialRun.nextGate] ?? null : null,
+        },
       );
     }
   }
