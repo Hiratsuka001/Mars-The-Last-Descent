@@ -2192,8 +2192,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     const currentRevealRadius = GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[minimapLvl] ?? GAME_CONSTANTS.SONAR.MINIMAP_REVEAL_TILES[0];
     fogRef.current.revealArea(currentTileX, currentTileY, currentRevealRadius + GAME_CONSTANTS.SONAR.PING_REVEAL_BONUS_TILES);
 
-    // The ping also finds buried O2 caches inside its radius
+    // The ping also finds buried O2 caches at short range (scales with the Scan upgrade)
     const fieldSites = fieldSitesRef.current;
+    const cacheDetectRadius =
+      GAME_CONSTANTS.FIELD_SITES.O2_CACHE_DETECT_RADIUS_PX * (maxRadius / GAME_CONSTANTS.SONAR.RADIUS_PX[0]);
     const caches = gatherNearbyChunkItems(
       (cx, cy) => worldRef.current.getChunk(cx, cy).o2Caches,
       Math.floor(currentTileX / 32),
@@ -2204,7 +2206,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       caches,
       player.x,
       player.y,
-      maxRadius,
+      cacheDetectRadius,
       fieldSites.revealedO2CacheIds,
       fieldSites.openedO2CacheIds,
     );
@@ -2635,7 +2637,6 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   }, [triggerAutoSave]);
 
   const handleSurveyFootHint = useCallback((site: SurveySiteItem) => {
-    if (novaDialogueRef.current) return;
     const where = site.host === 'brine' ? 'out on that brine pool' : 'up on that rock';
     const droneUnlocked = getUpgradeLevel(upgradesRef.current, 'drone') >= 1;
     setNovaBubble({

@@ -1236,25 +1236,33 @@ export class MinimapRenderer {
     sites: FieldSitesMinimapContext,
     isOverlay: boolean,
   ): void {
+    const pip = isOverlay ? 3.2 : 2.4;
+    targetCtx.save();
+    // Caches come straight from the revealed IDs ("o2c_<tileX>_<tileY>"), so far-away
+    // revealed caches show without loading their chunks.
+    targetCtx.fillStyle = '#4ade80';
+    for (const id of sites.revealedO2CacheIds) {
+      if (sites.openedO2CacheIds.has(id)) continue;
+      const parts = id.split('_');
+      const tx = Number(parts[1]);
+      const ty = Number(parts[2]);
+      if (!Number.isFinite(tx) || !Number.isFinite(ty)) continue;
+      const dx = tx - playerTileX;
+      const dy = ty - playerTileY;
+      if (Math.hypot(dx, dy) > viewRadius - 2) continue;
+      targetCtx.beginPath();
+      targetCtx.arc(center + dx * scale, center + dy * scale, pip, 0, Math.PI * 2);
+      targetCtx.fill();
+    }
+    // Beacons only from chunks that are already loaded (never generate chunks to draw a map)
     const minCx = Math.floor((playerTileX - viewRadius) / 32);
     const maxCx = Math.floor((playerTileX + viewRadius) / 32);
     const minCy = Math.floor((playerTileY - viewRadius) / 32);
     const maxCy = Math.floor((playerTileY + viewRadius) / 32);
-    const pip = isOverlay ? 3.2 : 2.4;
-    targetCtx.save();
     for (let cy = minCy; cy <= maxCy; cy++) {
       for (let cx = minCx; cx <= maxCx; cx++) {
-        const ch = world.getChunk(cx, cy);
-        for (const c of ch.o2Caches) {
-          if (!sites.revealedO2CacheIds.has(c.id) || sites.openedO2CacheIds.has(c.id)) continue;
-          const dx = c.tileX - playerTileX;
-          const dy = c.tileY - playerTileY;
-          if (Math.hypot(dx, dy) > viewRadius - 2) continue;
-          targetCtx.fillStyle = '#4ade80';
-          targetCtx.beginPath();
-          targetCtx.arc(center + dx * scale, center + dy * scale, pip, 0, Math.PI * 2);
-          targetCtx.fill();
-        }
+        const ch = world.getLoadedChunk(cx, cy);
+        if (!ch) continue;
         for (const s of ch.surveySites) {
           if (sites.scannedSurveySiteIds.has(s.id) || !fog.isExplored(s.tileX, s.tileY)) continue;
           const dx = s.tileX - playerTileX;

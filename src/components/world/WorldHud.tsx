@@ -1211,7 +1211,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                             : nearbyMinorFind
                               ? `COLLECT ${MINOR_FIND_DEFS[nearbyMinorFind.category].name.toUpperCase()}`
                               : nearbyO2Cache
-                                ? 'DIG UP BURIED O₂ CANISTER'
+                                ? oxygenHud.visible
+                                  ? 'DIG UP BURIED O₂ CANISTER'
+                                  : 'DIG UP BURIED CANISTER'
                                 : 'INTERACT'}
             </span>
           </div>
@@ -1399,7 +1401,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                             : nearbyMinorFind
                               ? '[E] PICK UP'
                               : nearbyO2Cache
-                                ? '[E] DIG UP O₂'
+                                ? oxygenHud.visible
+                                  ? '[E] DIG UP O₂'
+                                  : '[E] DIG UP'
                                 : '[E] INTERACT'}
             </span>
           </button>

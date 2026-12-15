@@ -1464,7 +1464,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   if (surveyStep.completed) {
     onSurveyScanComplete(surveyStep.completed);
   }
-  if (!isDroneFlying && !isPaused) {
+  if (!isDroneFlying && !isPaused && !novaDialogueRef.current) {
     const hintSite = findSurveyFootHint(player.x, player.y, nearbySites, fieldSites.scannedSurveySiteIds);
     if (hintSite && !fieldSites.surveyFootHintShown.has(hintSite.id)) {
       fieldSites.surveyFootHintShown.add(hintSite.id);

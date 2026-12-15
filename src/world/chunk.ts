@@ -112,6 +112,11 @@ export class WorldChunkManager {
     return `${cx},${cy}`;
   }
 
+  /** The chunk if it is already loaded; never generates one (for cheap map overlays). */
+  public getLoadedChunk(cx: number, cy: number): ChunkData | undefined {
+    return this.chunks.get(this.getChunkKey(cx, cy));
+  }
+
   public getChunk(cx: number, cy: number): ChunkData {
     const key = this.getChunkKey(cx, cy);
     let chunk = this.chunks.get(key);
@@ -559,6 +564,7 @@ export class WorldChunkManager {
     if (rng.next() >= cfg.SURVEY_CHANCE) return [];
 
     const reach = cfg.SURVEY_MAX_REACH_TILES;
+    const minGap = cfg.SURVEY_MIN_GAP_TILES;
     const blockingAt = new Set<string>();
     for (const p of props) {
       if (p.blocksMovement) blockingAt.add(`${p.tileX - cx * CHUNK_SIZE},${p.tileY - cy * CHUNK_SIZE}`);
@@ -569,9 +575,21 @@ export class WorldChunkManager {
     // Hosts are blocked tiles (rocks or brine) with a walkable tile within reach,
     // kept away from the chunk edge so the reach check stays inside this chunk.
     const candidates: { lx: number; ly: number; host: 'outcrop' | 'brine' }[] = [];
+    const walledCandidates: { lx: number; ly: number; host: 'outcrop' | 'brine' }[] = [];
     for (let ly = reach; ly < CHUNK_SIZE - reach; ly++) {
       for (let lx = reach; lx < CHUNK_SIZE - reach; lx++) {
         if (!isBlockedLocal(lx, ly)) continue;
+        // Prefer hosts walled in by other blocked tiles: the explorer can't stand close
+        // enough for a drone launched at their feet to scan it without flying out.
+        let walledIn = true;
+        for (let dy = -minGap; dy <= minGap && walledIn; dy++) {
+          for (let dx = -minGap; dx <= minGap; dx++) {
+            if (!isBlockedLocal(lx + dx, ly + dy)) {
+              walledIn = false;
+              break;
+            }
+          }
+        }
         let hasWalkableNearby = false;
         for (let dy = -reach; dy <= reach && !hasWalkableNearby; dy++) {
           for (let dx = -reach; dx <= reach; dx++) {
@@ -586,12 +604,14 @@ export class WorldChunkManager {
         const worldTileX = cx * CHUNK_SIZE + lx;
         const worldTileY = cy * CHUNK_SIZE + ly;
         if (this.isExcludedForMinorFind(worldTileX, worldTileY)) continue;
-        candidates.push({ lx, ly, host: smoothedBiomes[ly][lx] === 'water' ? 'brine' : 'outcrop' });
+        const candidate = { lx, ly, host: smoothedBiomes[ly][lx] === 'water' ? ('brine' as const) : ('outcrop' as const) };
+        (walledIn ? walledCandidates : candidates).push(candidate);
       }
     }
-    if (candidates.length === 0) return [];
+    const pool = walledCandidates.length > 0 ? walledCandidates : candidates;
+    if (pool.length === 0) return [];
 
-    const pick = candidates[Math.min(candidates.length - 1, Math.floor(rng.next() * candidates.length))];
+    const pick = pool[Math.min(pool.length - 1, Math.floor(rng.next() * pool.length))];
     const factIndex = Math.min(SURVEY_FACTS.length - 1, Math.floor(rng.next() * SURVEY_FACTS.length));
     const worldTileX = cx * CHUNK_SIZE + pick.lx;
     const worldTileY = cy * CHUNK_SIZE + pick.ly;

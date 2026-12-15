@@ -118,7 +118,7 @@ async function runPass(browser, { name, width, height, isMobile }) {
     if (!st.opened.includes(tp.id) || st.nearbyCacheId !== null) {
       throw new Error(`Cache should be opened, got ${JSON.stringify(st)}`);
     }
-    if (!(o2After - o2Before >= 25)) throw new Error(`Expected ~+30 O2, got ${o2Before} -> ${o2After}`);
+    if (!(o2After - o2Before >= 18)) throw new Error(`Expected ~+20 O2, got ${o2Before} -> ${o2After}`);
     await page.screenshot({ path: path.join(OUTPUT_DIR, `${name}_02_cache_opened.png`) });
     console.log(`  [PASS] Cache opened: O2 ${o2Before.toFixed(1)} -> ${o2After.toFixed(1)}`);
 

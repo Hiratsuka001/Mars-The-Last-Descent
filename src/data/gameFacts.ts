@@ -62,10 +62,16 @@ export const GAME_CONSTANTS = {
     RESPAWN_FADE_DURATION_S: 1.5,
   },
   FIELD_SITES: {
-    /** Chance a chunk holds one buried O2 cache (~1 every 2 chunks). */
-    O2_CACHE_CHANCE: 0.5,
+    /**
+     * Chance a chunk holds one buried O2 cache (~1 every 5 chunks). Balanced so that
+     * pinging constantly while exploring new ground finds well under the suit drain
+     * (~0.4 O2/s): caches stretch a trip, they don't replace the ship.
+     */
+    O2_CACHE_CHANCE: 0.2,
     O2_CACHE_PLACE_ATTEMPTS: 8,
-    O2_CACHE_REFILL: 30,
+    O2_CACHE_REFILL: 20,
+    /** Sonar picks up buried canisters at shorter range than the visible ping (10 tiles). */
+    O2_CACHE_DETECT_RADIUS_PX: 160,
     O2_CACHE_INTERACT_RADIUS_PX: 26,
     /** Minor-find progress ticks a cache gives (so it still matters in relaxed mode). */
     O2_CACHE_PROGRESS_TICKS: 1,
@@ -73,6 +79,8 @@ export const GAME_CONSTANTS = {
     SURVEY_CHANCE: 0.35,
     /** A survey host must have a walkable tile within this many tiles (well inside the base drone tether). */
     SURVEY_MAX_REACH_TILES: 4,
+    /** Beacons prefer hosts with every tile this close also blocked, so the drone must fly out. */
+    SURVEY_MIN_GAP_TILES: 1,
     SURVEY_SCAN_RADIUS_PX: 22,
     SURVEY_SCAN_TIME_S: 1.5,
     SURVEY_RP: 1,

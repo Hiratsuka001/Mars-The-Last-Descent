@@ -150,6 +150,7 @@ describe('field sites in chunk generation', () => {
   it('puts survey beacons on tiles nobody can walk or drive onto, but within drone reach of a walkable tile', () => {
     const reach = GAME_CONSTANTS.FIELD_SITES.SURVEY_MAX_REACH_TILES;
     let total = 0;
+    let walledIn = 0;
     for (const seed of [4242, 19970704, 7]) {
       const world = new WorldChunkManager(seed);
       const collision = new CollisionSystem(world);
@@ -167,11 +168,20 @@ describe('field sites in chunk generation', () => {
             }
           }
           expect(reachable).toBe(true);
+          let allNeighboursBlocked = true;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (collision.isTileWalkable(s.tileX + dx, s.tileY + dy)) allNeighboursBlocked = false;
+            }
+          }
+          if (allNeighboursBlocked) walledIn++;
           expect(s.factIndex).toBeGreaterThanOrEqual(0);
           expect(s.factIndex).toBeLessThan(SURVEY_FACTS.length);
         }
       }
     }
+    // Some beacons need a real flight (no standing next to them)
+    expect(walledIn).toBeGreaterThan(0);
     // Enough beacons exist to be worth looking for
     expect(total).toBeGreaterThan(CHUNKS.length * 3 * 0.15);
   });

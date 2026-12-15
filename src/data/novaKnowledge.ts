@@ -531,7 +531,7 @@ Spend RP at the crashed ship (costs per level, optional):
 - At 0%, NOVA retrieves the explorer to the ship (minor finds since the last ship visit are lost; samples, parts, quests, and RP stay). Relaxed Exploration in Settings disables O2 drain.
 
 # Field Sites (game mechanics)
-- Buried O2 caches (about one every two chunks): invisible until a sonar ping (Space) sweeps over them; then a green dot marks them on the minimap. Dig one up with [E] for +${GAME_CONSTANTS.FIELD_SITES.O2_CACHE_REFILL} O2 and one tick on the field tally (in Relaxed Exploration it only adds the tally tick). Each cache opens once.
+- Buried O2 caches (about one every five chunks): invisible until a sonar ping (Space) passes within ~10 tiles of them (further with Scan upgrades); then a green dot marks them on the minimap. Dig one up with [E] for +${GAME_CONSTANTS.FIELD_SITES.O2_CACHE_REFILL} O2 and one tick on the field tally (in Relaxed Exploration it only adds the tally tick). Each cache opens once.
 - Drone survey beacons sit on rock outcrops or brine pools the explorer cannot walk or drive onto. Hover the scout drone ([X]) over one for ${GAME_CONSTANTS.FIELD_SITES.SURVEY_SCAN_TIME_S} s to scan it for +${GAME_CONSTANTS.FIELD_SITES.SURVEY_RP} RP and an aerial-exploration fact. Unscanned beacons show as cyan diamonds on explored parts of the minimap.
 
 # Mystery Signal & Audio Log Trail (FICTIONAL framing + REAL orbital radio)
