@@ -69,12 +69,15 @@ export const GAME_CONSTANTS = {
     FALL_S: 9,
     /** Fragments per shower (each is a normal meteorite find; night bonus applies). */
     IMPACTS: 3,
-    MIN_DIST_TILES: 6,
-    MAX_DIST_TILES: 18,
-    MIN_SPACING_TILES: 5,
+    /** Mostly off-screen (half a screen is ~14 tiles): follow NOVA's direction and the map dot. */
+    MIN_DIST_TILES: 14,
+    MAX_DIST_TILES: 32,
+    /** If too few sites fit (water, rock fields, map edge), the search widens by this much once. */
+    WIDEN_DIST_TILES: 10,
+    MIN_SPACING_TILES: 8,
     SHIP_CLEARANCE_TILES: 6,
     /** Seconds before wind-blown dust buries a fresh fragment. */
-    FRAGMENT_LIFETIME_S: 55,
+    FRAGMENT_LIFETIME_S: 40,
     /** Landings closer than this shake the camera and rumble. */
     FELT_RADIUS_PX: 260,
     MAX_SKY_STREAKS: 6,

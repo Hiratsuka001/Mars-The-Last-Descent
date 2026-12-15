@@ -119,9 +119,11 @@ export function planMeteorImpacts(params: {
   const meteoriteFacts = MINOR_FIND_DEFS.meteorite.facts.length;
 
   const impacts: MeteorImpact[] = [];
-  for (let attempt = 0; attempt < 80 && impacts.length < cfg.IMPACTS; attempt++) {
+  for (let attempt = 0; attempt < 160 && impacts.length < cfg.IMPACTS; attempt++) {
+    // After 80 tries, widen the ring once so awkward terrain still gets impacts
+    const widen = attempt >= 80 ? cfg.WIDEN_DIST_TILES : 0;
     const angle = rng.next() * Math.PI * 2;
-    const dist = cfg.MIN_DIST_TILES + rng.next() * (cfg.MAX_DIST_TILES - cfg.MIN_DIST_TILES);
+    const dist = cfg.MIN_DIST_TILES + rng.next() * (cfg.MAX_DIST_TILES + widen - cfg.MIN_DIST_TILES);
     const tx = Math.round(pTileX + Math.cos(angle) * dist);
     const ty = Math.round(pTileY + Math.sin(angle) * dist);
     if (Math.hypot(tx - shipTileX, ty - shipTileY) < cfg.SHIP_CLEARANCE_TILES) continue;

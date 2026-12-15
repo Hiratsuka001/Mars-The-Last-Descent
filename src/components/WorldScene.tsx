@@ -638,6 +638,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedMinorIds = Array.isArray(worldSave.collectedMinorFindIds) ? worldSave.collectedMinorFindIds : [];
       const loadedLostMinorIds = Array.isArray(worldSave.lostMinorFindIds) ? worldSave.lostMinorFindIds : [];
       meteorRef.current = createMeteorShowerState();
+      meteorAnnouncedShowerRef.current = -1;
       fieldSitesRef.current = createFieldSitesRuntime(
         worldSave.revealedO2CacheIds ?? [],
         worldSave.openedO2CacheIds ?? [],
@@ -795,6 +796,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       shipSafeMinorFindIdsRef.current = [];
       lostMinorFindIdsRef.current = [];
       meteorRef.current = createMeteorShowerState();
+      meteorAnnouncedShowerRef.current = -1;
       fieldSitesRef.current = createFieldSitesRuntime();
       setNearbyO2Cache(null);
       oxygenRef.current = createInitialOxygenState(0);
@@ -1924,6 +1926,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedMinorIds = Array.isArray(saved.collectedMinorFindIds) ? saved.collectedMinorFindIds : [];
       const loadedLostMinorIds = Array.isArray(saved.lostMinorFindIds) ? saved.lostMinorFindIds : [];
       meteorRef.current = createMeteorShowerState();
+      meteorAnnouncedShowerRef.current = -1;
       fieldSitesRef.current = createFieldSitesRuntime(
         saved.revealedO2CacheIds ?? [],
         saved.openedO2CacheIds ?? [],
@@ -2030,6 +2033,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     shipSafeMinorFindIdsRef.current = [];
     lostMinorFindIdsRef.current = [];
     meteorRef.current = createMeteorShowerState();
+    meteorAnnouncedShowerRef.current = -1;
     fieldSitesRef.current = createFieldSitesRuntime();
     setNearbyO2Cache(null);
     oxygenRef.current = createInitialOxygenState(0);
@@ -2696,6 +2700,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         novaBubbleTimerRef.current = 5.0;
         generalBubbleCooldownRef.current = 12.0;
       }
+    }
+    if (res.fallingStarted && meteorRef.current.impacts.length === 0 && !novaDialogueRef.current) {
+      setNovaBubble({
+        text: 'All of them burned up high in the atmosphere. Nothing reached the ground this time.',
+        mood: 'idle',
+      });
+      novaBubbleTimerRef.current = 4.0;
     }
     if (res.landed.length > 0) {
       const reduceMotion = isReduceMotionEnabled();

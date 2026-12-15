@@ -82,7 +82,7 @@ async function runShowerAndCollect(page, { name, isMobile, label }) {
   await page.waitForFunction(
     () => {
       const s = window.__getMeteorState?.();
-      return s && s.phase === 'idle' && s.fragments.length >= 3;
+      return s && s.phase === 'idle' && s.fragments.length >= 1;
     },
     null,
     { timeout: 20000 },
@@ -91,7 +91,7 @@ async function runShowerAndCollect(page, { name, isMobile, label }) {
   const player = await page.evaluate(() => window.__getPlayer?.());
   for (const f of st.fragments) {
     const d = Math.hypot(f.worldX - player.x, f.worldY - player.y) / 16;
-    if (d < 4 || d > 22) throw new Error(`Fragment ${f.id} landed ${d.toFixed(1)} tiles away`);
+    if (d < 12 || d > 44) throw new Error(`Fragment ${f.id} landed ${d.toFixed(1)} tiles away`);
   }
   console.log(`  [PASS] ${label}: shower landed ${st.fragments.length} fragments (${st.fragments.map((f) => f.id).join(', ')})`);
 
@@ -134,6 +134,12 @@ async function runPass(browser, { name, width, height, isMobile }) {
     if (initial.phase !== 'idle' || initial.fragments.length !== 0 || initial.timerS < 200) {
       throw new Error(`Expected an idle shower with a long first delay, got ${JSON.stringify(initial)}`);
     }
+    await page.waitForTimeout(1000);
+    const ticking = await meteorState(page);
+    if (!(ticking.timerS < initial.timerS - 0.5)) {
+      throw new Error(`Shower countdown not running: ${initial.timerS} -> ${ticking.timerS}`);
+    }
+    console.log(`  [PASS] Natural shower countdown is running (${ticking.timerS.toFixed(1)} s left)`);
     await page.evaluate(() => window.__setSolTime?.(0.85));
     const firstId = await runShowerAndCollect(page, { name, isMobile, label: 'shower1' });
 

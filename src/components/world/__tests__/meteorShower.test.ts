@@ -109,7 +109,7 @@ describe('meteor impact placement', () => {
     for (const im of a) {
       const d = Math.hypot(im.fragment.tileX - pTile, im.fragment.tileY - pTile);
       expect(d).toBeGreaterThanOrEqual(cfg.MIN_DIST_TILES - 1);
-      expect(d).toBeLessThanOrEqual(cfg.MAX_DIST_TILES + 1);
+      expect(d).toBeLessThanOrEqual(cfg.MAX_DIST_TILES + cfg.WIDEN_DIST_TILES + 1);
     }
     for (let i = 0; i < a.length; i++) {
       for (let j = i + 1; j < a.length; j++) {
