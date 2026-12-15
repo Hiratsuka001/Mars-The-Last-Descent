@@ -323,7 +323,8 @@ export class MinimapRenderer {
     mysterySite?: MysterySiteMinimapContext | null,
     rover?: RoverMinimapContext | null,
     fieldSites?: FieldSitesMinimapContext | null,
-    meteorFragments?: readonly MeteorFragmentMarker[] | null
+    meteorFragments?: readonly MeteorFragmentMarker[] | null,
+    outposts?: readonly { tileX: number; tileY: number }[] | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -643,6 +644,9 @@ export class MinimapRenderer {
     if (meteorFragments && meteorFragments.length > 0) {
       this.renderMeteorMarkers(targetCtx, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, meteorFragments, time, false);
     }
+    if (outposts && outposts.length > 0) {
+      this.renderOutpostMarkers(targetCtx, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, outposts, false);
+    }
 
     // 4a-rover. Unlocked Mars LRV Rover Marker & Battery Status
     if (rover?.unlocked) {
@@ -796,7 +800,8 @@ export class MinimapRenderer {
     mysterySite?: MysterySiteMinimapContext | null,
     rover?: RoverMinimapContext | null,
     fieldSites?: FieldSitesMinimapContext | null,
-    meteorFragments?: readonly MeteorFragmentMarker[] | null
+    meteorFragments?: readonly MeteorFragmentMarker[] | null,
+    outposts?: readonly { tileX: number; tileY: number }[] | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -1059,6 +1064,9 @@ export class MinimapRenderer {
     if (meteorFragments && meteorFragments.length > 0) {
       this.renderMeteorMarkers(targetCtx, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, meteorFragments, time, true);
     }
+    if (outposts && outposts.length > 0) {
+      this.renderOutpostMarkers(targetCtx, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, outposts, true);
+    }
 
     if (rover?.unlocked) {
       this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, true);
@@ -1233,6 +1241,35 @@ export class MinimapRenderer {
         targetCtx.textAlign = 'center';
         targetCtx.fillText('DRONE', dmx, dmy - 8);
       }
+    }
+    targetCtx.restore();
+  }
+
+  private renderOutpostMarkers(
+    targetCtx: CanvasRenderingContext2D,
+    playerTileX: number,
+    playerTileY: number,
+    center: number,
+    scale: number,
+    viewRadius: number,
+    outposts: readonly { tileX: number; tileY: number }[],
+    isOverlay: boolean,
+  ): void {
+    const s = isOverlay ? 7 : 5;
+    targetCtx.save();
+    for (const o of outposts) {
+      const dx = o.tileX - playerTileX;
+      const dy = o.tileY - playerTileY;
+      // Outposts stay pinned to the map edge when out of view, like the ship
+      const dist = Math.hypot(dx, dy);
+      const k = dist > viewRadius - 3 ? (viewRadius - 3) / dist : 1;
+      const mx = center + dx * k * scale;
+      const my = center + dy * k * scale;
+      targetCtx.fillStyle = '#e2e8f0';
+      targetCtx.fillRect(mx - s / 2, my - s / 2, s, s);
+      targetCtx.strokeStyle = '#22d3ee';
+      targetCtx.lineWidth = isOverlay ? 1.5 : 1;
+      targetCtx.strokeRect(mx - s / 2, my - s / 2, s, s);
     }
     targetCtx.restore();
   }

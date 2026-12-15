@@ -12,6 +12,7 @@ import {
   ALL_SAMPLE_ANALYSIS_IDS,
 } from '../data/rockAnalysis';
 import { normalizePlayerUpgrades, type PlayerUpgradesState } from '../data/upgrades';
+import { sanitizeOutpostTiles } from '../components/world/outposts';
 
 export type PlayerUpgrades = PlayerUpgradesState;
 
@@ -51,6 +52,8 @@ export interface WorldSaveData {
   openedO2CacheIds?: string[];
   /** Drone survey beacons already scanned. */
   scannedSurveySiteIds?: string[];
+  /** Deployed field outposts (tile positions). */
+  outposts?: { tileX: number; tileY: number }[];
   collectedMinorFindCategories?: string[];
   minorFindProgress?: number;
   analysedSampleIds?: string[];
@@ -286,6 +289,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     revealedO2CacheIds: toPrefixedIds(raw.revealedO2CacheIds, 'o2c_'),
     openedO2CacheIds: toPrefixedIds(raw.openedO2CacheIds, 'o2c_'),
     scannedSurveySiteIds: toPrefixedIds(raw.scannedSurveySiteIds, 'svy_'),
+    outposts: sanitizeOutpostTiles(raw.outposts),
     collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
     analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),

@@ -49,6 +49,13 @@ import {
   type OxygenState,
 } from './oxygen';
 import {
+  findOutpostNear,
+  isNearOutpostTile,
+  resolveOutpostAction,
+  type Outpost,
+  type OutpostConfirmState,
+} from './outposts';
+import {
   removeMeteorFragment,
   stepMeteorShower,
   type MeteorShowerState,
@@ -109,6 +116,17 @@ function hasMinorFindNear(world: WorldChunkManager, tx: number, ty: number, radi
     }
   }
   return false;
+}
+
+/** What the outpost button shows: hidden, a deploy offer, or pack-up beside one. */
+export interface OutpostHudState {
+  mode: 'hidden' | 'deploy' | 'pack_up';
+  /** RP deposit to deploy, or the refund for packing up. */
+  rp: number;
+  /** A first press is waiting for confirmation. */
+  armed: boolean;
+  /** Beside an outpost (O2 refilling, storm shelter, finds banked). */
+  inShelter: boolean;
 }
 
 export interface WorldUpdateParams {
@@ -201,6 +219,10 @@ export interface WorldUpdateParams {
   collectedMinorFindIdsRef: React.MutableRefObject<Set<string>>;
   fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
   meteorRef: React.MutableRefObject<MeteorShowerState>;
+  outpostsRef: React.MutableRefObject<Outpost[]>;
+  outpostConfirmRef: React.MutableRefObject<OutpostConfirmState | null>;
+  lastOutpostHudKeyRef: React.MutableRefObject<string>;
+  setOutpostHud: (v: OutpostHudState) => void;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -355,6 +377,10 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     collectedMinorFindIdsRef,
     fieldSitesRef,
     meteorRef,
+    outpostsRef,
+    outpostConfirmRef,
+    lastOutpostHudKeyRef,
+    setOutpostHud,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -518,12 +544,49 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       }
     }
   }
-  const isSheltered = inShipShelter || inWreckShelter;
+  // Field outposts shelter, refill O2 and bank finds (not while driving: the rover has its own supply)
+  const outposts = outpostsRef.current;
+  const inOutpostShelter =
+    !inShipShelter &&
+    !isDrivingRover &&
+    findOutpostNear(player.x, player.y, outposts, GAME_CONSTANTS.OUTPOST.SHELTER_PX) !== null;
+  const isSheltered = inShipShelter || inWreckShelter || inOutpostShelter;
   const prevSheltered = isShelteredRef.current;
   isShelteredRef.current = isSheltered;
 
-  if (inShipShelter && !oxygenRef.current.isRespawning && !isPaused && !isLaunching && !showEnding) {
+  if ((inShipShelter || inOutpostShelter) && !oxygenRef.current.isRespawning && !isPaused && !isLaunching && !showEnding) {
     onShipVisit();
+  }
+
+  // Outpost button state ([B] / OUTPOST): only shown when pressing it would do something
+  const outpostShipTileX = Math.floor(ship.x / 16);
+  const outpostShipTileY = Math.floor(ship.y / 16);
+  const outpostAction = resolveOutpostAction({
+    playerX: player.x,
+    playerY: player.y,
+    shipX: ship.x,
+    shipY: ship.y,
+    outposts,
+    researchPoints: researchPointsRef.current,
+    busy: isPaused || isDroneFlying || isDrivingRover || oxygenRef.current.isRespawning || isLaunching || showEnding,
+    isTileOk: (tx, ty) =>
+      collision.isTileWalkable(tx, ty) &&
+      !world.isExcludedForMinorFind(tx, ty) &&
+      Math.hypot(tx - outpostShipTileX, ty - outpostShipTileY) <= PLAY_RADIUS_TILES,
+  });
+  const outpostPending = outpostConfirmRef.current;
+  const outpostArmed = outpostPending !== null && playTimeRef.current <= outpostPending.expiresAtS;
+  if (outpostPending && !outpostArmed) outpostConfirmRef.current = null;
+  const outpostHud: OutpostHudState =
+    outpostAction.kind === 'deploy'
+      ? { mode: 'deploy', rp: outpostAction.cost, armed: outpostArmed, inShelter: inOutpostShelter }
+      : outpostAction.kind === 'pack_up'
+        ? { mode: 'pack_up', rp: outpostAction.refund, armed: outpostArmed, inShelter: inOutpostShelter }
+        : { mode: 'hidden', rp: 0, armed: false, inShelter: inOutpostShelter };
+  const outpostHudKey = `${outpostHud.mode}|${outpostHud.rp}|${outpostHud.armed}|${outpostHud.inShelter}`;
+  if (outpostHudKey !== lastOutpostHudKeyRef.current) {
+    lastOutpostHudKeyRef.current = outpostHudKey;
+    setOutpostHud(outpostHud);
   }
 
   if (!isPaused && !isLaunching && !showEnding) {
@@ -694,6 +757,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     o2TankLevel: o2TankLvl,
     inShipShelter,
     inWreckShelter,
+    inOutpostShelter,
     isDrivingRover: Boolean(roverState.unlocked && roverState.isDriving),
     isSprinting,
     inActiveStormExposed: stormPhaseRef.current === 'active' && !isSheltered,
@@ -701,7 +765,10 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   });
   if (oxStep.justTriggeredLowWarning) {
     setNovaBubble({
-      text: 'Suit oxygen at 30%! Head back to the ship, a wreck shelter, or your rover soon.',
+      text:
+        outposts.length > 0
+          ? 'Suit oxygen at 30%! Head back to the ship, one of our outposts, or your rover soon.'
+          : 'Suit oxygen at 30%! Head back to the ship, a wreck shelter, or your rover soon.',
       mood: 'warning',
     });
     novaBubbleTimerRef.current = 5.0;
@@ -1449,7 +1516,14 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       collision.isTileWalkable(tx, ty) &&
       !world.isExcludedForMinorFind(tx, ty) &&
       Math.hypot(tx - shipTileX, ty - shipTileY) <= PLAY_RADIUS_TILES &&
-      !hasMinorFindNear(world, tx, ty, METEOR_FIND_CLEARANCE_TILES),
+      !hasMinorFindNear(world, tx, ty, METEOR_FIND_CLEARANCE_TILES) &&
+      // Geology samples win the [E] chain over finds, so keep fragments clear of them too
+      !samplesList.some(
+        (s) =>
+          !collectedSamplesRef.current.includes(s.id) &&
+          Math.hypot(s.worldX / 16 - (tx + 0.5), s.worldY / 16 - (ty + 0.5)) < METEOR_FIND_CLEARANCE_TILES,
+      ) &&
+      !isNearOutpostTile(tx, ty, outpostsRef.current, METEOR_FIND_CLEARANCE_TILES),
     visualRandom: Math.random,
     reduceMotion: isReduceMotionEnabled(),
   });

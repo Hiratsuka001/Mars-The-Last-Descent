@@ -25,6 +25,15 @@ export type { WorldSceneConfig };
 import { WorldChunkManager, type MinorFindItem, type O2CacheItem, type SurveySiteItem } from '../world/chunk';
 import { SURVEY_FACTS } from '../data/surveyFacts';
 import {
+  confirmOutpostAction,
+  describeOutpostRefusal,
+  makeOutpost,
+  resolveOutpostAction,
+  type Outpost,
+  type OutpostConfirmState,
+} from './world/outposts';
+import type { OutpostHudState } from './world/worldUpdate';
+import {
   createMeteorShowerState,
   directionLabel,
   forceMeteorWarning,
@@ -216,6 +225,18 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   // Night-time meteor showers (not saved; a reload restarts the countdown)
   const meteorRef = useRef<MeteorShowerState>(createMeteorShowerState());
   const meteorAnnouncedShowerRef = useRef<number>(-1);
+
+  // Field outposts (saved; RP deposit refunded on pack-up)
+  const outpostsRef = useRef<Outpost[]>([]);
+  const outpostConfirmRef = useRef<OutpostConfirmState | null>(null);
+  const lastOutpostHudKeyRef = useRef<string>('');
+  const triggerOutpostActionRef = useRef<() => void>(() => {});
+  const [outpostHud, setOutpostHud] = useState<OutpostHudState>({
+    mode: 'hidden',
+    rp: 0,
+    armed: false,
+    inShelter: false,
+  });
 
   // Suit Oxygen (O2) & Relaxed Exploration Mode
   const relaxedModeRef = useRef<boolean>(isRelaxedModeEnabled());
@@ -639,6 +660,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedLostMinorIds = Array.isArray(worldSave.lostMinorFindIds) ? worldSave.lostMinorFindIds : [];
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
+      outpostsRef.current = (worldSave.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
+      outpostConfirmRef.current = null;
+      lastOutpostHudKeyRef.current = '';
       fieldSitesRef.current = createFieldSitesRuntime(
         worldSave.revealedO2CacheIds ?? [],
         worldSave.openedO2CacheIds ?? [],
@@ -797,6 +821,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       lostMinorFindIdsRef.current = [];
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
+      outpostsRef.current = [];
+      outpostConfirmRef.current = null;
+      lastOutpostHudKeyRef.current = '';
       fieldSitesRef.current = createFieldSitesRuntime();
       setNearbyO2Cache(null);
       oxygenRef.current = createInitialOxygenState(0);
@@ -1169,6 +1196,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setUpgrades(next);
       return next;
     };
+    window.__setResearchPoints = (rp: number) => {
+      const next = Math.max(0, Math.floor(rp));
+      researchPointsRef.current = next;
+      setResearchPoints(next);
+    };
+    window.__getOutposts = () => outpostsRef.current.map((o) => ({ ...o }));
+    window.__triggerOutpostAction = () => triggerOutpostActionRef.current();
     window.__triggerMeteorShower = (warningS?: number) => {
       forceMeteorWarning(meteorRef.current, typeof warningS === 'number' ? warningS : 0.5);
     };
@@ -1193,8 +1227,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
           best = f.item;
         }
       }
-      placePlayerAt(best.worldX + 10, best.worldY);
-      playerRef.current.facing = 'left';
+      // The fragment tile itself is always walkable; a spot beside it may not be
+      placePlayerAt(best.worldX, best.worldY);
       return { success: true, id: best.id };
     };
     window.__setDronePosition = (x: number, y: number) => {
@@ -1730,6 +1764,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__setDronePosition;
       delete window.__setUpgradeLevel;
       delete window.__triggerMeteorShower;
+      delete window.__setResearchPoints;
+      delete window.__getOutposts;
+      delete window.__triggerOutpostAction;
       delete window.__getMeteorState;
       delete window.__teleportToMeteorFragment;
       delete window.__teleportToMysterySite;
@@ -1829,6 +1866,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         collectedSampleIds: collectedSamplesRef.current,
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
         lostMinorFindIds: lostMinorFindIdsRef.current,
+        outposts: outpostsRef.current.map((o) => ({ tileX: o.tileX, tileY: o.tileY })),
         revealedO2CacheIds: [...fieldSitesRef.current.revealedO2CacheIds],
         openedO2CacheIds: [...fieldSitesRef.current.openedO2CacheIds],
         scannedSurveySiteIds: [...fieldSitesRef.current.scannedSurveySiteIds],
@@ -1927,6 +1965,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const loadedLostMinorIds = Array.isArray(saved.lostMinorFindIds) ? saved.lostMinorFindIds : [];
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
+      outpostsRef.current = (saved.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
+      outpostConfirmRef.current = null;
+      lastOutpostHudKeyRef.current = '';
       fieldSitesRef.current = createFieldSitesRuntime(
         saved.revealedO2CacheIds ?? [],
         saved.openedO2CacheIds ?? [],
@@ -2034,6 +2075,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     lostMinorFindIdsRef.current = [];
     meteorRef.current = createMeteorShowerState();
     meteorAnnouncedShowerRef.current = -1;
+    outpostsRef.current = [];
+    outpostConfirmRef.current = null;
+    lastOutpostHudKeyRef.current = '';
     fieldSitesRef.current = createFieldSitesRuntime();
     setNearbyO2Cache(null);
     oxygenRef.current = createInitialOxygenState(0);
@@ -2765,6 +2809,97 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     }
   }, [triggerCameraShake]);
 
+  /** [B] / OUTPOST: arm, then confirm, a deploy or pack-up where the explorer stands. */
+  const triggerOutpostAction = useCallback(() => {
+    const player = playerRef.current;
+    const ship = shipPosRef.current;
+    const shipTileX = Math.floor(ship.x / 16);
+    const shipTileY = Math.floor(ship.y / 16);
+    const action = resolveOutpostAction({
+      playerX: player.x,
+      playerY: player.y,
+      shipX: ship.x,
+      shipY: ship.y,
+      outposts: outpostsRef.current,
+      researchPoints: researchPointsRef.current,
+      busy:
+        droneRef.current.phase === 'flying' ||
+        (roverRef.current.unlocked && roverRef.current.isDriving) ||
+        oxygenRef.current.isRespawning,
+      isTileOk: (tx, ty) =>
+        collisionRef.current.isTileWalkable(tx, ty) &&
+        !worldRef.current.isExcludedForMinorFind(tx, ty) &&
+        Math.hypot(tx - shipTileX, ty - shipTileY) <= PLAY_RADIUS_TILES,
+    });
+    lastOutpostHudKeyRef.current = '';
+
+    if (action.kind === 'refused') {
+      outpostConfirmRef.current = null;
+      sound.playMistake();
+      setNovaBubble({
+        text: describeOutpostRefusal(action.reason, action.cost, researchPointsRef.current),
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = 4.0;
+      generalBubbleCooldownRef.current = 8.0;
+      return;
+    }
+
+    const confirm = confirmOutpostAction(outpostConfirmRef.current, action, playTimeRef.current);
+    outpostConfirmRef.current = confirm.pending;
+    if (!confirm.execute) {
+      sound.playHover();
+      setNovaBubble({
+        text:
+          action.kind === 'deploy'
+            ? `Set up a field outpost here for a ${action.cost} RP deposit (refunded if you pack it up)? Press [B] or OUTPOST again to confirm.`
+            : `Pack up this outpost and get ${action.refund} RP back? Press [B] or PACK UP again to confirm.`,
+        mood: 'curious',
+      });
+      novaBubbleTimerRef.current = GAME_CONSTANTS.OUTPOST.CONFIRM_WINDOW_S;
+      generalBubbleCooldownRef.current = 8.0;
+      return;
+    }
+
+    if (action.kind === 'deploy') {
+      const nextPoints = researchPointsRef.current - action.cost;
+      researchPointsRef.current = nextPoints;
+      setResearchPoints(nextPoints);
+      outpostsRef.current = [...outpostsRef.current, makeOutpost(action.tileX, action.tileY)];
+      sound.playRepairRatchet();
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'outpost_deployed',
+        detail: `(${outpostsRef.current.length} of ${GAME_CONSTANTS.OUTPOST.MAX}, -${action.cost} RP)`,
+      });
+      setNovaBubble({
+        text: 'Outpost is up! Stand beside it to refill O₂, wait out dust storms and bank your finds.',
+        mood: 'happy',
+      });
+    } else {
+      const nextPoints = researchPointsRef.current + action.refund;
+      researchPointsRef.current = nextPoints;
+      setResearchPoints(nextPoints);
+      outpostsRef.current = outpostsRef.current.filter((o) => o.id !== action.outpost.id);
+      sound.playClick();
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'outpost_packed',
+        detail: `(+${action.refund} RP back)`,
+      });
+      setNovaBubble({
+        text: `Outpost packed away. ${action.refund} RP deposit returned; set it up somewhere new with [B].`,
+        mood: 'happy',
+      });
+    }
+    novaBubbleTimerRef.current = 4.0;
+    generalBubbleCooldownRef.current = 10.0;
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+  useEffect(() => {
+    triggerOutpostActionRef.current = triggerOutpostAction;
+  }, [triggerOutpostAction]);
+
   const handleSurveyFootHint = useCallback((site: SurveySiteItem) => {
     const where = site.host === 'brine' ? 'out on that brine pool' : 'up on that rock';
     const droneUnlocked = getUpgradeLevel(upgradesRef.current, 'drone') >= 1;
@@ -3326,6 +3461,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     triggerNovaFetch,
     triggerSonarScan,
     triggerDroneToggle,
+    triggerOutpostAction,
     triggerRoverToggle,
   });
   // Launch interaction sequence with equipment
@@ -3881,6 +4017,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         onSurveyScanComplete: handleSurveyScanComplete,
         onSurveyFootHint: handleSurveyFootHint,
         onMeteorStep: handleMeteorStep,
+        outpostsRef,
+        outpostConfirmRef,
+        lastOutpostHudKeyRef,
+        setOutpostHud,
         worldSeed: config.seed,
         meteorRef,
         triggerStorySpotDiscover,
@@ -3912,6 +4052,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbyMinorFindRef,
         fieldSitesRef,
         meteorRef,
+        outpostsRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -4052,6 +4193,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbySample={nearbySample}
         nearbyMinorFind={nearbyMinorFind}
         nearbyO2Cache={nearbyO2Cache}
+        outpostHud={outpostHud}
+        onTriggerOutpostAction={triggerOutpostAction}
         canProbeCanyon={canProbeCanyon}
         onTouchInteract={handleTouchInteract}
         onTouchStick={handleTouchStick}

@@ -88,6 +88,9 @@ declare global {
       fragments: Array<{ id: string; worldX: number; worldY: number; buriedInS: number }>;
     };
     __teleportToMeteorFragment?: () => { success: boolean; id?: string };
+    __setResearchPoints?: (rp: number) => void;
+    __getOutposts?: () => Array<{ id: string; tileX: number; tileY: number; worldX: number; worldY: number }>;
+    __triggerOutpostAction?: () => void;
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
     __getRecoveredLogs?: () => string[];

@@ -19,6 +19,7 @@ import type { DroneMinimapContext, RoverMinimapContext } from '../../render/mini
 import type { ScoutDroneState } from './drone';
 import type { FieldSitesRuntime } from './fieldSites';
 import type { MeteorShowerState } from './meteorShower';
+import type { Outpost } from './outposts';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import {
@@ -67,6 +68,7 @@ export interface WorldRenderParams {
   nearbyMinorFindRef: React.MutableRefObject<MinorFindItem | null>;
   fieldSitesRef: React.MutableRefObject<FieldSitesRuntime>;
   meteorRef: React.MutableRefObject<MeteorShowerState>;
+  outpostsRef: React.MutableRefObject<Outpost[]>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -131,6 +133,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     nearbyMinorFindRef,
     fieldSitesRef,
     meteorRef,
+    outpostsRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -413,6 +416,53 @@ export function renderWorldFrame(params: WorldRenderParams): void {
           c.stroke();
           c.restore();
         }
+      },
+    });
+  }
+
+  // Field outposts: small habitat dome with a beacon mast (light drawn after the darkness mask)
+  const outposts = outpostsRef.current;
+  for (let i = 0; i < outposts.length; i++) {
+    const op = outposts[i];
+    if (op.worldX < minWorldX - 24 || op.worldX > maxWorldX + 24 || op.worldY < minWorldY - 24 || op.worldY > maxWorldY + 32) continue;
+    renderList.push({
+      type: 'fieldSite',
+      sortY: op.worldY,
+      render: (c) => {
+        const x = Math.round(op.worldX);
+        const y = Math.round(op.worldY);
+        c.fillStyle = 'rgba(20, 8, 4, 0.45)';
+        c.beginPath();
+        c.ellipse(x, y, 13, 4, 0, 0, Math.PI * 2);
+        c.fill();
+        // Base ring
+        c.fillStyle = '#94a3b8';
+        c.fillRect(x - 11, y - 5, 22, 4);
+        // Dome
+        c.fillStyle = '#e2e8f0';
+        c.beginPath();
+        c.arc(x, y - 5, 10, Math.PI, 0);
+        c.closePath();
+        c.fill();
+        c.fillStyle = '#cbd5e1';
+        c.beginPath();
+        c.arc(x + 2, y - 5, 7, Math.PI, Math.PI * 1.5);
+        c.lineTo(x + 2, y - 5);
+        c.closePath();
+        c.fill();
+        // Orange hazard band and airlock
+        c.fillStyle = '#f97316';
+        c.fillRect(x - 10, y - 7, 20, 2);
+        c.fillStyle = '#334155';
+        c.fillRect(x - 3, y - 9, 6, 6);
+        c.fillStyle = '#38bdf8';
+        c.fillRect(x - 2, y - 8, 4, 2);
+        // Beacon mast
+        c.fillStyle = '#475569';
+        c.fillRect(x + 6, y - 22, 1, 10);
+        const blink = Math.floor(time / 600 + i) % 2 === 0;
+        c.fillStyle = blink ? '#22d3ee' : '#0e7490';
+        c.fillRect(x + 5, y - 24, 3, 2);
       },
     });
   }
@@ -1283,6 +1333,36 @@ export function renderWorldFrame(params: WorldRenderParams): void {
   }
 
   // ==========================================
+  // PASS 3a4: OUTPOST LIGHTS (window and beacon stay visible at night)
+  // ==========================================
+  if (outposts.length > 0 && isNightRender) {
+    ctx.save();
+    for (let i = 0; i < outposts.length; i++) {
+      const op = outposts[i];
+      const lx = viewCenterW + (op.worldX - camRenderX) * cameraScale;
+      const ly = viewCenterH + (op.worldY - 8 - camRenderY) * cameraScale;
+      if (lx < -80 || ly < -80 || lx > canvas.width + 80 || ly > canvas.height + 80) continue;
+      const r = 34 * (cameraScale / 3);
+      const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, r);
+      glow.addColorStop(0, 'rgba(186, 230, 253, 0.45)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(lx, ly, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (Math.floor(time / 600 + i) % 2 === 0) {
+        const bx = viewCenterW + (op.worldX + 6.5 - camRenderX) * cameraScale;
+        const by = viewCenterH + (op.worldY - 23 - camRenderY) * cameraScale;
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.9)';
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.5 * (cameraScale / 3) + 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // ==========================================
   // PASS 3b: SONAR RADAR EXPANDING WAVE
   // ==========================================
   if (sonarWaveRef.current && sonarWaveRef.current.active) {
@@ -1672,6 +1752,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         roverRadarCtx,
         fieldSites,
         meteor.fragments,
+        outposts,
       );
     }
   }
@@ -1705,6 +1786,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         roverRadarCtx,
         fieldSites,
         meteor.fragments,
+        outposts,
       );
     }
   }

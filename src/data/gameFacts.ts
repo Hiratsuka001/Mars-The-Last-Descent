@@ -61,6 +61,21 @@ export const GAME_CONSTANTS = {
     ALARM_INTERVAL_S: 1.8,
     RESPAWN_FADE_DURATION_S: 1.5,
   },
+  OUTPOST: {
+    /** RP deposit for the 1st, 2nd and 3rd outpost; packing one up refunds it. */
+    COSTS: [3, 5, 8] as const,
+    MAX: 3,
+    MIN_SHIP_DIST_TILES: 20,
+    MIN_OUTPOST_DIST_TILES: 18,
+    /** Standing this close refills O2, shelters from storms and banks finds. */
+    SHELTER_PX: 40,
+    /** [B] within this distance packs the outpost up. */
+    PACK_RADIUS_PX: 30,
+    /** Seconds to refill an empty tank at an outpost (the ship takes OXYGEN.SHIP_REFILL_TIME_S). */
+    REFILL_TIME_S: 10,
+    /** Seconds the explorer has to press [B] again to confirm. */
+    CONFIRM_WINDOW_S: 4,
+  },
   METEOR_SHOWER: {
     /** Seconds of unblocked play before the first shower may start (then it waits for night). */
     FIRST_DELAY_S: 300,

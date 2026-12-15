@@ -21,6 +21,8 @@ export type NovaEventType =
   | 'o2_cache_opened'
   | 'survey_scanned'
   | 'meteor_shower'
+  | 'outpost_deployed'
+  | 'outpost_packed'
   | 'story_spot_found'
   | 'supply_drop_reached'
   | 'quest_completed'
@@ -205,6 +207,10 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} minor find${suffix}`;
     case 'o2_cache_opened':
       return `- ${timePrefix} opened a buried O2 cache${suffix}`;
+    case 'outpost_deployed':
+      return `- ${timePrefix} set up a field outpost${suffix}`;
+    case 'outpost_packed':
+      return `- ${timePrefix} packed up a field outpost${suffix}`;
     case 'meteor_shower':
       return `- ${timePrefix} meteor shower${suffix}`;
     case 'survey_scanned':

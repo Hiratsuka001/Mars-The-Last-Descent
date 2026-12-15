@@ -31,6 +31,7 @@ const WORLD_GAME_KEY_CODES = new Set([
   'KeyF',
   'KeyX',
   'KeyR',
+  'KeyB',
 ]);
 
 export interface UseWorldInputParams {
@@ -58,6 +59,7 @@ export interface UseWorldInputParams {
   triggerNovaFetch: () => void;
   triggerSonarScan: () => void;
   triggerDroneToggle: () => void;
+  triggerOutpostAction: () => void;
   triggerRoverToggle: () => void;
 }
 
@@ -90,6 +92,7 @@ export function useWorldInput(params: UseWorldInputParams): void {
     triggerNovaFetch,
     triggerSonarScan,
     triggerDroneToggle,
+    triggerOutpostAction,
     triggerRoverToggle,
   } = params;
 
@@ -242,6 +245,14 @@ export function useWorldInput(params: UseWorldInputParams): void {
         return;
       }
 
+      if (e.code === 'KeyB' || e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        if (!isPausedRef.current) {
+          triggerOutpostAction();
+        }
+        return;
+      }
+
       if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         if (!isPausedRef.current) {
@@ -303,5 +314,6 @@ export function useWorldInput(params: UseWorldInputParams): void {
     triggerNovaFetch,
     triggerSonarScan,
     triggerDroneToggle,
+    triggerOutpostAction,
   ]);
 }

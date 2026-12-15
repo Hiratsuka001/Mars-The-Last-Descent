@@ -197,6 +197,20 @@ describe('Suit Oxygen system', () => {
   });
 });
 
+describe('outpost refill', () => {
+  it('refills beside an outpost, slower than the ship', () => {
+    const atOutpost = createInitialOxygenState(0, 10);
+    const atShip = createInitialOxygenState(0, 10);
+    stepOxygen(atOutpost, baseInputs({ inOutpostShelter: true }));
+    stepOxygen(atShip, baseInputs({ inShipShelter: true }));
+    expect(atOutpost.current).toBeCloseTo(10 + 100 / GAME_CONSTANTS.OUTPOST.REFILL_TIME_S);
+    expect(atShip.current).toBeGreaterThan(atOutpost.current);
+    const res = stepOxygen(atOutpost, baseInputs({ inOutpostShelter: true, isSprinting: true }));
+    expect(res.isRefilling).toBe(true);
+    expect(res.drainRatePerS).toBe(0);
+  });
+});
+
 describe('oxygen blackout loss', () => {
   it('drops finds collected since the ship visit from the tally but keeps them off the map', () => {
     const loss = computeOxygenBlackoutLoss(['a', 'b', 'c', 'd'], ['a', 'b'], []);

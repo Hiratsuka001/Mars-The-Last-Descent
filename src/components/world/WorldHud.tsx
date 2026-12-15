@@ -24,6 +24,7 @@ import { isDebugMode } from '../../systems/debug';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
 import type { MinorFindItem, O2CacheItem } from '../../world/chunk';
+import type { OutpostHudState } from './worldUpdate';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
 import { VirtualJoystick } from '../VirtualJoystick';
@@ -102,6 +103,8 @@ export interface WorldHudProps {
   nearbySample: PlacedSample | null;
   nearbyMinorFind: MinorFindItem | null;
   nearbyO2Cache: O2CacheItem | null;
+  outpostHud: OutpostHudState;
+  onTriggerOutpostAction: () => void;
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
   onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
@@ -176,12 +179,18 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   nearbySample,
   nearbyMinorFind,
   nearbyO2Cache,
+  outpostHud,
+  onTriggerOutpostAction,
   canProbeCanyon,
   onTouchInteract,
   onTouchStick,
   touchStateRef,
 }) => {
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
+  // Context buttons already stacked above the joystick, below the outpost button
+  const outpostStackBelow =
+    (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache ? 1 : 0) +
+    (roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover) ? 1 : 0);
   const [isSmUp, setIsSmUp] = React.useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
     const wide = window.matchMedia('(min-width: 640px)').matches;
@@ -1114,6 +1123,21 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             </button>
             <span className="text-slate-600 mx-1">·</span>
             <span className="text-cyan-400 font-bold">[M]:</span> Map
+            <span className="text-slate-600 mx-1">·</span>
+            <button
+              data-testid="outpost-hint-btn"
+              onClick={onTriggerOutpostAction}
+              className={`font-bold cursor-pointer pointer-events-auto ${
+                outpostHud.mode === 'hidden' ? 'text-slate-500' : outpostHud.armed ? 'text-amber-300 underline' : 'text-emerald-300 underline'
+              }`}
+              title="Set up or pack up a field outpost"
+            >
+              {outpostHud.mode === 'pack_up'
+                ? `[B] Pack up outpost (+${outpostHud.rp} RP)`
+                : outpostHud.mode === 'deploy'
+                  ? `[B] Outpost (${outpostHud.rp} RP)`
+                  : '[B] Outpost'}
+            </button>
             {isDebugMode && (
               <>
                 <span className="text-slate-600 mx-1">·</span>
@@ -1405,6 +1429,38 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                                   ? '[E] DIG UP O₂'
                                   : '[E] DIG UP'
                                 : '[E] INTERACT'}
+            </span>
+          </button>
+        )}
+
+      {/* Mobile Field Outpost Button: top of the left-hand context stack, only when [B] would do something */}
+      {!isShipTerminalOpen &&
+        !isLaunching &&
+        !showEnding &&
+        droneHud.phase !== 'flying' &&
+        outpostHud.mode !== 'hidden' && (
+          <button
+            data-testid="touch-outpost-btn"
+            onClick={onTriggerOutpostAction}
+            style={
+              {
+                // Sits above the other context buttons; in phone landscape the fetch button moves to the centre
+                '--outpost-bottom': `${164 + 48 * (outpostStackBelow + (novaHud.fetchAvailable ? 1 : 0))}px`,
+                '--outpost-bottom-landscape': `${164 + 48 * outpostStackBelow}px`,
+              } as React.CSSProperties
+            }
+            className={`sm:hidden fixed bottom-[var(--outpost-bottom)] phone-landscape:bottom-[var(--outpost-bottom-landscape)] left-4 z-30 px-3.5 py-2 rounded-2xl border font-bold font-mono text-xs shadow-lg flex items-center gap-1.5 cursor-pointer pointer-events-auto ${
+              outpostHud.armed
+                ? 'bg-amber-400 active:bg-amber-300 border-amber-200 text-slate-950 animate-pulse'
+                : 'bg-slate-900/95 active:bg-slate-800 border-emerald-400/80 text-emerald-200'
+            }`}
+          >
+            <span>
+              {outpostHud.armed
+                ? 'TAP TO CONFIRM'
+                : outpostHud.mode === 'pack_up'
+                  ? `PACK UP (+${outpostHud.rp} RP)`
+                  : `OUTPOST (${outpostHud.rp} RP)`}
             </span>
           </button>
         )}

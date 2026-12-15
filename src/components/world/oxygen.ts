@@ -31,6 +31,8 @@ export interface OxygenStepInputs {
   o2TankLevel: number;
   inShipShelter: boolean;
   inWreckShelter: boolean;
+  /** Beside a deployed field outpost: refills, slower than the ship. */
+  inOutpostShelter?: boolean;
   isDrivingRover: boolean;
   isSprinting: boolean;
   inActiveStormExposed: boolean;
@@ -127,6 +129,7 @@ export function stepOxygen(state: OxygenState, inputs: OxygenStepInputs): Oxygen
     o2TankLevel,
     inShipShelter,
     inWreckShelter,
+    inOutpostShelter = false,
     isDrivingRover,
     isSprinting,
     inActiveStormExposed,
@@ -202,6 +205,13 @@ export function stepOxygen(state: OxygenState, inputs: OxygenStepInputs): Oxygen
   if (!isPaused && !isLaunching && !showEnding && dt > 0) {
     if (inShipShelter) {
       const refillRate = state.maxCapacity / GAME_CONSTANTS.OXYGEN.SHIP_REFILL_TIME_S;
+      if (state.current < state.maxCapacity) {
+        isRefilling = true;
+        refillOxygen(state, refillRate * dt);
+      }
+      state.alarmCooldownS = 0;
+    } else if (inOutpostShelter) {
+      const refillRate = state.maxCapacity / GAME_CONSTANTS.OUTPOST.REFILL_TIME_S;
       if (state.current < state.maxCapacity) {
         isRefilling = true;
         refillOxygen(state, refillRate * dt);

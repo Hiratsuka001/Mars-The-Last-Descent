@@ -115,10 +115,24 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
             <div>
               <div className="font-bold text-white text-[13px] flex items-center gap-2">
                 METEOR SHOWERS
-                <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 text-[10px] font-mono">NEW</span>
               </div>
               <div className="text-slate-400 text-[11px] font-sans">
                 Some nights NOVA spots a meteor shower. Fresh <span className="text-orange-300 font-bold">meteorite fragments</span> land nearby (orange dots); pick them up with <span className="text-cyan-300 font-mono font-bold">[E]</span> before blowing dust buries them.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div className="w-9 h-9 rounded-lg bg-slate-800/80 border border-cyan-400/40 flex items-center justify-center text-cyan-200 font-bold shrink-0">
+              ⛺
+            </div>
+            <div>
+              <div className="font-bold text-white text-[13px] flex items-center gap-2">
+                FIELD OUTPOSTS
+                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-mono">NEW</span>
+              </div>
+              <div className="text-slate-400 text-[11px] font-sans">
+                Press <span className="text-cyan-300 font-mono font-bold">[B]</span> twice far from the ship to set up a habitat pod for an RP deposit. Beside it you refill O₂, shelter from storms and keep your finds safe. Pack it up with <span className="text-cyan-300 font-mono font-bold">[B]</span> to get the RP back.
               </div>
             </div>
           </div>
