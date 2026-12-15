@@ -84,3 +84,18 @@
 
 /* Phone held sideways (the case the breakpoint overrides above catch). */
 @custom-variant phone-landscape (@media (pointer: coarse) and (height < 32rem) and (orientation: landscape));
+
+/* Vista photo camera flash */
+@keyframes photo-flash {
+  0% { opacity: 0.75; }
+  100% { opacity: 0; }
+}
+.photo-flash {
+  opacity: 0;
+  animation: photo-flash 0.45s ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .photo-flash {
+    animation-name: none;
+  }
+}

@@ -24,7 +24,7 @@ import { isDebugMode } from '../../systems/debug';
 import { isReduceMotionEnabled } from '../../systems/saveManager';
 import type { CardinalDirection, TouchDirectionalState } from '../../systems/useDirectionalInput';
 import type { MinorFindItem, O2CacheItem } from '../../world/chunk';
-import type { OutpostHudState, WeatherHudState } from './worldUpdate';
+import type { CairnHudState, OutpostHudState, VistaHudState, WeatherHudState } from './worldUpdate';
 import { GAME_CONSTANTS } from '../../data/gameFacts';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
 import { PartsHUD } from '../PartsHUD';
@@ -108,6 +108,11 @@ export interface WorldHudProps {
   stormForecastS: number | null;
   outpostHud: OutpostHudState;
   onTriggerOutpostAction: () => void;
+  cairnHud: CairnHudState;
+  onTriggerCairnAction: () => void;
+  vistaHud: VistaHudState;
+  /** Bumps on every vista photo (replays the camera flash). */
+  photoFlashKey: number;
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
   onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
@@ -186,15 +191,23 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   stormForecastS,
   outpostHud,
   onTriggerOutpostAction,
+  cairnHud,
+  onTriggerCairnAction,
+  vistaHud,
+  photoFlashKey,
   canProbeCanyon,
   onTouchInteract,
   onTouchStick,
   touchStateRef,
 }) => {
   const [questsCollapsed, setQuestsCollapsed] = React.useState(false);
-  // Context buttons already stacked above the joystick, below the outpost button
+  // Something [E] would act on right now (drives the interact prompt and the button stack)
+  const hasInteract = Boolean(nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station || vistaHud.vista);
+  // Landscape phones: the rover button joins the bottom-centre row (the left column has no room above [E])
+  const showRoverInRow = roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover);
+  // Context buttons already stacked above the joystick, below the outpost/cairn row
   const outpostStackBelow =
-    (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station ? 1 : 0) +
+    (hasInteract ? 1 : 0) +
     (roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover) ? 1 : 0);
   const [isSmUp, setIsSmUp] = React.useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
@@ -435,7 +448,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             </button>
 
             {!questsCollapsed && (
-              <div className="px-2.5 pb-2 pt-0.5 space-y-1.5 border-t border-slate-800/70">
+              // Landscape phones: fold the list while an [E] button sits below it (only the header stays)
+              <div className={`px-2.5 pb-2 pt-0.5 space-y-1.5 border-t border-slate-800/70 ${hasInteract ? 'phone-landscape:hidden' : ''}`}>
                 {activeQuests.map((aq) => {
                   const def = QUEST_DEFINITIONS[aq.id];
                   if (!def) return null;
@@ -1157,6 +1171,19 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                   ? `[B] Outpost (${outpostHud.rp} RP)`
                   : '[B] Outpost'}
             </button>
+            <span className="text-slate-600 mx-1">·</span>
+            <button
+              data-testid="cairn-hint-btn"
+              onClick={onTriggerCairnAction}
+              className={`font-bold cursor-pointer pointer-events-auto ${
+                cairnHud.mode === 'hidden' ? 'text-slate-500' : 'text-stone-300 underline'
+              }`}
+              title="Stack a waypoint cairn here, or knock down the one beside you"
+            >
+              {cairnHud.mode === 'remove'
+                ? `[C] Knock down cairn (${cairnHud.count}/${GAME_CONSTANTS.CAIRN.MAX})`
+                : `[C] Cairn (${cairnHud.count}/${GAME_CONSTANTS.CAIRN.MAX})`}
+            </button>
             {isDebugMode && (
               <>
                 <span className="text-slate-600 mx-1">·</span>
@@ -1187,7 +1214,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500" />
             </span>
             <span className="text-xs font-mono font-bold tracking-wide">
-              🤖 [N] Tap to Chat with NOVA
+              {/* Short label on portrait phones so it never meets the left-hand button stack */}
+              <span className="hidden sm:inline">🤖 [N] Tap to Chat with NOVA</span>
+              <span className="sm:hidden">🤖 NOVA</span>
             </span>
           </button>
         </div>
@@ -1204,7 +1233,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="rover-action-prompt"
             onClick={onTriggerRoverToggle}
             className={`hidden sm:flex absolute ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station
+              hasInteract
                 ? 'bottom-28'
                 : 'bottom-14'
             } left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border ${
@@ -1227,7 +1256,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station) && (
+        hasInteract && (
           <div
             data-testid="interact-prompt"
             onClick={onTouchInteract}
@@ -1257,7 +1286,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                                 ? oxygenHud.visible
                                   ? 'DIG UP BURIED O₂ CANISTER'
                                   : 'DIG UP BURIED CANISTER'
-                                : weatherHud.station
+                                : vistaHud.vista
+                                  ? `PHOTOGRAPH ${vistaHud.vista.name.toUpperCase()} (+${GAME_CONSTANTS.VISTA.PHOTO_RP} RP)`
+                                  : weatherHud.station
                                   ? weatherHud.repairing
                                     ? `LOCK NEEDLE IN THE GREEN (${weatherHud.hits}/${GAME_CONSTANTS.WEATHER_STATION.HITS_REQUIRED})`
                                     : `REPAIR WEATHER STATION (+${GAME_CONSTANTS.WEATHER_STATION.REPAIR_RP} RP)`
@@ -1352,8 +1383,8 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           <button
             data-testid="touch-rover-btn"
             onClick={onTriggerRoverToggle}
-            className={`sm:hidden fixed ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station
+            className={`sm:hidden phone-landscape:hidden fixed ${
+              hasInteract
                 ? 'bottom-[212px]'
                 : 'bottom-[164px]'
             } left-4 z-30 px-3.5 py-2.5 rounded-2xl font-bold font-mono text-xs shadow-lg flex items-center gap-2 cursor-pointer pointer-events-auto border ${
@@ -1385,7 +1416,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
             data-testid="touch-fetch-btn"
             onClick={onTriggerNovaFetch}
             className={`sm:hidden fixed ${
-              nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station
+              hasInteract
                 ? roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover)
                   ? 'bottom-[260px]'
                   : 'bottom-[212px]'
@@ -1404,7 +1435,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        (nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station) && (
+        hasInteract && (
           <button
             data-testid="touch-interact-btn"
             onClick={onTouchInteract}
@@ -1451,7 +1482,9 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                                 ? oxygenHud.visible
                                   ? '[E] DIG UP O₂'
                                   : '[E] DIG UP'
-                                : weatherHud.station
+                                : vistaHud.vista
+                                  ? '[E] TAKE PHOTO'
+                                  : weatherHud.station
                                   ? weatherHud.repairing
                                     ? `TAP: LOCK (${weatherHud.hits}/${GAME_CONSTANTS.WEATHER_STATION.HITS_REQUIRED})`
                                     : '[E] REPAIR MAST'
@@ -1460,15 +1493,14 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           </button>
         )}
 
-      {/* Mobile Field Outpost Button: top of the left-hand context stack, only when [B] would do something */}
+      {/* Mobile outpost + cairn: top of the left-hand context stack (stacked in portrait, side by side in landscape), each only when its key would do something */}
       {!isShipTerminalOpen &&
         !isLaunching &&
         !showEnding &&
         droneHud.phase !== 'flying' &&
-        outpostHud.mode !== 'hidden' && (
-          <button
-            data-testid="touch-outpost-btn"
-            onClick={onTriggerOutpostAction}
+        (outpostHud.mode !== 'hidden' || cairnHud.mode !== 'hidden' || showRoverInRow) && (
+          <div
+            data-testid="touch-tools-row"
             style={
               {
                 // Portrait: above the other context buttons. Landscape: the bottom-centre slot, above the fetch button if shown
@@ -1476,21 +1508,63 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                 '--outpost-bottom-landscape': `${58 + (novaHud.fetchAvailable ? 48 : 0)}px`,
               } as React.CSSProperties
             }
-            className={`sm:hidden fixed bottom-[var(--outpost-bottom)] phone-landscape:bottom-[var(--outpost-bottom-landscape)] left-4 phone-landscape:left-1/2 phone-landscape:-translate-x-1/2 z-30 px-3.5 py-2 rounded-2xl border font-bold font-mono text-xs shadow-lg flex items-center gap-1.5 cursor-pointer pointer-events-auto ${
-              outpostHud.armed
-                ? 'bg-amber-400 active:bg-amber-300 border-amber-200 text-slate-950 animate-pulse'
-                : 'bg-slate-900/95 active:bg-slate-800 border-emerald-400/80 text-emerald-200'
-            }`}
+            className="sm:hidden fixed bottom-[var(--outpost-bottom)] phone-landscape:bottom-[var(--outpost-bottom-landscape)] left-4 phone-landscape:left-1/2 phone-landscape:-translate-x-1/2 z-30 flex flex-col-reverse items-start gap-2 phone-landscape:flex-row phone-landscape:items-center pointer-events-none"
           >
-            <span>
-              {outpostHud.armed
-                ? 'TAP TO CONFIRM'
-                : outpostHud.mode === 'pack_up'
-                  ? `PACK UP (+${outpostHud.rp} RP)`
-                  : `OUTPOST (${outpostHud.rp} RP)`}
-            </span>
-          </button>
+            {outpostHud.mode !== 'hidden' && (
+              <button
+                data-testid="touch-outpost-btn"
+                onClick={onTriggerOutpostAction}
+                className={`px-3.5 py-2 rounded-2xl border font-bold font-mono text-xs shadow-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer pointer-events-auto ${
+                  outpostHud.armed
+                    ? 'bg-amber-400 active:bg-amber-300 border-amber-200 text-slate-950 animate-pulse'
+                    : 'bg-slate-900/95 active:bg-slate-800 border-emerald-400/80 text-emerald-200'
+                }`}
+              >
+                <span>
+                  {outpostHud.armed
+                    ? 'TAP TO CONFIRM'
+                    : outpostHud.mode === 'pack_up'
+                      ? `PACK UP (+${outpostHud.rp} RP)`
+                      : `OUTPOST (${outpostHud.rp} RP)`}
+                </span>
+              </button>
+            )}
+            {cairnHud.mode !== 'hidden' && (
+              <button
+                data-testid="touch-cairn-btn"
+                onClick={onTriggerCairnAction}
+                className="px-3.5 py-2 rounded-2xl border font-bold font-mono text-xs shadow-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer pointer-events-auto bg-slate-900/95 active:bg-slate-800 border-stone-400/80 text-stone-200"
+              >
+                <span>
+                  {cairnHud.mode === 'remove'
+                    ? 'KNOCK DOWN'
+                    : `CAIRN (${cairnHud.count}/${GAME_CONSTANTS.CAIRN.MAX})`}
+                </span>
+              </button>
+            )}
+            {showRoverInRow && (
+              <button
+                data-testid="touch-rover-btn-landscape"
+                onClick={onTriggerRoverToggle}
+                className={`hidden phone-landscape:flex px-3.5 py-2 rounded-2xl border font-bold font-mono text-xs shadow-lg items-center gap-1.5 whitespace-nowrap cursor-pointer pointer-events-auto ${
+                  roverHud.isDriving
+                    ? 'bg-amber-400 active:bg-amber-300 border-amber-200 text-slate-950'
+                    : roverHud.isDepleted
+                      ? 'bg-slate-900/95 border-red-400/70 text-red-200'
+                      : 'bg-amber-500 active:bg-amber-400 border-amber-300 text-slate-950'
+                }`}
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                <span>{roverHud.isDriving ? `EXIT LRV ${roverHud.batteryPct}%` : `LRV ${roverHud.batteryPct}%`}</span>
+              </button>
+            )}
+          </div>
         )}
+
+      {/* Camera flash after a vista photo (keyed so each photo replays it) */}
+      {photoFlashKey > 0 && (
+        <div key={photoFlashKey} data-testid="photo-flash" className="photo-flash pointer-events-none fixed inset-0 z-40 bg-white" />
+      )}
 
       {/* Soft-fail Suit Oxygen Depletion Fade Overlay */}
       {oxygenHud.isRespawning && (

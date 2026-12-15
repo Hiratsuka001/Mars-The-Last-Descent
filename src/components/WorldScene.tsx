@@ -32,9 +32,27 @@ import {
   type Outpost,
   type OutpostConfirmState,
 } from './world/outposts';
-import type { OutpostHudState, WeatherHudState, WeatherRepairEvent } from './world/worldUpdate';
+import {
+  isCairnTileOk,
+  isOutpostTileOk,
+  type CairnHudState,
+  type FieldBuildContext,
+  type OutpostHudState,
+  type VistaHudState,
+  type WeatherHudState,
+  type WeatherRepairEvent,
+} from './world/worldUpdate';
 import { getForecastHorizonS, type WeatherRepairState, type WeatherStation } from './world/weatherStations';
 import { WEATHER_FACTS } from '../data/weatherFacts';
+import { VISTA_FACTS } from '../data/vistaFacts';
+import {
+  canTakeVistaPhoto,
+  describeCairnRefusal,
+  makeCairn,
+  resolveCairnAction,
+  type Cairn,
+  type Vista,
+} from './world/landmarks';
 import {
   createMeteorShowerState,
   directionLabel,
@@ -233,6 +251,17 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const outpostConfirmRef = useRef<OutpostConfirmState | null>(null);
   const lastOutpostHudKeyRef = useRef<string>('');
   const triggerOutpostActionRef = useRef<() => void>(() => {});
+  // Cairns (saved tile list) and vistas (positions from the seed; only photographed IDs are saved)
+  const cairnsRef = useRef<Cairn[]>([]);
+  const lastCairnHudKeyRef = useRef<string>('');
+  const triggerCairnActionRef = useRef<() => void>(() => {});
+  const vistasRef = useRef<Vista[]>([]);
+  const vistasKeyRef = useRef<string>('');
+  const photographedVistaIdsRef = useRef<Set<string>>(new Set());
+  const lastVistaHudKeyRef = useRef<string>('');
+  const [cairnHud, setCairnHud] = useState<CairnHudState>({ mode: 'hidden', count: 0 });
+  const [vistaHud, setVistaHud] = useState<VistaHudState>({ vista: null, photographedCount: 0, total: 0 });
+  const [photoFlashKey, setPhotoFlashKey] = useState(0);
   // Weather stations (positions derived from the seed; only repaired IDs are saved)
   const weatherStationsRef = useRef<WeatherStation[]>([]);
   const weatherStationsKeyRef = useRef<string>('');
@@ -674,6 +703,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
       outpostsRef.current = (worldSave.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
+      cairnsRef.current = (worldSave.cairns ?? []).map((c) => makeCairn(c.tileX, c.tileY));
+      photographedVistaIdsRef.current = new Set(worldSave.photographedVistaIds ?? []);
+      lastCairnHudKeyRef.current = '';
+      vistasKeyRef.current = '';
+      lastVistaHudKeyRef.current = '';
       repairedWeatherStationIdsRef.current = new Set(worldSave.repairedWeatherStationIds ?? []);
       weatherStationsKeyRef.current = '';
       weatherRepairRef.current = null;
@@ -841,6 +875,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
       outpostsRef.current = [];
+      cairnsRef.current = [];
+      photographedVistaIdsRef.current = new Set();
+      lastCairnHudKeyRef.current = '';
+      vistasKeyRef.current = '';
+      lastVistaHudKeyRef.current = '';
       repairedWeatherStationIdsRef.current = new Set();
       weatherStationsKeyRef.current = '';
       weatherRepairRef.current = null;
@@ -1245,6 +1284,19 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       setResearchPoints(next);
     };
     window.__getOutposts = () => outpostsRef.current.map((o) => ({ ...o }));
+    window.__getLandmarks = () => ({
+      cairns: cairnsRef.current.map((c) => ({ ...c })),
+      vistas: vistasRef.current.map((v) => ({ ...v, photographed: photographedVistaIdsRef.current.has(v.id) })),
+    });
+    window.__triggerCairnAction = () => triggerCairnActionRef.current();
+    window.__teleportToVista = (index?: number) => {
+      const list = vistasRef.current;
+      const v =
+        typeof index === 'number' ? list[index] : list.find((x) => !photographedVistaIdsRef.current.has(x.id));
+      if (!v) return { success: false };
+      placePlayerAt(v.worldX, v.worldY);
+      return { success: true, id: v.id };
+    };
     window.__triggerOutpostAction = () => triggerOutpostActionRef.current();
     window.__triggerMeteorShower = (warningS?: number) => {
       forceMeteorWarning(meteorRef.current, typeof warningS === 'number' ? warningS : 0.5);
@@ -1812,6 +1864,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__teleportToWeatherStation;
       delete window.__setStormTimer;
       delete window.__getOutposts;
+      delete window.__getLandmarks;
+      delete window.__triggerCairnAction;
+      delete window.__teleportToVista;
       delete window.__triggerOutpostAction;
       delete window.__getMeteorState;
       delete window.__teleportToMeteorFragment;
@@ -1913,6 +1968,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         collectedMinorFindIds: collectedMinorFindArrayRef.current,
         lostMinorFindIds: lostMinorFindIdsRef.current,
         outposts: outpostsRef.current.map((o) => ({ tileX: o.tileX, tileY: o.tileY })),
+        cairns: cairnsRef.current.map((c) => ({ tileX: c.tileX, tileY: c.tileY })),
+        photographedVistaIds: [...photographedVistaIdsRef.current],
         repairedWeatherStationIds: [...repairedWeatherStationIdsRef.current],
         revealedO2CacheIds: [...fieldSitesRef.current.revealedO2CacheIds],
         openedO2CacheIds: [...fieldSitesRef.current.openedO2CacheIds],
@@ -2013,6 +2070,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       meteorRef.current = createMeteorShowerState();
       meteorAnnouncedShowerRef.current = -1;
       outpostsRef.current = (saved.outposts ?? []).map((o) => makeOutpost(o.tileX, o.tileY));
+      cairnsRef.current = (saved.cairns ?? []).map((c) => makeCairn(c.tileX, c.tileY));
+      photographedVistaIdsRef.current = new Set(saved.photographedVistaIds ?? []);
+      lastCairnHudKeyRef.current = '';
+      vistasKeyRef.current = '';
+      lastVistaHudKeyRef.current = '';
       repairedWeatherStationIdsRef.current = new Set(saved.repairedWeatherStationIds ?? []);
       weatherStationsKeyRef.current = '';
       weatherRepairRef.current = null;
@@ -2129,6 +2191,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     meteorRef.current = createMeteorShowerState();
     meteorAnnouncedShowerRef.current = -1;
     outpostsRef.current = [];
+    cairnsRef.current = [];
+    photographedVistaIdsRef.current = new Set();
+    lastCairnHudKeyRef.current = '';
+    vistasKeyRef.current = '';
+    lastVistaHudKeyRef.current = '';
     repairedWeatherStationIdsRef.current = new Set();
     weatherStationsKeyRef.current = '';
     weatherRepairRef.current = null;
@@ -2928,6 +2995,114 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     [triggerAutoSave],
   );
 
+  /** The same ground rules the world loop uses for outposts and cairns. */
+  const getFieldBuildContext = useCallback(
+    (): FieldBuildContext => ({
+      collision: collisionRef.current,
+      world: worldRef.current,
+      shipTileX: Math.floor(shipPosRef.current.x / 16),
+      shipTileY: Math.floor(shipPosRef.current.y / 16),
+      stations: weatherStationsRef.current,
+      vistas: vistasRef.current,
+      outposts: outpostsRef.current,
+      cairns: cairnsRef.current,
+    }),
+    [],
+  );
+
+  /** [E] at a vista: take the photo (clear skies only) for RP and an imaging fact. */
+  const handleVistaPhoto = useCallback(
+    (vista: Vista) => {
+      const cfg = GAME_CONSTANTS.VISTA;
+      const taken = photographedVistaIdsRef.current;
+      if (taken.has(vista.id)) return;
+      if (!canTakeVistaPhoto(stormPhaseRef.current)) {
+        sound.playMistake();
+        setNovaBubble({ text: 'Too much dust in the air for a clear shot. Come back when the sky clears.', mood: 'curious' });
+        novaBubbleTimerRef.current = 4.0;
+        generalBubbleCooldownRef.current = 8.0;
+        return;
+      }
+      taken.add(vista.id);
+      lastVistaHudKeyRef.current = '';
+      const nextPoints = researchPointsRef.current + cfg.PHOTO_RP;
+      researchPointsRef.current = nextPoints;
+      setResearchPoints(nextPoints);
+      sound.playCameraShutter();
+      if (!isReduceMotionEnabled()) setPhotoFlashKey((k) => k + 1);
+      const total = vistasRef.current.length;
+      const fact = VISTA_FACTS[vista.factIndex % VISTA_FACTS.length];
+      setNovaBubble({
+        text: `Photo of ${vista.name} saved (${taken.size}/${total}, +${cfg.PHOTO_RP} RP)! ${fact}`,
+        mood: 'happy',
+      });
+      novaBubbleTimerRef.current = 8.0;
+      generalBubbleCooldownRef.current = 12.0;
+      pushNovaEvent({
+        atPlaySeconds: playTimeRef.current,
+        type: 'vista_photographed',
+        detail: `(${vista.name}, ${taken.size} of ${total}, +${cfg.PHOTO_RP} RP)`,
+      });
+      triggerAutoSave(true);
+    },
+    [triggerAutoSave],
+  );
+
+  /** [C] / CAIRN: stack a waypoint cairn where the explorer stands, or knock down the one beside them. */
+  const triggerCairnAction = useCallback(() => {
+    const player = playerRef.current;
+    const ship = shipPosRef.current;
+    const action = resolveCairnAction({
+      playerX: player.x,
+      playerY: player.y,
+      shipX: ship.x,
+      shipY: ship.y,
+      cairns: cairnsRef.current,
+      busy:
+        isLaunching ||
+        showEnding ||
+        droneRef.current.phase === 'flying' ||
+        (roverRef.current.unlocked && roverRef.current.isDriving) ||
+        oxygenRef.current.isRespawning,
+      isTileOk: (tx, ty) => isCairnTileOk(getFieldBuildContext(), tx, ty),
+    });
+    lastCairnHudKeyRef.current = '';
+    if (action.kind === 'refused') {
+      sound.playMistake();
+      setNovaBubble({ text: describeCairnRefusal(action.reason), mood: 'curious' });
+      novaBubbleTimerRef.current = 4.0;
+      generalBubbleCooldownRef.current = 8.0;
+      return;
+    }
+    const max = GAME_CONSTANTS.CAIRN.MAX;
+    if (action.kind === 'build') {
+      cairnsRef.current = [...cairnsRef.current, makeCairn(action.tileX, action.tileY)];
+      sound.playGeologicalHammer();
+      const n = cairnsRef.current.length;
+      setNovaBubble({
+        text:
+          n === 1
+            ? `Cairn 1 of ${max} stacked. It shows on the map as a numbered marker, so we can always find our way back here.`
+            : `Cairn ${n} of ${max} stacked and marked on the map.`,
+        mood: 'happy',
+      });
+      pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'cairn_built', detail: `(${n} of ${max})` });
+    } else {
+      cairnsRef.current = cairnsRef.current.filter((c) => c.id !== action.cairn.id);
+      sound.playClick();
+      setNovaBubble({
+        text: `Cairn knocked down (${cairnsRef.current.length} of ${max} standing). Press [C] somewhere new to build it again.`,
+        mood: 'curious',
+      });
+    }
+    novaBubbleTimerRef.current = 4.0;
+    generalBubbleCooldownRef.current = 8.0;
+    triggerAutoSave(true);
+  }, [triggerAutoSave, isLaunching, showEnding, getFieldBuildContext]);
+  useEffect(() => {
+    triggerCairnActionRef.current = triggerCairnAction;
+  }, [triggerCairnAction]);
+
   // Heads-up from the weather network shortly before a forecast storm (once per clear spell)
   useEffect(() => {
     if (stormForecastS === null) {
@@ -2949,8 +3124,6 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const triggerOutpostAction = useCallback(() => {
     const player = playerRef.current;
     const ship = shipPosRef.current;
-    const shipTileX = Math.floor(ship.x / 16);
-    const shipTileY = Math.floor(ship.y / 16);
     const action = resolveOutpostAction({
       playerX: player.x,
       playerY: player.y,
@@ -2964,10 +3137,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         droneRef.current.phase === 'flying' ||
         (roverRef.current.unlocked && roverRef.current.isDriving) ||
         oxygenRef.current.isRespawning,
-      isTileOk: (tx, ty) =>
-        collisionRef.current.isTileWalkable(tx, ty) &&
-        !worldRef.current.isExcludedForMinorFind(tx, ty) &&
-        Math.hypot(tx - shipTileX, ty - shipTileY) <= PLAY_RADIUS_TILES,
+      isTileOk: (tx, ty) => isOutpostTileOk(getFieldBuildContext(), tx, ty),
     });
     lastOutpostHudKeyRef.current = '';
 
@@ -3035,7 +3205,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     novaBubbleTimerRef.current = 4.0;
     generalBubbleCooldownRef.current = 10.0;
     triggerAutoSave(true);
-  }, [triggerAutoSave, isLaunching, showEnding]);
+  }, [triggerAutoSave, isLaunching, showEnding, getFieldBuildContext]);
   useEffect(() => {
     triggerOutpostActionRef.current = triggerOutpostAction;
   }, [triggerOutpostAction]);
@@ -3602,6 +3772,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     triggerSonarScan,
     triggerDroneToggle,
     triggerOutpostAction,
+    triggerCairnAction,
     triggerRoverToggle,
   });
   // Launch interaction sequence with equipment
@@ -4170,6 +4341,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         outpostConfirmRef,
         lastOutpostHudKeyRef,
         setOutpostHud,
+        cairnsRef,
+        lastCairnHudKeyRef,
+        setCairnHud,
+        vistasRef,
+        vistasKeyRef,
+        photographedVistaIdsRef,
+        lastVistaHudKeyRef,
+        setVistaHud,
+        onVistaPhoto: handleVistaPhoto,
         worldSeed: config.seed,
         meteorRef,
         triggerStorySpotDiscover,
@@ -4205,6 +4385,9 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         weatherStationsRef,
         repairedWeatherStationIdsRef,
         weatherRepairRef,
+        cairnsRef,
+        vistasRef,
+        photographedVistaIdsRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -4251,7 +4434,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
 
   const handleTouchInteract = useCallback(() => {
     // Weather repair runs inside the world loop (start and needle locks), so hand the tap over
-    if (weatherRepairRef.current || (weatherHud.station && !nearbyEquipment && !isNearShip && !isNearSupplyDrop && !isNearMysterySite && !nearbySample && !canProbeCanyon && !nearbyMinorFind && !nearbyO2Cache)) {
+    if (weatherRepairRef.current || ((weatherHud.station || vistaHud.vista) && !nearbyEquipment && !isNearShip && !isNearSupplyDrop && !isNearMysterySite && !nearbySample && !canProbeCanyon && !nearbyMinorFind && !nearbyO2Cache)) {
       const touch = touchStateRef.current;
       touch.interact = true;
       return;
@@ -4273,7 +4456,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     } else if (nearbyO2Cache) {
       triggerO2CacheOpen(nearbyO2Cache);
     }
-  }, [weatherHud.station, touchStateRef, nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
+  }, [weatherHud.station, vistaHud.vista, touchStateRef, nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
 
   return (
     <div data-testid="world-scene" className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
@@ -4352,6 +4535,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         nearbyMinorFind={nearbyMinorFind}
         nearbyO2Cache={nearbyO2Cache}
         outpostHud={outpostHud}
+        cairnHud={cairnHud}
+        vistaHud={vistaHud}
+        photoFlashKey={photoFlashKey}
+        onTriggerCairnAction={triggerCairnAction}
         weatherHud={weatherHud}
         stormForecastS={stormForecastS}
         onTriggerOutpostAction={triggerOutpostAction}

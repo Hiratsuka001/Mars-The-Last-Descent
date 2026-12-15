@@ -98,6 +98,12 @@ declare global {
     __setStormTimer?: (seconds: number) => void;
     __getOutposts?: () => Array<{ id: string; tileX: number; tileY: number; worldX: number; worldY: number }>;
     __triggerOutpostAction?: () => void;
+    __getLandmarks?: () => {
+      cairns: Array<{ id: string; tileX: number; tileY: number; worldX: number; worldY: number }>;
+      vistas: Array<{ id: string; tileX: number; tileY: number; worldX: number; worldY: number; name: string; factIndex: number; photographed: boolean }>;
+    };
+    __triggerCairnAction?: () => void;
+    __teleportToVista?: (index?: number) => { success: boolean; id?: string };
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];
     __getRecoveredLogs?: () => string[];

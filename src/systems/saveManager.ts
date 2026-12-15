@@ -13,6 +13,7 @@ import {
 } from '../data/rockAnalysis';
 import { normalizePlayerUpgrades, type PlayerUpgradesState } from '../data/upgrades';
 import { sanitizeOutpostTiles } from '../components/world/outposts';
+import { sanitizeCairnTiles } from '../components/world/landmarks';
 
 export type PlayerUpgrades = PlayerUpgradesState;
 
@@ -56,6 +57,10 @@ export interface WorldSaveData {
   outposts?: { tileX: number; tileY: number }[];
   /** Weather stations repaired (positions are derived from the seed). */
   repairedWeatherStationIds?: string[];
+  /** Waypoint cairns the explorer stacked (tile positions). */
+  cairns?: { tileX: number; tileY: number }[];
+  /** Vistas photographed (positions are derived from the seed). */
+  photographedVistaIds?: string[];
   collectedMinorFindCategories?: string[];
   minorFindProgress?: number;
   analysedSampleIds?: string[];
@@ -293,6 +298,8 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     scannedSurveySiteIds: toPrefixedIds(raw.scannedSurveySiteIds, 'svy_'),
     outposts: sanitizeOutpostTiles(raw.outposts),
     repairedWeatherStationIds: toPrefixedIds(raw.repairedWeatherStationIds, 'wx_', 64),
+    cairns: sanitizeCairnTiles(raw.cairns),
+    photographedVistaIds: toPrefixedIds(raw.photographedVistaIds, 'vista_', 64),
     collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),
     analysedSampleIds: toKnownUniqueIds(raw.analysedSampleIds, VALID_SAMPLE_IDS),

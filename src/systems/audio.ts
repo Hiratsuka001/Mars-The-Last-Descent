@@ -1054,6 +1054,29 @@ class SoundSystem {
     } catch {}
   }
 
+  /** Camera shutter for vista photos: a quick two-step click-clack. */
+  public playCameraShutter() {
+    if (this.isMuted || this.sfxVolume <= 0) return;
+    try {
+      this.initCtx();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      [0, 0.09].forEach((delay, i) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(i === 0 ? 2200 : 1500, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(400, now + delay + 0.025);
+        gain.gain.setValueAtTime(0.07 * this.sfxVolume, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.03);
+        osc.connect(gain);
+        gain.connect(this.ctx!.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + 0.035);
+      });
+    } catch {}
+  }
+
   public playCountdownBeep(high = false) {
     if (this.isMuted || this.sfxVolume <= 0) return;
     try {

@@ -63,7 +63,7 @@ export function placeWeatherStations(p: {
 }
 
 /** Nearest accepted tile to (cx, cy), searched ring by ring. */
-function findNearbyTile(
+export function findNearbyTile(
   cx: number,
   cy: number,
   maxR: number,

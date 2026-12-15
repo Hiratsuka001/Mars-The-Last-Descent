@@ -111,6 +111,14 @@ export const MinimapHUD: React.FC<MinimapHUDProps> = ({
                   <span className="text-slate-300">Salvaged</span>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 bg-stone-300 rotate-45 inline-block" />
+                  <span className="text-slate-300">Cairn</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full border-2 border-pink-300 inline-block" />
+                  <span className="text-slate-300">Vista</span>
+                </div>
+                <div className="flex items-center gap-1.5">
                   <Radio className="w-3 h-3 text-orange-400 animate-pulse" />
                   <span className="text-orange-400">Signal Blip</span>
                 </div>

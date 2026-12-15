@@ -21,6 +21,7 @@ import type { FieldSitesRuntime } from './fieldSites';
 import type { MeteorShowerState } from './meteorShower';
 import type { Outpost } from './outposts';
 import type { WeatherRepairState, WeatherStation } from './weatherStations';
+import type { Cairn, Vista } from './landmarks';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import {
@@ -73,6 +74,9 @@ export interface WorldRenderParams {
   weatherStationsRef: React.MutableRefObject<WeatherStation[]>;
   repairedWeatherStationIdsRef: React.MutableRefObject<Set<string>>;
   weatherRepairRef: React.MutableRefObject<WeatherRepairState | null>;
+  cairnsRef: React.MutableRefObject<Cairn[]>;
+  vistasRef: React.MutableRefObject<Vista[]>;
+  photographedVistaIdsRef: React.MutableRefObject<Set<string>>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -141,6 +145,9 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     weatherStationsRef,
     repairedWeatherStationIdsRef,
     weatherRepairRef,
+    cairnsRef,
+    vistasRef,
+    photographedVistaIdsRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -495,6 +502,85 @@ export function renderWorldFrame(params: WorldRenderParams): void {
             c.fillRect(x + 7, y, 2, 2);
             c.fillRect(x + 9, y - 2, 1, 1);
           }
+        }
+      },
+    });
+  }
+
+  // Waypoint cairns: a small stack of stones with a numbered tag on the big map
+  const cairns = cairnsRef.current;
+  for (let i = 0; i < cairns.length; i++) {
+    const cn = cairns[i];
+    if (cn.worldX < minWorldX - 16 || cn.worldX > maxWorldX + 16 || cn.worldY < minWorldY - 16 || cn.worldY > maxWorldY + 24) continue;
+    renderList.push({
+      type: 'fieldSite',
+      sortY: cn.worldY,
+      render: (c) => {
+        const x = Math.round(cn.worldX);
+        const y = Math.round(cn.worldY);
+        c.fillStyle = 'rgba(20, 8, 4, 0.4)';
+        c.beginPath();
+        c.ellipse(x, y, 7, 2.5, 0, 0, Math.PI * 2);
+        c.fill();
+        // Stones, largest at the bottom
+        c.fillStyle = '#78716c';
+        c.fillRect(x - 6, y - 4, 12, 4);
+        c.fillStyle = '#a8a29e';
+        c.fillRect(x - 5, y - 4, 10, 1);
+        c.fillStyle = '#8b5e3c';
+        c.fillRect(x - 4, y - 8, 8, 4);
+        c.fillStyle = '#b07a52';
+        c.fillRect(x - 3, y - 8, 6, 1);
+        c.fillStyle = '#78716c';
+        c.fillRect(x - 3, y - 11, 6, 3);
+        c.fillStyle = '#d6d3d1';
+        c.fillRect(x - 1, y - 13, 3, 2);
+      },
+    });
+  }
+
+  // Vistas: a survey tripod with a camera, until the photo is taken (then a small marker flag)
+  const vistas = vistasRef.current;
+  const photographedVistas = photographedVistaIdsRef.current;
+  for (let i = 0; i < vistas.length; i++) {
+    const v = vistas[i];
+    if (v.worldX < minWorldX - 16 || v.worldX > maxWorldX + 16 || v.worldY < minWorldY - 16 || v.worldY > maxWorldY + 32) continue;
+    const done = photographedVistas.has(v.id);
+    renderList.push({
+      type: 'fieldSite',
+      sortY: v.worldY,
+      render: (c) => {
+        const x = Math.round(v.worldX);
+        const y = Math.round(v.worldY);
+        c.fillStyle = 'rgba(20, 8, 4, 0.35)';
+        c.beginPath();
+        c.ellipse(x, y, 6, 2, 0, 0, Math.PI * 2);
+        c.fill();
+        // Tripod legs
+        c.strokeStyle = '#cbd5e1';
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(x, y - 9);
+        c.lineTo(x - 5, y);
+        c.moveTo(x, y - 9);
+        c.lineTo(x + 5, y);
+        c.moveTo(x, y - 9);
+        c.lineTo(x, y);
+        c.stroke();
+        if (done) {
+          // Small cyan pennant: "photographed"
+          c.fillStyle = '#67e8f9';
+          c.fillRect(x, y - 15, 1, 6);
+          c.fillRect(x + 1, y - 15, 4, 2);
+        } else {
+          // Camera body with a glinting lens
+          c.fillStyle = '#1e293b';
+          c.fillRect(x - 4, y - 14, 8, 5);
+          c.fillStyle = '#334155';
+          c.fillRect(x - 3, y - 15, 3, 1);
+          const glint = Math.floor(time / 500 + i) % 4 === 0;
+          c.fillStyle = glint ? '#e0f2fe' : '#38bdf8';
+          c.fillRect(x + 1, y - 13, 2, 2);
         }
       },
     });
@@ -1458,6 +1544,30 @@ export function renderWorldFrame(params: WorldRenderParams): void {
       ctx.fill();
     }
   }
+  // PASS 3a6: vista camera lenses and cairn reflectors glint at night so they can be found
+  if (isNightRender) {
+    for (let i = 0; i < vistas.length; i++) {
+      const v = vistas[i];
+      if (photographedVistas.has(v.id) || Math.floor(time / 500 + i) % 4 !== 0) continue;
+      const lx = viewCenterW + (v.worldX + 2 - camRenderX) * cameraScale;
+      const ly = viewCenterH + (v.worldY - 12 - camRenderY) * cameraScale;
+      if (lx < -40 || ly < -40 || lx > canvas.width + 40 || ly > canvas.height + 40) continue;
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.9)';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 1.5 * (cameraScale / 3) + 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < cairns.length; i++) {
+      const cn = cairns[i];
+      const lx = viewCenterW + (cn.worldX + 0.5 - camRenderX) * cameraScale;
+      const ly = viewCenterH + (cn.worldY - 12 - camRenderY) * cameraScale;
+      if (lx < -40 || ly < -40 || lx > canvas.width + 40 || ly > canvas.height + 40) continue;
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.75)';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 1.2 * (cameraScale / 3) + 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   const wxRepairState = weatherRepairRef.current;
   if (wxRepairState) {
     const gw = Math.min(220, canvas.width * 0.5);
@@ -1880,6 +1990,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         meteor.fragments,
         outposts,
         { stations: wxStations, repairedIds: wxRepaired },
+        { cairns, vistas, photographedIds: photographedVistas },
       );
     }
   }
@@ -1915,6 +2026,7 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         meteor.fragments,
         outposts,
         { stations: wxStations, repairedIds: wxRepaired },
+        { cairns, vistas, photographedIds: photographedVistas },
       );
     }
   }

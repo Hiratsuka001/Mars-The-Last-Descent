@@ -60,6 +60,16 @@ import {
   type WeatherStation,
 } from './weatherStations';
 import { WEATHER_FACTS } from '../../data/weatherFacts';
+import { VISTA_FACTS } from '../../data/vistaFacts';
+import {
+  findVistaNear,
+  isNearCairnTile,
+  isNearVistaTile,
+  placeVistas,
+  resolveCairnAction,
+  type Cairn,
+  type Vista,
+} from './landmarks';
 import {
   findOutpostNear,
   isNearOutpostTile,
@@ -131,6 +141,38 @@ function hasMinorFindNear(world: WorldChunkManager, tx: number, ty: number, radi
   return false;
 }
 
+/** What the player-placed structures (outposts, cairns) need to keep clear of. */
+export interface FieldBuildContext {
+  collision: Pick<CollisionSystem, 'isTileWalkable'>;
+  world: Pick<WorldChunkManager, 'isExcludedForMinorFind'>;
+  shipTileX: number;
+  shipTileY: number;
+  stations: readonly WeatherStation[];
+  vistas: readonly Vista[];
+  outposts: readonly Outpost[];
+  cairns: readonly Cairn[];
+}
+
+function isOpenFieldTile(c: FieldBuildContext, tx: number, ty: number): boolean {
+  return (
+    c.collision.isTileWalkable(tx, ty) &&
+    !c.world.isExcludedForMinorFind(tx, ty) &&
+    Math.hypot(tx - c.shipTileX, ty - c.shipTileY) <= PLAY_RADIUS_TILES &&
+    !isNearStationTile(tx, ty, c.stations, GAME_CONSTANTS.WEATHER_STATION.CLEARANCE_TILES) &&
+    !isNearVistaTile(tx, ty, c.vistas, GAME_CONSTANTS.VISTA.CLEARANCE_TILES)
+  );
+}
+
+/** Ground an outpost may go on (shared by the HUD and the [B] handler so they always agree). */
+export function isOutpostTileOk(c: FieldBuildContext, tx: number, ty: number): boolean {
+  return isOpenFieldTile(c, tx, ty) && !isNearCairnTile(tx, ty, c.cairns, 2);
+}
+
+/** Ground a cairn may go on (shared by the HUD and the [C] handler). */
+export function isCairnTileOk(c: FieldBuildContext, tx: number, ty: number): boolean {
+  return isOpenFieldTile(c, tx, ty) && !isNearOutpostTile(tx, ty, c.outposts, 2);
+}
+
 /** Nearby weather station and repair progress (for the interact prompt). */
 export interface WeatherHudState {
   station: WeatherStation | null;
@@ -141,6 +183,19 @@ export interface WeatherHudState {
 }
 
 export type WeatherRepairEvent = 'start' | 'hit' | 'miss' | 'done' | 'cancel';
+
+/** What the cairn button shows: hidden, build here, or knock down the one beside you. */
+export interface CairnHudState {
+  mode: 'hidden' | 'build' | 'remove';
+  count: number;
+}
+
+/** Nearby unphotographed vista and overall photo progress. */
+export interface VistaHudState {
+  vista: Vista | null;
+  photographedCount: number;
+  total: number;
+}
 
 /** What the outpost button shows: hidden, a deploy offer, or pack-up beside one. */
 export interface OutpostHudState {
@@ -256,6 +311,15 @@ export interface WorldUpdateParams {
   outpostConfirmRef: React.MutableRefObject<OutpostConfirmState | null>;
   lastOutpostHudKeyRef: React.MutableRefObject<string>;
   setOutpostHud: (v: OutpostHudState) => void;
+  cairnsRef: React.MutableRefObject<Cairn[]>;
+  lastCairnHudKeyRef: React.MutableRefObject<string>;
+  setCairnHud: (v: CairnHudState) => void;
+  vistasRef: React.MutableRefObject<Vista[]>;
+  vistasKeyRef: React.MutableRefObject<string>;
+  photographedVistaIdsRef: React.MutableRefObject<Set<string>>;
+  lastVistaHudKeyRef: React.MutableRefObject<string>;
+  setVistaHud: (v: VistaHudState) => void;
+  onVistaPhoto: (vista: Vista) => void;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -423,6 +487,15 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     outpostConfirmRef,
     lastOutpostHudKeyRef,
     setOutpostHud,
+    cairnsRef,
+    lastCairnHudKeyRef,
+    setCairnHud,
+    vistasRef,
+    vistasKeyRef,
+    photographedVistaIdsRef,
+    lastVistaHudKeyRef,
+    setVistaHud,
+    onVistaPhoto,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -601,8 +674,16 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
 
   // Outpost button state ([B] / OUTPOST): only shown when pressing it would do something
-  const outpostShipTileX = Math.floor(ship.x / 16);
-  const outpostShipTileY = Math.floor(ship.y / 16);
+  const buildCtx: FieldBuildContext = {
+    collision,
+    world,
+    shipTileX: Math.floor(ship.x / 16),
+    shipTileY: Math.floor(ship.y / 16),
+    stations: weatherStationsRef.current,
+    vistas: vistasRef.current,
+    outposts,
+    cairns: cairnsRef.current,
+  };
   const outpostAction = resolveOutpostAction({
     playerX: player.x,
     playerY: player.y,
@@ -611,11 +692,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     outposts,
     researchPoints: researchPointsRef.current,
     busy: isPaused || isDroneFlying || isDrivingRover || oxygenRef.current.isRespawning || isLaunching || showEnding,
-    isTileOk: (tx, ty) =>
-      collision.isTileWalkable(tx, ty) &&
-      !world.isExcludedForMinorFind(tx, ty) &&
-      Math.hypot(tx - outpostShipTileX, ty - outpostShipTileY) <= PLAY_RADIUS_TILES &&
-      !isNearStationTile(tx, ty, weatherStationsRef.current, GAME_CONSTANTS.WEATHER_STATION.CLEARANCE_TILES),
+    isTileOk: (tx, ty) => isOutpostTileOk(buildCtx, tx, ty),
   });
   const outpostPending = outpostConfirmRef.current;
   // Armed only while the pending confirm is for this exact action (stepping away re-arms on the next press)
@@ -634,6 +711,27 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   if (outpostHudKey !== lastOutpostHudKeyRef.current) {
     lastOutpostHudKeyRef.current = outpostHudKey;
     setOutpostHud(outpostHud);
+  }
+
+  // Cairn button state ([C] / CAIRN): only shown when pressing it would do something
+  const cairns = cairnsRef.current;
+  const cairnAction = resolveCairnAction({
+    playerX: player.x,
+    playerY: player.y,
+    shipX: ship.x,
+    shipY: ship.y,
+    cairns,
+    busy: isPaused || isDroneFlying || isDrivingRover || oxygenRef.current.isRespawning || isLaunching || showEnding,
+    isTileOk: (tx, ty) => isCairnTileOk(buildCtx, tx, ty),
+  });
+  const cairnHud: CairnHudState = {
+    mode: cairnAction.kind === 'build' ? 'build' : cairnAction.kind === 'remove' ? 'remove' : 'hidden',
+    count: cairns.length,
+  };
+  const cairnHudKey = `${cairnHud.mode}|${cairnHud.count}`;
+  if (cairnHudKey !== lastCairnHudKeyRef.current) {
+    lastCairnHudKeyRef.current = cairnHudKey;
+    setCairnHud(cairnHud);
   }
 
   if (!isPaused && !isLaunching && !showEnding) {
@@ -1561,6 +1659,36 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   }
   const wxStations = weatherStationsRef.current;
   const wxRepaired = repairedWeatherStationIdsRef.current;
+
+  // Vistas (photo spots): placed once per world/ship position, after the stations so they keep clear of them
+  const vistaCfg = GAME_CONSTANTS.VISTA;
+  if (vistasKeyRef.current !== wxKey && (ship.x !== 0 || ship.y !== 0)) {
+    vistasKeyRef.current = wxKey;
+    vistasRef.current = placeVistas({
+      seed: String(worldSeed),
+      shipTileX: wxShipTileX,
+      shipTileY: wxShipTileY,
+      factCount: VISTA_FACTS.length,
+      isTileOk: (tx, ty) =>
+        collision.isTileWalkable(tx, ty) &&
+        !world.isExcludedForMinorFind(tx, ty) &&
+        Math.hypot(tx - wxShipTileX, ty - wxShipTileY) <= PLAY_RADIUS_TILES &&
+        !hasMinorFindNear(world, tx, ty, vistaCfg.CLEARANCE_TILES) &&
+        !isNearStationTile(tx, ty, wxStations, wxCfg.MIN_SPACING_TILES / 2) &&
+        !samplesList.some((s) => Math.hypot(s.worldX / 16 - (tx + 0.5), s.worldY / 16 - (ty + 0.5)) < vistaCfg.CLEARANCE_TILES + 1),
+    });
+  }
+  const vistas = vistasRef.current;
+  const photographedVistas = photographedVistaIdsRef.current;
+  const nearestVista =
+    isDroneFlying || isDrivingRover
+      ? null
+      : findVistaNear(player.x, player.y, vistas, vistaCfg.INTERACT_RADIUS_PX, photographedVistas);
+  const vistaHudKey = `${nearestVista?.id ?? ''}|${photographedVistas.size}|${vistas.length}`;
+  if (vistaHudKey !== lastVistaHudKeyRef.current) {
+    lastVistaHudKeyRef.current = vistaHudKey;
+    setVistaHud({ vista: nearestVista, photographedCount: photographedVistas.size, total: vistas.length });
+  }
   const wxRepair = weatherRepairRef.current;
   let wxRepairStation: WeatherStation | null = null;
   if (wxRepair) {
@@ -1650,7 +1778,9 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
           !collectedSamplesRef.current.includes(s.id) &&
           Math.hypot(s.worldX / 16 - (tx + 0.5), s.worldY / 16 - (ty + 0.5)) < METEOR_FIND_CLEARANCE_TILES,
       ) &&
-      !isNearOutpostTile(tx, ty, outpostsRef.current, METEOR_FIND_CLEARANCE_TILES),
+      !isNearOutpostTile(tx, ty, outpostsRef.current, METEOR_FIND_CLEARANCE_TILES) &&
+      !isNearVistaTile(tx, ty, vistas, METEOR_FIND_CLEARANCE_TILES) &&
+      !isNearCairnTile(tx, ty, cairnsRef.current, 2),
     visualRandom: Math.random,
     reduceMotion: isReduceMotionEnabled(),
   });
@@ -1864,6 +1994,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerMinorFindCollect(nearestMinorFind);
       } else if (nearestCache) {
         triggerO2CacheOpen(nearestCache);
+      } else if (nearestVista) {
+        onVistaPhoto(nearestVista);
       } else if (nearestStation) {
         weatherRepairRef.current = createWeatherRepair(nearestStation.id, Math.random);
         onWeatherRepairEvent('start', nearestStation);
@@ -1893,6 +2025,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
         triggerMinorFindCollect(nearestMinorFind);
       } else if (nearestCache) {
         triggerO2CacheOpen(nearestCache);
+      } else if (nearestVista) {
+        onVistaPhoto(nearestVista);
       } else if (nearestStation) {
         weatherRepairRef.current = createWeatherRepair(nearestStation.id, Math.random);
         onWeatherRepairEvent('start', nearestStation);

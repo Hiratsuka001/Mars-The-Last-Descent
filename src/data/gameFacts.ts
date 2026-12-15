@@ -97,6 +97,26 @@ export const GAME_CONSTANTS = {
     /** Seconds the explorer has to press [B] again to confirm. */
     CONFIRM_WINDOW_S: 4,
   },
+  CAIRN: {
+    /** Stone waypoint markers the explorer stacks with [C]; free, but only this many at once. */
+    MAX: 8,
+    /** No two cairns closer than this (tiles). */
+    MIN_SPACING_TILES: 6,
+    /** The ship is already a landmark: no cairns right beside it (tiles). */
+    MIN_SHIP_DIST_TILES: 6,
+    /** [C] within this distance knocks your cairn down instead. */
+    REMOVE_RADIUS_PX: 24,
+  },
+  VISTA: {
+    /** Scenic photo spots, one per entry at roughly this distance from the ship (tiles). */
+    DISTANCES_TILES: [28, 42, 58, 74, 90] as const,
+    SEARCH_RADIUS_TILES: 8,
+    MIN_SPACING_TILES: 16,
+    INTERACT_RADIUS_PX: 28,
+    PHOTO_RP: 1,
+    /** Keep finds, fragments, outposts and cairns this far from vistas (tiles). */
+    CLEARANCE_TILES: 3,
+  },
   METEOR_SHOWER: {
     /** Seconds of unblocked play before the first shower may start (then it waits for night). */
     FIRST_DELAY_S: 300,

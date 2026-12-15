@@ -32,6 +32,13 @@ export interface WeatherStationsMinimapContext {
   repairedIds: ReadonlySet<string>;
 }
 
+/** Player-built cairns (numbered, pinned to the map edge) and vistas (explored or photographed). */
+export interface WaypointsMinimapContext {
+  cairns: readonly { tileX: number; tileY: number }[];
+  vistas: readonly { id: string; tileX: number; tileY: number }[];
+  photographedIds: ReadonlySet<string>;
+}
+
 /** A fresh meteorite fragment on the ground (map pip). */
 export interface MeteorFragmentMarker {
   item: { tileX: number; tileY: number };
@@ -331,7 +338,8 @@ export class MinimapRenderer {
     fieldSites?: FieldSitesMinimapContext | null,
     meteorFragments?: readonly MeteorFragmentMarker[] | null,
     outposts?: readonly { tileX: number; tileY: number }[] | null,
-    weatherStations?: WeatherStationsMinimapContext | null
+    weatherStations?: WeatherStationsMinimapContext | null,
+    waypoints?: WaypointsMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -657,6 +665,9 @@ export class MinimapRenderer {
     if (weatherStations && weatherStations.stations.length > 0) {
       this.renderWeatherStationMarkers(targetCtx, fog, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, weatherStations, false);
     }
+    if (waypoints) {
+      this.renderWaypointMarkers(targetCtx, fog, playerTileX, playerTileY, center, scale, MINIMAP_VIEW_RADIUS, waypoints, false);
+    }
 
     // 4a-rover. Unlocked Mars LRV Rover Marker & Battery Status
     if (rover?.unlocked) {
@@ -812,7 +823,8 @@ export class MinimapRenderer {
     fieldSites?: FieldSitesMinimapContext | null,
     meteorFragments?: readonly MeteorFragmentMarker[] | null,
     outposts?: readonly { tileX: number; tileY: number }[] | null,
-    weatherStations?: WeatherStationsMinimapContext | null
+    weatherStations?: WeatherStationsMinimapContext | null,
+    waypoints?: WaypointsMinimapContext | null
   ): void {
     const playerTileX = Math.floor(playerX / TILE_SIZE);
     const playerTileY = Math.floor(playerY / TILE_SIZE);
@@ -1081,6 +1093,9 @@ export class MinimapRenderer {
     if (weatherStations && weatherStations.stations.length > 0) {
       this.renderWeatherStationMarkers(targetCtx, fog, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, weatherStations, true);
     }
+    if (waypoints) {
+      this.renderWaypointMarkers(targetCtx, fog, playerTileX, playerTileY, center, scale, OVERLAY_VIEW_RADIUS, waypoints, true);
+    }
 
     if (rover?.unlocked) {
       this.renderRoverMarker(targetCtx, playerTileX, playerTileY, center, radius, scale, rover, true);
@@ -1288,6 +1303,70 @@ export class MinimapRenderer {
       targetCtx.lineTo(mx - s, my + s);
       targetCtx.closePath();
       targetCtx.fill();
+    }
+    targetCtx.restore();
+  }
+
+  private renderWaypointMarkers(
+    targetCtx: CanvasRenderingContext2D,
+    fog: FogOfWarSystem,
+    playerTileX: number,
+    playerTileY: number,
+    center: number,
+    scale: number,
+    viewRadius: number,
+    lm: WaypointsMinimapContext,
+    isOverlay: boolean,
+  ): void {
+    targetCtx.save();
+    // Vistas: hollow pink ring once explored, filled once photographed (cyan is the player)
+    const r = isOverlay ? 3.5 : 2.5;
+    for (const v of lm.vistas) {
+      const done = lm.photographedIds.has(v.id);
+      if (!done && !fog.isExplored(v.tileX, v.tileY)) continue;
+      const dx = v.tileX - playerTileX;
+      const dy = v.tileY - playerTileY;
+      if (Math.abs(dx) > viewRadius || Math.abs(dy) > viewRadius) continue;
+      const mx = center + dx * scale;
+      const my = center + dy * scale;
+      targetCtx.beginPath();
+      targetCtx.arc(mx, my, r, 0, Math.PI * 2);
+      if (done) {
+        targetCtx.fillStyle = '#f9a8d4';
+        targetCtx.fill();
+      } else {
+        targetCtx.strokeStyle = '#f9a8d4';
+        targetCtx.lineWidth = isOverlay ? 1.5 : 1;
+        targetCtx.stroke();
+      }
+    }
+    // Cairns: stone diamonds, numbered on the big map, pinned to the edge like outposts
+    const s = isOverlay ? 5 : 3.5;
+    for (let i = 0; i < lm.cairns.length; i++) {
+      const c = lm.cairns[i];
+      const dx = c.tileX - playerTileX;
+      const dy = c.tileY - playerTileY;
+      const dist = Math.hypot(dx, dy);
+      const k = dist > viewRadius - 3 ? (viewRadius - 3) / dist : 1;
+      const mx = center + dx * k * scale;
+      const my = center + dy * k * scale;
+      targetCtx.fillStyle = '#d6d3d1';
+      targetCtx.beginPath();
+      targetCtx.moveTo(mx, my - s);
+      targetCtx.lineTo(mx + s, my);
+      targetCtx.lineTo(mx, my + s);
+      targetCtx.lineTo(mx - s, my);
+      targetCtx.closePath();
+      targetCtx.fill();
+      targetCtx.strokeStyle = '#44403c';
+      targetCtx.lineWidth = 1;
+      targetCtx.stroke();
+      if (isOverlay) {
+        targetCtx.fillStyle = '#f5f5f4';
+        targetCtx.font = 'bold 9px monospace';
+        targetCtx.textAlign = 'center';
+        targetCtx.fillText(String(i + 1), mx, my - s - 3);
+      }
     }
     targetCtx.restore();
   }
