@@ -3331,6 +3331,21 @@ async function runMoonChapterQA(browser) {
   }
   console.log(`  [PASS] Pit landing safely returned player to tile: ${tile}`);
 
+  // Luna 9 timings use the game's own descent clock (elapsedMs only runs while falling, with capped frame
+  // steps), so a slow headless browser can't push a run past its limit. It must be read at touchdown: the
+  // game (and its debug hook) unmounts when the win screen opens. Wall-clock time is logged alongside.
+  const lunaLandedGameSeconds = async () => {
+    const deadline = performance.now() + 90000;
+    while (performance.now() < deadline) {
+      const st = await page.evaluate(() => window.__lunaGame?.getState?.() ?? null);
+      if (!st) throw new Error('Luna 9 debug hook missing before touchdown');
+      if (st.phase !== 'falling') return st.elapsedMs / 1000;
+      await page.waitForTimeout(40);
+    }
+    throw new Error('Luna 9 run did not touch down within 90 s');
+  };
+  const lunaWallSeconds = (wallStart) => (performance.now() - wallStart) / 1000;
+
   // 3. Moon-2: Luna 9 Soft Landing Game Full Verification & Relics 2/3
   console.log('Moon 3: Luna 9 Soft Landing Game Verification Suite...');
 
@@ -3437,12 +3452,7 @@ async function runMoonChapterQA(browser) {
   // Check 3: No input: ends with 1 star in under 12 s, airbag bounce shown, minigame-retry works
   console.log('  Checking zero input run (<12s, 1 star, airbag bounce)...');
   const noInputStart = performance.now();
-
-  while (true) {
-    const s = await page.evaluate(() => window.__lunaGame.getState());
-    if (s.phase === 'landed') break;
-    await page.waitForTimeout(40);
-  }
+  const noInputGameS = await lunaLandedGameSeconds();
 
   // Lander touched down, airbag bounce is active
   await page.screenshot({ path: path.join(OUTPUT_DIR, 'luna_desktop_03_airbag_bounce.png') });
@@ -3450,8 +3460,8 @@ async function runMoonChapterQA(browser) {
 
   const winScreen = page.locator('[data-testid="minigame-win"]');
   await winScreen.waitFor({ state: 'visible', timeout: 5000 });
-  const noInputDurationSec = (performance.now() - noInputStart) / 1000;
-  console.log(`  Zero input descent duration: ${noInputDurationSec.toFixed(2)}s`);
+  const noInputDurationSec = noInputGameS;
+  console.log(`  Zero input descent duration: ${noInputDurationSec.toFixed(2)}s game (${lunaWallSeconds(noInputStart).toFixed(2)}s wall)`);
   if (noInputDurationSec >= 12.0) {
     throw new Error(`Zero input run took >= 12s: ${noInputDurationSec.toFixed(2)}s`);
   }
@@ -3494,10 +3504,11 @@ async function runMoonChapterQA(browser) {
   console.log('  Checking continuous hold run (<30s)...');
   const holdStart = performance.now();
   await page.evaluate(() => window.__lunaGame.setAutopilot('hold'));
+  const holdGameS = await lunaLandedGameSeconds();
 
-  await winScreen.waitFor({ state: 'visible', timeout: 32000 });
-  const holdDurationSec = (performance.now() - holdStart) / 1000;
-  console.log(`  Continuous hold duration: ${holdDurationSec.toFixed(2)}s`);
+  await winScreen.waitFor({ state: 'visible', timeout: 60000 });
+  const holdDurationSec = holdGameS;
+  console.log(`  Continuous hold duration: ${holdDurationSec.toFixed(2)}s game (${lunaWallSeconds(holdStart).toFixed(2)}s wall)`);
   if (holdDurationSec >= 30.0) {
     throw new Error(`Continuous hold run took >= 30s: ${holdDurationSec.toFixed(2)}s`);
   }
@@ -3511,10 +3522,11 @@ async function runMoonChapterQA(browser) {
   console.log('  Checking autopilot "perfect" run (15-28s, 3 stars, no bonus RP)...');
   const perfectStart = performance.now();
   await page.evaluate(() => window.__lunaGame.setAutopilot('perfect'));
+  const perfectGameS = await lunaLandedGameSeconds();
 
-  await winScreen.waitFor({ state: 'visible', timeout: 30000 });
-  const perfectDurationSec = (performance.now() - perfectStart) / 1000;
-  console.log(`  Autopilot perfect duration: ${perfectDurationSec.toFixed(2)}s`);
+  await winScreen.waitFor({ state: 'visible', timeout: 60000 });
+  const perfectDurationSec = perfectGameS;
+  console.log(`  Autopilot perfect duration: ${perfectDurationSec.toFixed(2)}s game (${lunaWallSeconds(perfectStart).toFixed(2)}s wall)`);
   if (perfectDurationSec < 15.0 || perfectDurationSec > 28.0) {
     throw new Error(`Expected autopilot perfect duration 15-28s, got: ${perfectDurationSec.toFixed(2)}s`);
   }
@@ -3543,10 +3555,15 @@ async function runMoonChapterQA(browser) {
 
   let lowFuelSnapped = false;
   let isMouseDown = false;
+  let realGameS = null;
 
   while (true) {
-    const s = await page.evaluate(() => window.__lunaGame.getState());
-    if (s.phase === 'landed') break;
+    const s = await page.evaluate(() => window.__lunaGame?.getState?.() ?? null);
+    if (!s) throw new Error('Luna 9 debug hook missing before touchdown');
+    if (s.phase !== 'falling') {
+      realGameS = s.elapsedMs / 1000;
+      break;
+    }
 
     if (s.fuel < 25 && !lowFuelSnapped) {
       lowFuelSnapped = true;
@@ -3573,8 +3590,8 @@ async function runMoonChapterQA(browser) {
   console.log('  [OK Captured] luna_desktop_04_3star_touchdown.png');
 
   await winScreen.waitFor({ state: 'visible', timeout: 5000 });
-  const realRunLengthSec = (performance.now() - realInputStart) / 1000;
-  console.log(`  REAL input run length: ${realRunLengthSec.toFixed(2)}s`);
+  const realRunLengthSec = realGameS;
+  console.log(`  REAL input run length: ${realRunLengthSec.toFixed(2)}s game (${lunaWallSeconds(realInputStart).toFixed(2)}s wall)`);
   if (realRunLengthSec < 15.0 || realRunLengthSec > 28.0) {
     throw new Error(`Real input run length outside 15-28s: ${realRunLengthSec.toFixed(2)}s`);
   }
@@ -3808,14 +3825,20 @@ async function runMoonChapterQA(browser) {
     throw new Error(`Second fire disrupted wait phase! Phase: ${stillWaiting}`);
   }
 
-  // Poll until result
+  // Poll until result. The game's own wait timer (fire to echo, in frame time) is checked: wall time adds
+  // the click and polling delay, which pushed slow runs just past the limit. Wall time is logged alongside.
+  let waitGameMs = null;
   while (true) {
     const s = await page.evaluate(() => window.__pingGame.getState());
-    if (s.phase === 'result') break;
+    if (s.phase === 'result') {
+      waitGameMs = s.waitMs;
+      break;
+    }
     await page.waitForTimeout(30);
   }
-  const waitDurationSec = (performance.now() - fireStart) / 1000;
-  console.log(`  Laser wait duration from fire to echo: ${waitDurationSec.toFixed(2)}s (requirement: 2.35 - 2.65s)`);
+  if (typeof waitGameMs !== 'number') throw new Error('Apollo 11 game did not report waitMs');
+  const waitDurationSec = waitGameMs / 1000;
+  console.log(`  Laser wait duration from fire to echo: ${waitDurationSec.toFixed(2)}s game (${((performance.now() - fireStart) / 1000).toFixed(2)}s wall) (requirement: 2.35 - 2.65s)`);
   if (waitDurationSec < 2.35 || waitDurationSec > 2.65) {
     throw new Error(`Wait duration out of bounds [2.35s, 2.65s]: ${waitDurationSec.toFixed(2)}s`);
   }
@@ -5807,13 +5830,18 @@ async function runMoonChapterQA(browser) {
   const rmPingFireStart = performance.now();
   await page.locator('[data-testid="ping-fire-btn"]').click();
 
+  let rmPingWaitMs = null;
   while (true) {
     const s = await page.evaluate(() => window.__pingGame.getState());
-    if (s.phase === 'result') break;
+    if (s.phase === 'result') {
+      rmPingWaitMs = s.waitMs;
+      break;
+    }
     await page.waitForTimeout(40);
   }
-  const rmPingWaitDuration = (performance.now() - rmPingFireStart) / 1000;
-  console.log(`  RM Apollo 11 wait duration: ${rmPingWaitDuration.toFixed(2)}s (requirement: 2.35 - 2.65s)`);
+  if (typeof rmPingWaitMs !== 'number') throw new Error('RM Apollo 11 game did not report waitMs');
+  const rmPingWaitDuration = rmPingWaitMs / 1000;
+  console.log(`  RM Apollo 11 wait duration: ${rmPingWaitDuration.toFixed(2)}s game (${((performance.now() - rmPingFireStart) / 1000).toFixed(2)}s wall) (requirement: 2.35 - 2.65s)`);
   if (rmPingWaitDuration < 2.35 || rmPingWaitDuration > 2.65) {
     throw new Error(`RM Apollo 11 wait duration out of bounds [2.35s, 2.65s]: ${rmPingWaitDuration.toFixed(2)}s`);
   }

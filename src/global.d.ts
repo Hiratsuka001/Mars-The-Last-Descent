@@ -117,6 +117,16 @@ declare global {
     };
     __teleportToLavaTube?: (index?: number) => { success: boolean; id?: string };
     __tubeReach?: (kind: 'ice' | 'rare' | 'exit', index?: number) => boolean;
+    __getSky?: () => {
+      plan: { sol: number; twist: 'normal' | 'calm' | 'bright' | 'clear'; transitAt: number | null };
+      solTime: number;
+      phobosPhotoSols: number[];
+      devils: Array<{ id: number; x: number; y: number; spent: boolean }>;
+      roverBattery: number;
+    };
+    __setSkyPlan?: (patch: { twist?: 'normal' | 'calm' | 'bright' | 'clear'; transitAt?: number | null }) => void;
+    __spawnDustDevil?: (dx: number, dy: number) => number;
+    __setRoverBattery?: (pct: number) => void;
     __getBounties?: () => { active: Array<{ id: string; progress: number }>; boardSol: number; taken: string[]; completedCount: number };
     __teleportToNearestMinorFind?: () => { success: boolean; id?: string; category?: string };
     __getDiscoveredLandmarks?: () => string[];

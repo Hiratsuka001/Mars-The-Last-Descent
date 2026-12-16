@@ -59,6 +59,9 @@ import {
 } from './world/lavaTubes';
 import { updateTubeFrame } from './world/lavaTubeUpdate';
 import { renderTubeFrame } from './world/lavaTubeRenderer';
+import { getVistaPhotoBonus, INITIAL_SKY_HUD, SOL_TWIST_INFO, type SkyHudState, type SolPlan } from './world/skyEvents';
+import { createDustDevilState, type DustDevilState } from './world/dustDevils';
+import { BLUE_SUNSET_FACT, DUST_DEVIL_FACTS, PHOBOS_TRANSIT_FACT } from '../data/skyFacts';
 import { LAVA_TUBE_FACTS, LAVA_TUBE_RARE_FINDS } from '../data/lavaTubeFacts';
 import {
   createTrialRuntime,
@@ -324,6 +327,13 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
   const insideTubeRef = useRef<boolean>(false);
   const tubeFactIndexRef = useRef<number>(0);
   const [tubeHud, setTubeHud] = useState<TubeHudState>(HIDDEN_TUBE_HUD);
+  /** Today's sky (sol 0 = not rolled yet, so the first roll after a load is not announced). */
+  const solPlanRef = useRef<SolPlan>({ sol: 0, twist: 'normal', transitAt: null });
+  const phobosPhotoSolsRef = useRef<Set<number>>(new Set());
+  const lastSkyHudKeyRef = useRef<string>('');
+  const [skyHud, setSkyHud] = useState<SkyHudState>(INITIAL_SKY_HUD);
+  const dustDevilsRef = useRef<DustDevilState>(createDustDevilState());
+  const dustDevilFactIndexRef = useRef<number>(0);
   const bountyRef = useRef<BountyState>(createBountyState());
   const bountyViewDirtyRef = useRef<boolean>(true);
   const bountyEventRef = useRef<(kind: BountyKind) => void>(() => {});
@@ -778,6 +788,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       photographedVistaIdsRef.current = new Set(worldSave.photographedVistaIds ?? []);
       trialBestTimesRef.current = { ...(worldSave.trialBestTimes ?? {}) };
       tubeLootedIdsRef.current = new Set(worldSave.lavaTubeLoot ?? []);
+      phobosPhotoSolsRef.current = new Set(worldSave.phobosPhotoSols ?? []);
+      solPlanRef.current = { sol: 0, twist: 'normal', transitAt: null };
+      dustDevilsRef.current = createDustDevilState();
+      lastSkyHudKeyRef.current = '';
       tubeRuntimeRef.current = null;
       insideTubeRef.current = false;
       lavaTubesKeyRef.current = '';
@@ -961,6 +975,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       photographedVistaIdsRef.current = new Set();
       trialBestTimesRef.current = {};
       tubeLootedIdsRef.current = new Set();
+      phobosPhotoSolsRef.current = new Set();
+      solPlanRef.current = { sol: 0, twist: 'normal', transitAt: null };
+      dustDevilsRef.current = createDustDevilState();
+      lastSkyHudKeyRef.current = '';
       tubeRuntimeRef.current = null;
       insideTubeRef.current = false;
       lavaTubesKeyRef.current = '';
@@ -1367,6 +1385,28 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       if (!st) return { success: false };
       placePlayerAt(st.worldX, st.worldY);
       return { success: true, id: st.id };
+    };
+    window.__getSky = () => ({
+      plan: { ...solPlanRef.current },
+      solTime: solTimeRef.current,
+      phobosPhotoSols: [...phobosPhotoSolsRef.current],
+      devils: dustDevilsRef.current.devils.map((d) => ({ id: d.id, x: d.x, y: d.y, spent: d.spent })),
+      roverBattery: roverRef.current.battery,
+    });
+    /** Force today's sky (QA): the next sol re-rolls from the seed as usual. */
+    window.__setSkyPlan = (patch) => {
+      solPlanRef.current = { ...solPlanRef.current, ...patch };
+    };
+    window.__setRoverBattery = (pct: number) => {
+      roverRef.current.battery = Math.max(0, Math.min(100, pct));
+    };
+    /** A still dust devil at an offset from the player (QA). */
+    window.__spawnDustDevil = (dx: number, dy: number) => {
+      const st = dustDevilsRef.current;
+      const p = playerRef.current;
+      const id = st.nextId++;
+      st.devils.push({ id, x: p.x + dx, y: p.y + dy, vx: 0, vy: 0, ageS: 5, lifeS: 120, spent: false });
+      return id;
     };
     window.__setStormTimer = (seconds: number) => {
       stormTimerRef.current = Math.max(0, seconds);
@@ -2035,6 +2075,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       delete window.__getLavaTubes;
       delete window.__teleportToLavaTube;
       delete window.__tubeReach;
+      delete window.__getSky;
+      delete window.__setSkyPlan;
+      delete window.__spawnDustDevil;
+      delete window.__setRoverBattery;
       delete window.__triggerOutpostAction;
       delete window.__getMeteorState;
       delete window.__teleportToMeteorFragment;
@@ -2140,6 +2184,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         photographedVistaIds: [...photographedVistaIdsRef.current],
         trialBestTimes: { ...trialBestTimesRef.current },
         lavaTubeLoot: [...tubeLootedIdsRef.current],
+        phobosPhotoSols: [...phobosPhotoSolsRef.current],
         bounties: {
           active: bountyRef.current.active.map((a) => ({ ...a })),
           boardSol: bountyRef.current.boardSol,
@@ -2250,6 +2295,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       photographedVistaIdsRef.current = new Set(saved.photographedVistaIds ?? []);
       trialBestTimesRef.current = { ...(saved.trialBestTimes ?? {}) };
       tubeLootedIdsRef.current = new Set(saved.lavaTubeLoot ?? []);
+      phobosPhotoSolsRef.current = new Set(saved.phobosPhotoSols ?? []);
+      solPlanRef.current = { sol: 0, twist: 'normal', transitAt: null };
+      dustDevilsRef.current = createDustDevilState();
+      lastSkyHudKeyRef.current = '';
       tubeRuntimeRef.current = null;
       insideTubeRef.current = false;
       lavaTubesKeyRef.current = '';
@@ -2382,6 +2431,10 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     photographedVistaIdsRef.current = new Set();
     trialBestTimesRef.current = {};
     tubeLootedIdsRef.current = new Set();
+    phobosPhotoSolsRef.current = new Set();
+    solPlanRef.current = { sol: 0, twist: 'normal', transitAt: null };
+    dustDevilsRef.current = createDustDevilState();
+    lastSkyHudKeyRef.current = '';
     tubeRuntimeRef.current = null;
     insideTubeRef.current = false;
     lavaTubesKeyRef.current = '';
@@ -3229,7 +3282,12 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       }
       taken.add(vista.id);
       lastVistaHudKeyRef.current = '';
-      const nextPoints = researchPointsRef.current + cfg.PHOTO_RP;
+      const bonus = getVistaPhotoBonus(solPlanRef.current, solTimeRef.current);
+      const gained = cfg.PHOTO_RP + bonus.rp;
+      const bonusNote = bonus.reasons.length
+        ? `, ${bonus.reasons.map((r) => (r === 'blue_hour' ? 'blue sunset' : 'clear sky')).join(' + ')} bonus`
+        : '';
+      const nextPoints = researchPointsRef.current + gained;
       researchPointsRef.current = nextPoints;
       setResearchPoints(nextPoints);
       sound.playCameraShutter();
@@ -3237,7 +3295,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       const total = vistasRef.current.length;
       const fact = VISTA_FACTS[vista.factIndex % VISTA_FACTS.length];
       setNovaBubble({
-        text: `Photo of ${vista.name} saved (${taken.size}/${total}, +${cfg.PHOTO_RP} RP)! ${fact}`,
+        text: `Photo of ${vista.name} saved (${taken.size}/${total}, +${gained} RP${bonusNote})! ${fact}`,
         mood: 'happy',
       });
       novaBubbleTimerRef.current = 8.0;
@@ -3245,13 +3303,76 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       pushNovaEvent({
         atPlaySeconds: playTimeRef.current,
         type: 'vista_photographed',
-        detail: `(${vista.name}, ${taken.size} of ${total}, +${cfg.PHOTO_RP} RP)`,
+        detail: `(${vista.name}, ${taken.size} of ${total}, +${gained} RP${bonusNote})`,
       });
       bountyEventRef.current('vista_photo');
       triggerAutoSave(true);
     },
     [triggerAutoSave],
   );
+
+  /** A new sol rolled its sky: tell the player about a twist (not on the first roll after a load). */
+  const handleSolPlanChange = useCallback((plan: SolPlan, isNewSol: boolean) => {
+    if (!isNewSol || plan.twist === 'normal') return;
+    setNovaBubble({ text: SOL_TWIST_INFO[plan.twist].announce, mood: 'happy' });
+    novaBubbleTimerRef.current = 7.0;
+    generalBubbleCooldownRef.current = 12.0;
+    pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'sol_twist', detail: `(sol ${plan.sol}: ${plan.twist})` });
+  }, []);
+
+  /** Phobos starts crossing the Sun, or the blue sunset begins. */
+  const handleSkyMoment = useCallback((kind: 'transit_start' | 'blue_hour') => {
+    if (novaDialogueRef.current) return;
+    if (kind === 'transit_start') {
+      sound.playNovaAlertChirp();
+      setNovaBubble({
+        text: `Look up! Phobos is crossing the Sun right now. Snap a photo of the transit (+${GAME_CONSTANTS.SKY.TRANSIT_PHOTO_RP} RP) before it passes!`,
+        mood: 'curious',
+      });
+    } else {
+      setNovaBubble({
+        text: `Blue sunset! ${BLUE_SUNSET_FACT} Vista photos earn +${GAME_CONSTANTS.SKY.BLUE_HOUR_BONUS_RP} RP while it lasts.`,
+        mood: 'happy',
+      });
+    }
+    novaBubbleTimerRef.current = 7.0;
+    generalBubbleCooldownRef.current = 12.0;
+  }, []);
+
+  /** [E] during a Phobos transit: one photo per transit. */
+  const handlePhobosPhoto = useCallback(() => {
+    const sol = solPlanRef.current.sol;
+    if (phobosPhotoSolsRef.current.has(sol)) return;
+    phobosPhotoSolsRef.current = new Set([...phobosPhotoSolsRef.current, sol]);
+    lastSkyHudKeyRef.current = '';
+    const rp = GAME_CONSTANTS.SKY.TRANSIT_PHOTO_RP;
+    const nextPoints = researchPointsRef.current + rp;
+    researchPointsRef.current = nextPoints;
+    setResearchPoints(nextPoints);
+    sound.playCameraShutter();
+    if (!isReduceMotionEnabled()) setPhotoFlashKey((k) => k + 1);
+    setNovaBubble({ text: `Transit photo saved (+${rp} RP)! ${PHOBOS_TRANSIT_FACT}`, mood: 'happy' });
+    novaBubbleTimerRef.current = 8.0;
+    generalBubbleCooldownRef.current = 12.0;
+    pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'phobos_transit_photo', detail: `(sol ${sol}, +${rp} RP)` });
+    triggerAutoSave(true);
+  }, [triggerAutoSave]);
+
+  /** The rover drove through a dust devil, which blew its solar panels clean. */
+  const handleDustDevilSweep = useCallback((charged: number) => {
+    sound.playSuccess();
+    const fact = DUST_DEVIL_FACTS[dustDevilFactIndexRef.current++ % DUST_DEVIL_FACTS.length];
+    setNovaBubble({
+      text:
+        charged > 0
+          ? `Whoosh! That dust devil blew the rover's solar panels clean: +${charged}% battery. ${fact}`
+          : `Whoosh! A dust devil swept the rover's panels (battery already full). ${fact}`,
+      mood: 'happy',
+    });
+    novaBubbleTimerRef.current = 6.0;
+    generalBubbleCooldownRef.current = 10.0;
+    pushNovaEvent({ atPlaySeconds: playTimeRef.current, type: 'dust_devil', detail: `(+${charged}% rover battery)` });
+  }, []);
 
   /** Climb down into a lava tube. The surface player stays parked at the entrance. */
   const handleEnterLavaTube = useCallback(
@@ -4861,6 +4982,15 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         lastTubeHudKeyRef,
         setTubeHud,
         onEnterLavaTube: handleEnterLavaTube,
+        solPlanRef,
+        onSolPlanChange: handleSolPlanChange,
+        phobosPhotoSolsRef,
+        lastSkyHudKeyRef,
+        setSkyHud,
+        onSkyMoment: handleSkyMoment,
+        onPhobosPhoto: handlePhobosPhoto,
+        dustDevilsRef,
+        onDustDevilSweep: handleDustDevilSweep,
         worldSeed: config.seed,
         meteorRef,
         triggerStorySpotDiscover,
@@ -4902,6 +5032,8 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         trialTracksRef,
         trialRuntimeRef,
         lavaTubesRef,
+        solPlanRef,
+        dustDevilsRef,
         landmarksListRef,
         discoveredLandmarksRef,
         storySpotsListRef,
@@ -4944,11 +5076,11 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
       cancelAnimationFrame(animId);
       sound.stopBiomeWind();
     };
-  }, [config.seed, showDebug, isLaunching, showEnding, handleEnterLavaTube, handleTubeInteract, handleOxygenDepleted, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, handleMeteorStep, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
+  }, [config.seed, showDebug, isLaunching, showEnding, handleEnterLavaTube, handleTubeInteract, handleOxygenDepleted, handleSolPlanChange, handleSkyMoment, handlePhobosPhoto, handleDustDevilSweep, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerSpawnSupplyDrop, triggerExpireSupplyDrop, triggerSampleCollect, triggerMinorFindCollect, triggerO2CacheOpen, handleSurveyScanComplete, handleSurveyFootHint, handleMeteorStep, triggerStorySpotDiscover, triggerCanyonProbe, triggerSonarScan, triggerCameraShake, triggerAutoSave, processQuestEvent, handleStartStormWarning, handleStartStormActive, handleClearStorm]);
 
   const handleTouchInteract = useCallback(() => {
     // Weather repair, vistas and lava tubes run inside the world loop, so hand the tap over
-    if (tubeRuntimeRef.current || weatherRepairRef.current || ((weatherHud.station || vistaHud.vista || tubeHud.mode === 'entrance') && !nearbyEquipment && !isNearShip && !isNearSupplyDrop && !isNearMysterySite && !nearbySample && !canProbeCanyon && !nearbyMinorFind && !nearbyO2Cache)) {
+    if (tubeRuntimeRef.current || weatherRepairRef.current || ((weatherHud.station || vistaHud.vista || skyHud.transit === 'available' || tubeHud.mode === 'entrance') && !nearbyEquipment && !isNearShip && !isNearSupplyDrop && !isNearMysterySite && !nearbySample && !canProbeCanyon && !nearbyMinorFind && !nearbyO2Cache)) {
       const touch = touchStateRef.current;
       touch.interact = true;
       return;
@@ -4970,7 +5102,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
     } else if (nearbyO2Cache) {
       triggerO2CacheOpen(nearbyO2Cache);
     }
-  }, [weatherHud.station, vistaHud.vista, tubeHud.mode, touchStateRef, nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
+  }, [weatherHud.station, vistaHud.vista, skyHud.transit, tubeHud.mode, touchStateRef, nearbyEquipment, isNearShip, isNearSupplyDrop, isNearMysterySite, nearbySample, canProbeCanyon, nearbyMinorFind, nearbyO2Cache, triggerEquipmentInteract, triggerShipInteract, triggerSupplyDropCollect, triggerMysterySiteInteract, triggerSampleCollect, triggerCanyonProbe, triggerMinorFindCollect, triggerO2CacheOpen]);
 
   return (
     <div data-testid="world-scene" data-inside-tube={tubeHud.mode === 'inside' ? 'true' : undefined} className="relative w-full h-full select-none overflow-hidden bg-black flex flex-col items-center justify-center font-sans">
@@ -5055,6 +5187,7 @@ export const WorldScene: React.FC<WorldSceneProps> = ({
         trialHud={trialHud}
         activeBounties={bountyBoard.active}
         tubeHud={tubeHud}
+        skyHud={skyHud}
         onTriggerCairnAction={triggerCairnAction}
         weatherHud={weatherHud}
         stormForecastS={stormForecastS}

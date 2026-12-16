@@ -71,6 +71,17 @@ import {
   type TrialTrack,
 } from './timeTrials';
 import {
+  getRoverRechargeMult,
+  getSolPlan,
+  getTransitProgress,
+  isBlueHour,
+  shouldHoldStorm,
+  skyHudKey,
+  type SkyHudState,
+  type SolPlan,
+} from './skyEvents';
+import { findDustDevilHit, stepDustDevils, type DustDevilState } from './dustDevils';
+import {
   buildTubeHud,
   findLavaTubeNear,
   isNearLavaTubeTile,
@@ -367,6 +378,18 @@ export interface WorldUpdateParams {
   lastTubeHudKeyRef: React.MutableRefObject<string>;
   setTubeHud: (v: TubeHudState) => void;
   onEnterLavaTube: (tube: LavaTube) => void;
+  /** Today's sky: twist and Phobos transit (re-rolled from the seed when the sol number changes). */
+  solPlanRef: React.MutableRefObject<SolPlan>;
+  /** isNewSol is false for the first roll after a load (nothing to announce). */
+  onSolPlanChange: (plan: SolPlan, isNewSol: boolean) => void;
+  phobosPhotoSolsRef: React.MutableRefObject<Set<number>>;
+  lastSkyHudKeyRef: React.MutableRefObject<string>;
+  setSkyHud: (v: SkyHudState) => void;
+  onSkyMoment: (kind: 'transit_start' | 'blue_hour') => void;
+  onPhobosPhoto: () => void;
+  dustDevilsRef: React.MutableRefObject<DustDevilState>;
+  /** A dust devil blew the rover's panels clean; charged is the battery % it gave back. */
+  onDustDevilSweep: (charged: number) => void;
   canProbeCanyonRef: React.MutableRefObject<boolean>;
   solTimeRef: React.MutableRefObject<number>;
   sonarCooldownRef: React.MutableRefObject<number>;
@@ -664,6 +687,15 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     lastTubeHudKeyRef,
     setTubeHud,
     onEnterLavaTube,
+    solPlanRef,
+    onSolPlanChange,
+    phobosPhotoSolsRef,
+    lastSkyHudKeyRef,
+    setSkyHud,
+    onSkyMoment,
+    onPhobosPhoto,
+    dustDevilsRef,
+    onDustDevilSweep,
     canProbeCanyonRef,
     solTimeRef,
     sonarCooldownRef,
@@ -903,12 +935,23 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     setCairnHud(cairnHud);
   }
 
+  // Today's sky plan (sol twist, Phobos transit): same seed and sol, same sky
+  const solNumber = 1 + Math.floor(playTimeRef.current / GAME_CONSTANTS.SOL.REAL_SECONDS);
+  if (solPlanRef.current.sol !== solNumber) {
+    const isNewSol = solPlanRef.current.sol > 0;
+    solPlanRef.current = getSolPlan(String(worldSeed), solNumber);
+    onSolPlanChange(solPlanRef.current, isNewSol);
+  }
+  const solPlan = solPlanRef.current;
+
   if (!isPaused && !isLaunching && !showEnding) {
     stormTimerRef.current = Math.max(0, stormTimerRef.current - dt);
     if (stormPhaseRef.current === 'clear') {
       stormIntensityRef.current = Math.max(0, stormIntensityRef.current - dt * 0.6);
       if (stormTimerRef.current <= 0) {
-        onStartStormWarning();
+        // Calm sol: the storm waits (re-checked every few seconds until the sol changes)
+        if (shouldHoldStorm(solPlan)) stormTimerRef.current = GAME_CONSTANTS.SKY.CALM_STORM_DELAY_S;
+        else onStartStormWarning();
       }
     } else if (stormPhaseRef.current === 'warning') {
       stormIntensityRef.current = Math.min(0.22, stormIntensityRef.current + dt * 0.05);
@@ -973,6 +1016,7 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       showEnding,
       isNight: isNightNowForSprint,
       stormSlowMult,
+      rechargeMult: getRoverRechargeMult(solPlan),
       inputX: isDroneFlying ? 0 : rawInputX,
       inputY: isDroneFlying ? 0 : rawInputY,
       collision,
@@ -1057,6 +1101,56 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
   if (roverHudKey !== lastRoverHudRef.current) {
     lastRoverHudRef.current = roverHudKey;
     setRoverHud(nextRoverHud);
+  }
+
+  // Dust devils wander the hot daytime ground; driving through one blows the rover's panels clean
+  const devilState = dustDevilsRef.current;
+  stepDustDevils(devilState, {
+    dt,
+    blocked: isPaused || isLaunching || showEnding,
+    twist: solPlan.twist,
+    solTime: solTimeRef.current,
+    stormClear: stormPhaseRef.current === 'clear',
+    playerX: player.x,
+    playerY: player.y,
+  });
+  if (roverState.unlocked && roverState.isDriving && !isPaused) {
+    const devil = findDustDevilHit(devilState, roverState.x, roverState.y);
+    if (devil) {
+      devil.spent = true;
+      const before = roverState.battery;
+      roverState.battery = Math.min(MARS_ROVER_CONSTANTS.MAX_BATTERY, before + GAME_CONSTANTS.DUST_DEVIL.ROVER_CHARGE);
+      onDustDevilSweep(Math.round(roverState.battery - before));
+    }
+  }
+
+  // Phobos transit and blue sunset (outdoors only: the lava tube frame never gets here)
+  const transitP = getTransitProgress(solPlan, solTimeRef.current);
+  const transitPhotoTaken = phobosPhotoSolsRef.current.has(solPlan.sol);
+  const blueHourNow = isBlueHour(solTimeRef.current);
+  const canPhotographTransit =
+    transitP !== null &&
+    !transitPhotoTaken &&
+    stormPhaseRef.current === 'clear' &&
+    !isDroneFlying &&
+    !oxygenRef.current.isRespawning;
+  const skyHud: SkyHudState = {
+    twist: solPlan.twist,
+    transit:
+      transitP === null ? 'none' : transitPhotoTaken ? 'done' : canPhotographTransit ? 'available' : 'blocked',
+    transitProgress: transitP === null ? 0 : Math.round(transitP * 20) / 20,
+    blueHour: blueHourNow,
+  };
+  const prevSkyKey = lastSkyHudKeyRef.current;
+  const nextSkyKey = skyHudKey(skyHud);
+  if (nextSkyKey !== prevSkyKey) {
+    lastSkyHudKeyRef.current = nextSkyKey;
+    setSkyHud(skyHud);
+    const [, prevTransit, , prevBlue] = prevSkyKey.split('|');
+    if (!isPaused && prevSkyKey !== '' && skyHud.transit !== 'none' && skyHud.transit !== 'done' && prevTransit === 'none') {
+      onSkyMoment('transit_start');
+    }
+    if (!isPaused && prevSkyKey !== '' && blueHourNow && prevBlue === 'false') onSkyMoment('blue_hour');
   }
 
   // Suit Oxygen (O2) drain, shelters, rover/ship refills, alerts & soft-fail respawn
@@ -1976,8 +2070,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
     return false;
   };
 
-  // Storm forecast from the repaired weather network (clear skies only)
-  const forecastS = getStormForecastS({
+  // Storm forecast from the repaired weather network (clear skies only; nothing is coming on a calm sol)
+  const forecastS = shouldHoldStorm(solPlan) ? null : getStormForecastS({
     repairedCount: wxRepaired.size,
     stormPhase: stormPhaseRef.current,
     stormTimerS: stormTimerRef.current,
@@ -2242,6 +2336,8 @@ export function updateWorldFrame(params: WorldUpdateParams): WorldUpdateResult {
       } else if (nearestStation) {
         weatherRepairRef.current = createWeatherRepair(nearestStation.id, Math.random);
         onWeatherRepairEvent('start', nearestStation);
+      } else if (canPhotographTransit) {
+        onPhobosPhoto();
       } else if (nearestTube) {
         onEnterLavaTube(nearestTube);
       }

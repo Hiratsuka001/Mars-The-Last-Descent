@@ -16,6 +16,7 @@ import { sanitizeOutpostTiles } from '../components/world/outposts';
 import { sanitizeCairnTiles } from '../components/world/landmarks';
 import { sanitizeTrialBestTimes } from '../components/world/timeTrials';
 import { sanitizeTubeLootIds } from '../components/world/lavaTubes';
+import { sanitizePhobosPhotoSols } from '../components/world/skyEvents';
 import { sanitizeBountyState, type BountyState } from '../components/world/bounties';
 
 export type PlayerUpgrades = PlayerUpgradesState;
@@ -68,6 +69,8 @@ export interface WorldSaveData {
   trialBestTimes?: Record<string, number>;
   /** Ice samples and rare finds already collected inside lava tubes. */
   lavaTubeLoot?: string[];
+  /** Sols on which the Phobos transit was photographed. */
+  phobosPhotoSols?: number[];
   /** Ship Terminal bounty board state. */
   bounties?: BountyState;
   collectedMinorFindCategories?: string[];
@@ -311,6 +314,7 @@ function sanitizeWorldSave(raw: unknown): WorldSaveData | undefined {
     photographedVistaIds: toPrefixedIds(raw.photographedVistaIds, 'vista_', 64),
     trialBestTimes: sanitizeTrialBestTimes(raw.trialBestTimes),
     lavaTubeLoot: sanitizeTubeLootIds(raw.lavaTubeLoot),
+    phobosPhotoSols: sanitizePhobosPhotoSols(raw.phobosPhotoSols),
     bounties: sanitizeBountyState(raw.bounties),
     collectedMinorFindCategories: toKnownUniqueIds(raw.collectedMinorFindCategories, VALID_MINOR_CATEGORIES),
     minorFindProgress: Math.max(0, Math.floor(toFiniteNumber(raw.minorFindProgress, 0))),

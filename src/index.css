@@ -126,6 +126,7 @@
     [data-testid='touch-tools-row'],
     [data-testid='touch-rover-btn-landscape'],
     [data-testid='night-bonus-badge'],
+    [data-testid='sky-hud'],
     [data-testid='jetpack-panel'],
     [data-testid='sonar-panel']
   ) {

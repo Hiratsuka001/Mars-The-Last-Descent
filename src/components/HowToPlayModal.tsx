@@ -123,6 +123,21 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
           </div>
 
           <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div className="w-9 h-9 rounded-lg bg-amber-950/80 border border-amber-400/40 flex items-center justify-center text-amber-200 font-bold shrink-0">
+              🌅
+            </div>
+            <div>
+              <div className="font-bold text-white text-[13px] flex items-center gap-2">
+                SKY EVENTS
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono">NEW</span>
+              </div>
+              <div className="text-slate-400 text-[11px] font-sans">
+                Some sols are <span className="text-amber-300 font-bold">calm, bright or clear</span> (icon by the sol number). Photograph <span className="text-amber-300 font-bold">Phobos crossing the Sun</span>, take vista photos at the blue sunset for bonus RP, and drive the rover through a <span className="text-amber-300 font-bold">dust devil</span> to clean its panels.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
             <div className="w-9 h-9 rounded-lg bg-sky-950/80 border border-sky-400/40 flex items-center justify-center text-sky-200 font-bold shrink-0">
               🕳️
             </div>

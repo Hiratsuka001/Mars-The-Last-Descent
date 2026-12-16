@@ -140,6 +140,44 @@ export const GAME_CONSTANTS = {
     OFFERS: 3,
     MAX_ACTIVE: 2,
   },
+  SKY: {
+    /** Chance each sol (after the first) of each twist; the rest are ordinary sols. */
+    CALM_CHANCE: 0.2,
+    BRIGHT_CHANCE: 0.2,
+    CLEAR_CHANCE: 0.2,
+    /** A Phobos transit happens on every clear sol and on this share of other sols. */
+    TRANSIT_CHANCE: 0.25,
+    /** Real transits last about half a minute. */
+    TRANSIT_DURATION_S: 25,
+    TRANSIT_PHOTO_RP: 2,
+    /** Time of day (sol fraction) of the blue sunset, when vista photos pay a bonus. */
+    BLUE_HOUR_START: 0.66,
+    BLUE_HOUR_END: 0.74,
+    BLUE_HOUR_BONUS_RP: 1,
+    CLEAR_SOL_VISTA_BONUS_RP: 1,
+    /** Parked rover solar charging on a bright sol. */
+    BRIGHT_RECHARGE_MULT: 2,
+    /** On a calm sol a due storm is put off in steps of this many seconds until the sol ends. */
+    CALM_STORM_DELAY_S: 20,
+  },
+  DUST_DEVIL: {
+    MAX_NORMAL: 1,
+    MAX_BRIGHT: 3,
+    SPAWN_MIN_S: 20,
+    SPAWN_RANGE_S: 25,
+    LIFE_MIN_S: 40,
+    LIFE_RANGE_S: 30,
+    SPEED_MIN_PX_S: 16,
+    SPEED_MAX_PX_S: 30,
+    SPAWN_DIST_MIN_TILES: 9,
+    SPAWN_DIST_MAX_TILES: 16,
+    /** Daytime window (sol fraction) when the ground is hot enough for dust devils. */
+    DAY_START: 0.3,
+    DAY_END: 0.62,
+    HIT_RADIUS_PX: 18,
+    /** Battery the rover gets back when a dust devil blows its solar panels clean. */
+    ROVER_CHARGE: 30,
+  },
   LAVA_TUBE: {
     /** Cave entrances, one per entry at roughly this distance from the ship (tiles). */
     DISTANCES_TILES: [34, 56, 80] as const,

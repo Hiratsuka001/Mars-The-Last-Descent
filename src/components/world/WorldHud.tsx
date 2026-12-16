@@ -27,6 +27,7 @@ import type { MinorFindItem, O2CacheItem } from '../../world/chunk';
 import type { CairnHudState, OutpostHudState, TrialHudState, VistaHudState, WeatherHudState } from './worldUpdate';
 import type { BountyDef } from './bounties';
 import type { TubeHudState } from './lavaTubes';
+import { SOL_TWIST_INFO, type SkyHudState } from './skyEvents';
 import { formatTrialTime } from './timeTrials';
 import { GAME_CONSTANTS } from '../../data/gameFacts';
 import type { PlacedEquipment, PlacedSample } from '../../world/placement';
@@ -119,6 +120,7 @@ export interface WorldHudProps {
   trialHud: TrialHudState;
   activeBounties: { def: BountyDef; progress: number }[];
   tubeHud: TubeHudState;
+  skyHud: SkyHudState;
   canProbeCanyon: boolean;
   onTouchInteract: () => void;
   onTouchStick: (x: number, y: number, isPointerActive?: boolean) => void;
@@ -204,6 +206,7 @@ export const WorldHud: React.FC<WorldHudProps> = ({
   trialHud,
   activeBounties,
   tubeHud,
+  skyHud,
   canProbeCanyon,
   onTouchInteract,
   onTouchStick,
@@ -233,11 +236,18 @@ export const WorldHud: React.FC<WorldHudProps> = ({
           ? '[E] COLLECT'
           : null
     : null;
-  const tubeEntrancePrompt = tubeHud.mode === 'entrance' ? `CLIMB DOWN INTO ${tubeTubeName}` : 'INTERACT';
-  const tubeEntranceTouchPrompt = tubeHud.mode === 'entrance' ? '[E] CLIMB DOWN' : '[E] INTERACT';
+  // Same order as the [E] chain: the transit photo comes just before the tube entrance
+  const canPhotoTransit = skyHud.transit === 'available';
+  const tubeEntrancePrompt = canPhotoTransit
+    ? `PHOTOGRAPH THE PHOBOS TRANSIT (+${GAME_CONSTANTS.SKY.TRANSIT_PHOTO_RP} RP)`
+    : tubeHud.mode === 'entrance'
+      ? `CLIMB DOWN INTO ${tubeTubeName}`
+      : 'INTERACT';
+  const tubeEntranceTouchPrompt = canPhotoTransit ? '[E] PHOTO PHOBOS' : tubeHud.mode === 'entrance' ? '[E] CLIMB DOWN' : '[E] INTERACT';
+  const twistInfo = SOL_TWIST_INFO[skyHud.twist];
   const hasInteract = insideTube
     ? tubeHud.target !== null
-    : Boolean(nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station || vistaHud.vista || tubeHud.mode === 'entrance');
+    : Boolean(nearbyEquipment || isNearShip || isNearSupplyDrop || isNearMysterySite || nearbySample || canProbeCanyon || nearbyMinorFind || nearbyO2Cache || weatherHud.station || vistaHud.vista || canPhotoTransit || tubeHud.mode === 'entrance');
   // Landscape phones: the rover button joins the bottom-centre row (the left column has no room above [E])
   const showRoverInRow = roverHud.unlocked && (roverHud.isDriving || roverHud.isNearRover);
   // Context buttons already stacked above the joystick, below the outpost/cairn row
@@ -311,6 +321,11 @@ export const WorldHud: React.FC<WorldHudProps> = ({
               <span className="text-slate-200 font-bold">SOL {solTimeDisplay.sol}</span>
               <span className="text-slate-600">·</span>
               <span className="text-amber-300 font-bold">{solTimeDisplay.timeStr}</span>
+              {skyHud.twist !== 'normal' && (
+                <span data-testid="sol-twist-badge" data-twist={skyHud.twist} className="ml-0.5" title={twistInfo.label} aria-label={twistInfo.label}>
+                  {twistInfo.icon}
+                </span>
+              )}
               {solTimeDisplay.isNight && (
                 <span
                   data-testid="night-bonus-badge"
@@ -631,6 +646,42 @@ export const WorldHud: React.FC<WorldHudProps> = ({
                 <span className="px-1.5 py-0.5 rounded bg-slate-900/90 text-amber-300 font-bold">
                   {stormHud.timeLeftS}s
                 </span>
+              )}
+            </div>
+          )}
+          {(skyHud.transit !== 'none' || skyHud.blueHour) && (
+            <div
+              data-testid="sky-hud"
+              data-transit={skyHud.transit}
+              className={`pointer-events-none phone-landscape:fixed phone-landscape:top-[102px] phone-landscape:right-[172px] max-w-[150px] sm:max-w-none phone-landscape:max-w-none px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border font-mono text-[10px] sm:text-[11px] leading-tight shadow-lg flex items-center gap-1.5 sm:gap-2 sm:whitespace-nowrap phone-landscape:whitespace-nowrap ${
+                skyHud.transit !== 'none' ? 'bg-slate-950/90 border-amber-400/70 text-amber-200' : 'bg-slate-950/85 border-blue-400/70 text-blue-200'
+              }`}
+            >
+              {skyHud.transit !== 'none' ? (
+                <>
+                  {/* The Sun with Phobos's shadow sliding across it */}
+                  <span aria-hidden="true" className="relative inline-block w-4 h-4 shrink-0 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.8)]">
+                    <span
+                      className="absolute top-1/2 w-2 h-1.5 -translate-y-1/2 rounded-full bg-slate-900"
+                      style={{ left: `${-4 + skyHud.transitProgress * 16}px` }}
+                    />
+                  </span>
+                  <span className="font-bold text-white">
+                    PHOBOS<span className="phone-landscape:hidden"> TRANSIT</span> ·{' '}
+                    {skyHud.transit === 'done'
+                      ? 'PHOTO ✓'
+                      : skyHud.transit === 'available'
+                        ? `PHOTO +${GAME_CONSTANTS.SKY.TRANSIT_PHOTO_RP} RP`
+                        : 'NO CLEAR SHOT'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true">🌅</span>
+                  <span className="font-bold text-white">
+                    BLUE SUNSET<span className="hidden sm:inline"> · VISTA PHOTOS +{GAME_CONSTANTS.SKY.BLUE_HOUR_BONUS_RP} RP</span>
+                  </span>
+                </>
               )}
             </div>
           )}

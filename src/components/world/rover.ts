@@ -58,6 +58,8 @@ export interface RoverStepInput {
   showEnding: boolean;
   isNight: boolean;
   stormSlowMult: number;
+  /** Parked solar charging multiplier (bright sols charge faster). */
+  rechargeMult?: number;
   inputX: number;
   inputY: number;
   collision: Pick<CollisionSystem, 'isTileBlocked'> & {
@@ -265,7 +267,7 @@ export function stepMarsRover(rover: MarsRoverState, step: RoverStepInput): Rove
     if (!isNight && rover.battery < MARS_ROVER_CONSTANTS.MAX_BATTERY) {
       rover.battery = Math.min(
         MARS_ROVER_CONSTANTS.MAX_BATTERY,
-        rover.battery + MARS_ROVER_CONSTANTS.BATTERY_RECHARGE_PER_SEC_DAY * dt,
+        rover.battery + MARS_ROVER_CONSTANTS.BATTERY_RECHARGE_PER_SEC_DAY * (step.rechargeMult ?? 1) * dt,
       );
     }
     return emptyResult;

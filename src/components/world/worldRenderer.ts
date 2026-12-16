@@ -24,6 +24,8 @@ import type { WeatherRepairState, WeatherStation } from './weatherStations';
 import type { Cairn, Vista } from './landmarks';
 import type { TrialRuntime, TrialTrack } from './timeTrials';
 import type { LavaTube } from './lavaTubes';
+import { getBlueHourStrength, getTransitDimming, type SolPlan } from './skyEvents';
+import { dustDevilAlpha, type DustDevilState } from './dustDevils';
 import type { MarsRoverState } from './rover';
 import { isReduceMotionEnabled, type PlayerUpgrades } from '../../systems/saveManager';
 import {
@@ -82,6 +84,8 @@ export interface WorldRenderParams {
   trialTracksRef: React.MutableRefObject<TrialTrack[]>;
   trialRuntimeRef: React.MutableRefObject<TrialRuntime>;
   lavaTubesRef: React.MutableRefObject<LavaTube[]>;
+  solPlanRef: React.MutableRefObject<SolPlan>;
+  dustDevilsRef: React.MutableRefObject<DustDevilState>;
   landmarksListRef: React.MutableRefObject<PlacedLandmark[]>;
   discoveredLandmarksRef: React.MutableRefObject<string[]>;
   storySpotsListRef: React.MutableRefObject<PlacedStorySpot[]>;
@@ -156,6 +160,8 @@ export function renderWorldFrame(params: WorldRenderParams): void {
     trialTracksRef,
     trialRuntimeRef,
     lavaTubesRef,
+    solPlanRef,
+    dustDevilsRef,
     landmarksListRef,
     discoveredLandmarksRef,
     storySpotsListRef,
@@ -640,6 +646,41 @@ export function renderWorldFrame(params: WorldRenderParams): void {
         },
       });
     }
+  }
+
+  // Dust devils: a swaying, see-through funnel of dust with a skirt where it touches the ground
+  const reduceMotionDevils = isReduceMotionEnabled();
+  for (const devil of dustDevilsRef.current.devils) {
+    if (devil.x < minWorldX - 40 || devil.x > maxWorldX + 40 || devil.y < minWorldY - 60 || devil.y > maxWorldY + 40) continue;
+    renderList.push({
+      type: 'fieldSite',
+      sortY: devil.y,
+      render: (c) => {
+        const a = dustDevilAlpha(devil);
+        if (a <= 0) return;
+        const x = Math.round(devil.x);
+        const y = Math.round(devil.y);
+        c.fillStyle = `rgba(120, 58, 28, ${0.32 * a})`;
+        c.beginPath();
+        c.ellipse(x, y, 13, 4, 0, 0, Math.PI * 2);
+        c.fill();
+        for (let i = 0; i < 9; i++) {
+          const sway = reduceMotionDevils ? i * 0.4 : Math.sin(time * 3 + i * 0.7) * (1 + i * 0.45);
+          c.fillStyle = `rgba(222, 160, 108, ${Math.max(0.1, 0.46 - i * 0.035) * a})`;
+          c.beginPath();
+          c.ellipse(x + sway, y - 4 - i * 6, 3 + i * 1.9, 1.6 + i * 0.3, 0, 0, Math.PI * 2);
+          c.fill();
+        }
+        if (!reduceMotionDevils) {
+          c.fillStyle = `rgba(245, 208, 170, ${0.5 * a})`;
+          for (let k = 0; k < 4; k++) {
+            const ang = time * 7 + k * 1.7;
+            const ring = 4 + k * 3.2;
+            c.fillRect(Math.round(x + Math.cos(ang) * ring), Math.round(y - 8 - k * 11 + Math.sin(ang) * 1.5), 2, 1);
+          }
+        }
+      },
+    });
   }
 
   // Lava tube entrances: a collapsed-roof pit with a rocky rim and the top of a ladder
@@ -1454,6 +1495,24 @@ export function renderWorldFrame(params: WorldRenderParams): void {
 
       ctx.drawImage(lc, 0, 0);
     }
+  }
+
+  // ==========================================
+  // PASS 3-sky: PHOBOS TRANSIT DIMMING & BLUE MARTIAN SUNSET
+  // ==========================================
+  const transitDim = getTransitDimming(solPlanRef.current, sol);
+  if (transitDim > 0.005) {
+    ctx.fillStyle = `rgba(12, 10, 24, ${transitDim})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const blueStrength = getBlueHourStrength(sol);
+  if (blueStrength > 0.01) {
+    const blueSky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    blueSky.addColorStop(0, `rgba(96, 165, 250, ${0.24 * blueStrength})`);
+    blueSky.addColorStop(0.55, `rgba(59, 130, 246, ${0.08 * blueStrength})`);
+    blueSky.addColorStop(1, 'rgba(59, 130, 246, 0)');
+    ctx.fillStyle = blueSky;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
   // ==========================================

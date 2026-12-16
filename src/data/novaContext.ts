@@ -30,6 +30,9 @@ export type NovaEventType =
   | 'bounty_completed'
   | 'lava_tube_entered'
   | 'lava_tube_find'
+  | 'sol_twist'
+  | 'phobos_transit_photo'
+  | 'dust_devil'
   | 'story_spot_found'
   | 'supply_drop_reached'
   | 'quest_completed'
@@ -224,6 +227,12 @@ function formatSingleEvent(e: NovaEvent): string {
       return `- ${timePrefix} climbed down into a lava tube${suffix}`;
     case 'lava_tube_find':
       return `- ${timePrefix} collected something inside a lava tube${suffix}`;
+    case 'sol_twist':
+      return `- ${timePrefix} a new sol began with unusual weather${suffix}`;
+    case 'phobos_transit_photo':
+      return `- ${timePrefix} photographed Phobos crossing the Sun${suffix}`;
+    case 'dust_devil':
+      return `- ${timePrefix} drove the rover through a dust devil${suffix}`;
     case 'trial_finished':
       return `- ${timePrefix} finished a rover time trial${suffix}`;
     case 'bounty_completed':
